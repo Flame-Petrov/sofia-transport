@@ -17439,34 +17439,42 @@
         if (done) return;
         done = true;
         clearTimeout(revealTimer);
-        var mm = m3, e3 = el, c = null, z = null;
+        var mm = m3, e3 = el, c = null, z = null, flat = false, wasFreed = freed;
         try { if (mm) { c = mm.getCenter(); z = mm.getZoom() + 1; } } catch (e) {}
-        scheduleViewportPrefetch();
-        view3d.on = false; closing = false; ready = false; camBusy = false;
-        daylightMap.detach();
-        landmarkLift.detach();
-        hoverReset();
-        m3 = null; el = null; viewBounds01 = null;
-        meMk = beamMk = null; meKey = accKey = ''; pinMks = {}; pop = null;
-        roads = null; roadRailVersion = -1;
-        numberPoses = []; modelPoses.clear(); railNeighbors.clear(); railSegments = []; trkMk = null; stopMks = {}; stopsDrawn = []; shown = []; drawn = []; farDrawn = []; labelsBy = null; rtMks = {}; rtSig = ''; fc.off = lc.off = null; userMoving = pointerDown = false;
-        window.removeEventListener('mouseup', pointerOff, true); window.removeEventListener('touchend', pointerOff, true); window.removeEventListener('touchcancel', pointerOff, true);
-        mapEl.classList.remove('v3on');
-        handlers(true);
-        var wasFreed = freed;
-        if (freed) { freed = false; try { glLayer.addTo(map); hookGlMap(glLayer._glMap); } catch (x) {} }
-        if (c && isFinite(z)) map.setView([c.lat, c.lng], z, { animate: false });
-        back2d();
-        unstore(OPEN_KEY);
-        // MapLibre's remove() deliberately loses its own WebGL context: that is not a crash
-        try { if (mm) mm.getCanvas().removeEventListener('webglcontextlost', onLost, false); } catch (x) {}
-        if (e3) {
-          // fades out over the 2D map (which has redrawn under it), then is freed
-          e3.classList.add('leaving');
-          setTimeout(function () { try { mm.remove(); } catch (x) {} e3.remove(); }, instant ? 0 : wasFreed ? 900 : 300);
+        // A failure in here must still clear the open mark (else the next start counts as a 3D crash and hides the
+        // button for a day), give the flat map its handlers back and take the 3D map off the screen: see finally.
+        try {
+          scheduleViewportPrefetch();
+          view3d.on = false; closing = false; ready = false; camBusy = false;
+          daylightMap.detach();
+          landmarkLift.detach();
+          hoverReset();
+          m3 = null; el = null; viewBounds01 = null;
+          meMk = beamMk = null; meKey = accKey = ''; pinMks = {}; pop = null;
+          roads = null; roadRailVersion = -1;
+          numberPoses = []; modelPoses.clear(); railNeighbors.clear(); railSegments = []; trkMk = null; stopMks = {}; stopsDrawn = []; shown = []; drawn = []; farDrawn = []; labelsBy = null; rtMks = {}; rtSig = ''; fc.off = lc.off = null; userMoving = pointerDown = false;
+          window.removeEventListener('mouseup', pointerOff, true); window.removeEventListener('touchend', pointerOff, true); window.removeEventListener('touchcancel', pointerOff, true);
+          mapEl.classList.remove('v3on');
+          handlers(true);
+          flat = true;
+          if (freed) { freed = false; try { glLayer.addTo(map); hookGlMap(glLayer._glMap); } catch (x) {} }
+          if (c && isFinite(z)) map.setView([c.lat, c.lng], z, { animate: false });
+          back2d();
+        } catch (err) { reportAppError('Closing the 3D view', err); }
+        finally {
+          view3d.on = false; closing = false;
+          if (!flat) { try { mapEl.classList.remove('v3on'); handlers(true); } catch (err) { reportAppError('Giving the flat map back', err); } }
+          unstore(OPEN_KEY);
+          // MapLibre's remove() deliberately loses its own WebGL context: that is not a crash
+          try { if (mm) mm.getCanvas().removeEventListener('webglcontextlost', onLost, false); } catch (x) {}
+          if (e3) {
+            // fades out over the 2D map (which has redrawn under it), then is freed
+            e3.classList.add('leaving');
+            setTimeout(function () { try { mm.remove(); } catch (x) {} e3.remove(); }, instant ? 0 : wasFreed ? 900 : 300);
+          }
+          refresh();
+          renderDiag();
         }
-        refresh();
-        renderDiag();
       }
       if (instant || reduceMotion || !ready || !m3) { finish(); return; }
       // Match the receiving map's zoom precision when handing the camera back to Leaflet.
