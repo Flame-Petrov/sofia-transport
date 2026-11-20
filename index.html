@@ -6703,20 +6703,24 @@
   // that opens above it. Picks the closest zoom (max 16) at which all of that fits with a margin, so
   // the popup never has to push the map when it opens.
   function vehPopupSize(v) {
-    var w = vpW() + 36, h = 0, el = vehPopupEl(v);
+    var w = vpW() + 36, h = 0, el = vehPopupEl(v), probe = null;
     try {
       patchVeh(el, v);
       if (!el.isConnected) {   // measure the popup content off-screen, at its real width
-        var probe = document.createElement('div');
+        probe = document.createElement('div');
         probe.className = 'leaflet-popup veh-pop';
         probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;width:' + vpW() + 'px';
         probe.appendChild(el);
         document.body.appendChild(probe);
         h = el.offsetHeight;
-        probe.removeChild(el);
-        document.body.removeChild(probe);
       } else h = el.offsetHeight;
-    } catch (e) {}
+    } catch (e) { reportAppError('Measuring the vehicle card', e); }   // the room below falls back to a full card
+    finally {
+      if (probe) {   // the card goes back to being free for its popup, the probe off the page
+        if (el.parentNode === probe) probe.removeChild(el);
+        if (probe.parentNode) probe.parentNode.removeChild(probe);
+      }
+    }
     // + card padding, the tip and the gap to the label; the stop rows may still be loading, so never less than a full card;
     // on screen it is --ui times that
     // v100: + the card's margins and edge, the pointer and the gap to the vehicle's spot
