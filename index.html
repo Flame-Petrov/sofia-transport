@@ -15322,19 +15322,22 @@
 
     // ---- the season ----
     // Sofia's day of the year picks the crown colours; deciduous kinds lose their leaves from December to March.
+    // A frame asks some 40 times (the cache key, then each group's mesh and colours), so the formatter is made once
+    // and the answer is kept for the minute it was worked out for: Sofia's date cannot change within a minute.
+    var sofiaMonthDay = null, seasonMinute = NaN, seasonOfMinute = '';
     function season(now) {
       if (seasonOverride) return seasonOverride;
+      var at = now || new Date(), minute = Math.floor(+at / 60000);
+      if (minute === seasonMinute) return seasonOfMinute;
       var parts = {};
       try {
-        new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Sofia', month: 'numeric', day: 'numeric' }).formatToParts(now || new Date())
-          .forEach(function (p) { parts[p.type] = +p.value; });
-      } catch (e) { var d = now || new Date(); parts = { month: d.getMonth() + 1, day: d.getDate() }; }
+        sofiaMonthDay = sofiaMonthDay || new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Sofia', month: 'numeric', day: 'numeric' });
+        sofiaMonthDay.formatToParts(at).forEach(function (p) { parts[p.type] = +p.value; });
+      } catch (e) { parts = { month: at.getMonth() + 1, day: at.getDate() }; }
       var md = parts.month * 100 + parts.day;
-      if (md >= 1201 || md < 321) return 'winter';
-      if (md < 501) return 'spring';
-      if (md < 901) return 'summer';
-      if (md < 1001) return 'late';
-      return 'autumn';
+      seasonMinute = minute;
+      seasonOfMinute = md >= 1201 || md < 321 ? 'winter' : md < 501 ? 'spring' : md < 901 ? 'summer' : md < 1001 ? 'late' : 'autumn';
+      return seasonOfMinute;
     }
     // Three crown colours a kind mixes by seed, per season. Evergreens keep theirs all year.
     var LEAVES = {

@@ -131,3 +131,9 @@ The nine saved switches of the 3D menu (building textures, vehicle models, build
 ## Step B5: 3D marker helpers
 
 `view3d/view.js` creates screen-facing HTML markers in five places and keeps three sets of them in step with lists (route tags, stops, saved places). Three helpers next to `mkEl()` replace the copies: `screenMarker(element, lngLat, smooth)` (the tracked vehicle and your location pass `smooth` for sub-pixel gliding, as before), `markerHtml(marker, html)` (writes the HTML only when it changed) and `dropUnseen(markers, seen)`.
+
+## Step D1: the tree season, once a minute
+
+`season()` in `view3d/trees.js` built a new `Intl.DateTimeFormat` on every call, and a tree frame calls it about 40 times (the cache key, then each group's mesh, bare check and colours). The formatter is now made once and the answer is kept for the minute it was worked out for; Sofia's date cannot change within a minute, so the answer is the same.
+
+Measured in Node on this PC (the frame's season calls, 16 groups): 2,678 µs a frame before, 17.5 µs after, no formatter made per frame. The old and new functions gave the same season at every quarter hour from 31 December 2025 to 2 January 2027 (35,232 times). `tests/trees.test.cjs` passes unchanged.

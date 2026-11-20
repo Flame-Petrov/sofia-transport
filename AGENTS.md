@@ -42,6 +42,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - B3: new `features/view3d/prepared-tiles.js` (`fetchPreparedTile`, `gunzipTile`) replaces the identical road and tree tile loaders.
 - B4: `bindSwitch()` in `view3d/view.js` loads and saves the nine 3D menu switches; each `sofia_3d_*` key appears once.
 - B5: `screenMarker()`, `markerHtml()`, `dropUnseen()` in `view3d/view.js` replace five marker constructions and three sync sweeps.
+- D1: `season()` in `view3d/trees.js` keeps its formatter and its answer per minute: 2,678 µs → 17.5 µs of a tree frame (Node, desktop); identical over a year of quarter hours.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 
