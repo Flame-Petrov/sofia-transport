@@ -19,21 +19,7 @@
 
     // ---- the tile store ----
     var tiles = new Map(), loading = 0, changed = null, failures = 0, lastView = null;
-    function gunzip(bytes) {
-      if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return Promise.resolve(bytes.buffer);   // the server already unpacked it
-      return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    }
-    function fetchTile(packed) {
-      if (packed.indexOf('tiles/') === 0) {
-        return fetch(packed).then(function (r) {
-          if (!r.ok) throw new Error('Tree tile HTTP ' + r.status);
-          return r.arrayBuffer();
-        }).then(function (data) { return gunzip(new Uint8Array(data)); });
-      }
-      var text = atob(packed), bytes = new Uint8Array(text.length);
-      for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
-      return gunzip(bytes);
-    }
+    function fetchTile(packed) { return fetchPreparedTile(packed, 'Tree tile'); }   // prepared-tiles.js
     function seed(x, y) { var h = Math.sin(x * 9.1e7 + y * 3.3e7) * 43758.5453; return h - Math.floor(h); }
     // A tile's 16 cells, each with its trees as Mercator x and y, kind, height and a seed in [0, 1) from the position.
     function decode(buffer, tx, ty) {

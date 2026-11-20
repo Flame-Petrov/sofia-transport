@@ -119,3 +119,7 @@ One difference on the failure path only: a layer whose shader fails to compile n
 
 - `glOrigin(origin, center, limit)` keeps a layer's Mercator origin until the map's centre is more than `limit` from it (0.001 for houses and façades, 0.0004 for trees, as before) and gives a new origin its `.unit`.
 - `glAnchor(matrix, origin, anchor)` and `glOffsets(matrix, unit, offsets)` fill arrays each layer now keeps (`Float32Array(4)` and `Float32Array(16)`) instead of building a new array, a mapped copy and a `Float32Array.from` every frame. The house layer also built the offsets twice a frame (once more for its shadow pass); it now passes the same array. The values the GPU receives are the same float32s: `uniform4fv` rounded the old JavaScript array the same way.
+
+## Step B3: one loader for prepared 3D tiles
+
+New `src/features/view3d/prepared-tiles.js`: `fetchPreparedTile(packed, label)` fetches a hosted tile under `tiles/` (or decodes the base64 one embedded in the numbered release) and unzips it with `gunzipTile()` when it is gzipped. `road-store.js` and `trees.js` had identical copies; each keeps a one-line `fetchTile()` that names its kind for the HTTP error ("Road tile HTTP 404", "Tree tile HTTP 404"), so `roadStore.setLoader()` still falls back to it.

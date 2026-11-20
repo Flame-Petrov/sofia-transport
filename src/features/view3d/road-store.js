@@ -62,21 +62,7 @@
     }
 
     // ---- loading ----
-    function gunzip(bytes) {
-      if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return Promise.resolve(bytes.buffer);   // the server already unpacked it
-      return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    }
-    function fetchTile(packed) {
-      if (packed.indexOf('tiles/') === 0) {
-        return fetch(packed).then(function (response) {
-          if (!response.ok) throw new Error('Road tile HTTP ' + response.status);
-          return response.arrayBuffer();
-        }).then(function (data) { return gunzip(new Uint8Array(data)); });
-      }
-      var text = atob(packed), bytes = new Uint8Array(text.length);
-      for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
-      return gunzip(bytes);
-    }
+    function fetchTile(packed) { return fetchPreparedTile(packed, 'Road tile'); }   // prepared-tiles.js
     var loader = fetchTile;
 
     function entryFor(x, y) {
