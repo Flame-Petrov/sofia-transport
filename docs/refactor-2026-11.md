@@ -167,3 +167,9 @@ Now:
 - Report a problem shows **App errors** (count and the last one) under Live feed.
 
 Tests: two new cases in `tests/live-feed.test.cjs` and new `tests/static-feed.test.cjs` (a drawing failure keeps the archive; a second read indexes each stop once; a broken archive still falls back). The four new failure cases fail on the code before this step.
+
+### Step C2: a route search no longer waits forever for a failed schedule
+
+`routeSearch()` (`features/journeys/route.js`) retried every 1.5 s while the schedule archive was missing. The archive is read once at start-up and not tried again after a failed download, so the route card kept its spinner until a reload. When the schedule has failed, the card now shows the existing error "Today's timetable isn't available (schedule not loaded)." (Bulgarian already present). While it is still loading the search waits as before.
+
+Tests: new `tests/route-search.test.cjs` (waits while loading; says so when failed; the second case fails on the code before this step).

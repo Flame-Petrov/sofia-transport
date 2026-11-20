@@ -45,6 +45,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - D1: `season()` in `view3d/trees.js` keeps its formatter and its answer per minute: 2,678 µs → 17.5 µs of a tree frame (Node, desktop); identical over a year of quarter hours.
 - D3: `renderChips()` rebuilds the search chips only when a line, type, colour or count changed (110 rebuilt them 37 times in 30 s and dropped keyboard focus; 111 once, focus kept); new `tests/search-chips-browser.py`. D2, D4 and D5 were not done (reasons in the guide); D6 moves to E3.
 - C1: drawing errors are the app's, not the feed's: `reportAppError()` (new `shared/ui/app-errors.js`) logs and counts them (Report a problem: App errors); no red status, backoff or Reload prompt; a good schedule is kept, `stopGrid` reset. New `tests/static-feed.test.cjs`.
+- C2: a route search after a failed schedule download shows "Today's timetable isn't available" instead of spinning until a reload (`route.js`); new `tests/route-search.test.cjs`.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 

@@ -79,6 +79,12 @@
     }
     if (!route.ways.length) route.state = 'search';
     renderRoute();
+    if (staticState === 'failed') {   // the schedule could not be read and is not tried again before a reload: say so
+      route.state = 'err';
+      route.msg = t('Today\'s timetable isn\'t available ({err}).', { err: t('schedule not loaded') });
+      renderRoute();
+      return;
+    }
     if (staticState === 'loading' || !staticZip) { setTimeout(routeSearch, 1500); return; }   // v95: e.g. a route restored on opening
     routeBusy = true;
     Promise.all([ttEnsure(), loadShapes()]).then(function (r) {
