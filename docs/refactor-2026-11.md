@@ -240,3 +240,7 @@ To check on a phone: with `crossorigin` a browser cannot reuse a copy of a libra
 | `features/vehicles/tracking.js` | The bar under the search (`#tracking`, styles `vehicles/tracking.css`): `showTracking()`, `select()`, `deselect()` and `afterCamera()`. |
 
 `setText()` (write an element's text only when it changed), used by five files, moved to `shared/ui/format.js`. `refreshPopup()` only called `refreshVehPopup()`; its five callers (`tracking.js`, `runs.js`, `live-feed.js`) call that directly. `pointAt()` stays in `direction-arrows.js`, where `tests/vehicle-turns.test.cjs` reads it.
+
+### Step E2b: the vehicle dots leave the offline areas file
+
+`features/offline/areas.js` ended with the flat map's vehicle dot canvas (`DotCanvas`: dot shapes per vehicle type and picking the dot closest to the pointer) and the dot and label layers (`canvas`, `dotLayer`, `pillLayer`). They moved unchanged to the new `features/vehicles/dot-canvas.js`, included right after it. The base map's start (`useVectorMap()`) stays at the end of `areas.js`, with a comment: it runs as soon as the offline areas exist, since its first tiles may come from them.

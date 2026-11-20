@@ -3459,7 +3459,9 @@
       }
     };
   })();
+  // The base map starts here, as soon as the offline areas above exist (its first tiles may come from them).
   useVectorMap();
+  // ---------- Vehicle dots and labels on the flat map: one canvas for the dots, two layers ----------
   // Dots are drawn on one canvas (cheap); labelled markers are DOM elements (expensive), so few of them.
   // Each dot answers to the mouse within its radius + 5 px, so neighbouring dots overlap. Leaflet then
   // picks the dot drawn last, often a neighbour of the one under the pointer (hover grew the wrong dot,
@@ -3523,7 +3525,6 @@
   var canvas = new DotCanvas({ padding: 0.3, tolerance: 5 });
   var dotLayer = L.layerGroup().addTo(map);
   var pillLayer = L.layerGroup().addTo(map);
-
   // ---------- GTFS-Realtime decoder (minimal schema) ----------
   var PROTO = [
     'syntax = "proto2"; package transit_realtime;',

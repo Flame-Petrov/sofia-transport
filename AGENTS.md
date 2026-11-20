@@ -54,6 +54,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - C8: `fetchWithin()` (`shared/storage/cache.js`) gives up map style, tile list, map tiles and road matching after 15 or 30 s without an answer; the schedule download stops when no data comes for 30 s.
 - C9: the seven CDN files (Leaflet, MapLibre, bridge, protobuf.js, JSZip) carry `integrity` hashes and `crossorigin`; new `tests/cdn-integrity-browser.py` (http, file:// and a broken-hash control). Phone check: the first start after the update must be online.
 - E2a: `direction-arrows.js` keeps only the arrows; the progress widget moved to new `features/stops/progress.js`, the tracking bar and `select()`/`deselect()` to new `features/vehicles/tracking.js`, `setText()` to `shared/ui/format.js`; the `refreshPopup()` wrapper is gone.
+- E2b: the vehicle dot canvas and the dot and label layers moved from `features/offline/areas.js` to new `features/vehicles/dot-canvas.js`.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 
