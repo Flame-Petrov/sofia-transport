@@ -594,7 +594,7 @@
     }
     // Work in local metres. At crossings prefer the tangent of the current trip.
     function railPosition(lng, lat, heading, segments, distanceOnly) {
-      var east = 111320 * Math.cos(toRad(lat)), north = 111320, best = null, score = Infinity;
+      var east = M_PER_DEG * Math.cos(toRad(lat)), north = M_PER_DEG, best = null, score = Infinity;
       for (var i = 0; i < segments.length; i++) {
         var a = segments[i][0], b = segments[i][1];
         if (lng < Math.min(a[0], b[0]) - 50/east || lng > Math.max(a[0], b[0]) + 50/east ||
@@ -630,7 +630,7 @@
     // Sample each end of the carriages on connected rails. Distances follow the
     // rendered footprint in metres, independent of the camera zoom.
     function tramHeadings(rail, v, metresPerUnit) {
-      var east = 111320 * Math.cos(toRad(rail.at[1])), north = 111320;
+      var east = M_PER_DEG * Math.cos(toRad(rail.at[1])), north = M_PER_DEG;
       function direction(a, b) {
         return Math.atan2((b[0]-a[0])*east, (b[1]-a[1])*north)*180/Math.PI;
       }
@@ -682,15 +682,15 @@
     function coveredMetroPosition(lon, lat, heading) {
       var rail = railPosition(lon, lat, heading, coveredMetroRails, true);
       if (!rail || angleDiff(heading, rail.bearing) > 45) return [lon, lat];
-      var direction = toRad(rail.bearing), east = 111320*Math.cos(toRad(lat));
-      var dx = (lon-rail.at[0])*east, dy = (lat-rail.at[1])*111320;
+      var direction = toRad(rail.bearing), east = M_PER_DEG*Math.cos(toRad(lat));
+      var dx = (lon-rail.at[0])*east, dy = (lat-rail.at[1])*M_PER_DEG;
       // Keep the longitudinal motion through each portal. Blend out onto the timetable path.
       var along = dx*Math.sin(direction) + dy*Math.cos(direction);
       var cross = dx*Math.cos(direction) - dy*Math.sin(direction);
       var blend = Math.min(1, Math.max(0, (40-Math.abs(along))/30),
         Math.max(0, (32-Math.abs(cross))/10));
       var shift = (1.65-cross)*blend;
-      return [lon + shift*Math.cos(direction)/east, lat - shift*Math.sin(direction)/111320];
+      return [lon + shift*Math.cos(direction)/east, lat - shift*Math.sin(direction)/M_PER_DEG];
     }
     function vehicleAnchor(v) {
       var pose = modelPoses.get(v);
@@ -947,7 +947,7 @@
         if (tight) { rx = Math.min(rx, 5 * ui); ry = Math.min(ry, 5 * ui); }
         if (f.model) {
           var length = (vehicleMeshType(f.type) === 0 ? 10.5 : 6) * vehicleModelMetresPerUnit;
-          var h = toRad(f.bearing), lon = length*Math.sin(h)/(111320*Math.cos(toRad(f.c[1]))), lat = length*Math.cos(h)/111320;
+          var h = toRad(f.bearing), lon = length*Math.sin(h)/(M_PER_DEG*Math.cos(toRad(f.c[1]))), lat = length*Math.cos(h)/M_PER_DEG;
           var front = m3.project([f.c[0]+lon, f.c[1]+lat]), rear = m3.project([f.c[0]-lon, f.c[1]-lat]);
           var vx = front.x-rear.x, vy = front.y-rear.y;
           var t = Math.max(0, Math.min(1, ((p.x-rear.x)*vx+(p.y-rear.y)*vy)/(vx*vx+vy*vy || 1)));
@@ -1498,7 +1498,7 @@
     }
     view3d.bounds = function (pad) {
       if (!m3) return map.getBounds().pad(pad);
-      var b = m3.getBounds(), c = m3.getCenter(), dLat = clipM() / 111320, dLon = dLat / Math.cos(toRad(c.lat));
+      var b = m3.getBounds(), c = m3.getCenter(), dLat = clipM() / M_PER_DEG, dLon = dLat / Math.cos(toRad(c.lat));
       var s = Math.max(b.getSouth(), c.lat - dLat), n = Math.min(b.getNorth(), c.lat + dLat);
       var w = Math.max(b.getWest(), c.lng - dLon), e = Math.min(b.getEast(), c.lng + dLon);
       if (s >= n || w >= e) { s = c.lat - dLat; n = c.lat + dLat; w = c.lng - dLon; e = c.lng + dLon; }
@@ -1540,7 +1540,7 @@
       var pts = [], la = toRad(ll.lat);
       for (var i = 0; i <= 40; i++) {
         var a = i / 40 * 2 * Math.PI;
-        pts.push([ll.lng + r * Math.sin(a) / (6371000 * Math.cos(la)) * 180 / Math.PI, ll.lat + r * Math.cos(a) / 6371000 * 180 / Math.PI]);
+        pts.push([ll.lng + r * Math.sin(a) / (EARTH_RADIUS_M * Math.cos(la)) * 180 / Math.PI, ll.lat + r * Math.cos(a) / EARTH_RADIUS_M * 180 / Math.PI]);
       }
       return pts;
     }

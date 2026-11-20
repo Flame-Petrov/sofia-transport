@@ -132,7 +132,7 @@
       if (!m._stopDist) m._stopDist = {};
       if (m._stopDist[st.id] !== undefined) return m._stopDist[st.id];
     }
-    var pts = m.pts, R = 6371000 * Math.PI / 180, cosLat = Math.cos(toRad(st.lat)), best = null, bestD = 80;
+    var pts = m.pts, R = EARTH_RADIUS_M * Math.PI / 180, cosLat = Math.cos(toRad(st.lat)), best = null, bestD = 80;
     for (var i = 0; i < pts.length - 1; i++) {
       if (m.cum[i + 1] < minS) continue;
       var a = pts[i], b = pts[i + 1];

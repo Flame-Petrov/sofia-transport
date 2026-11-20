@@ -34,3 +34,19 @@ Verify: `node --test tests/*.test.cjs` (92 tests) and `python build.py --check` 
 `tests/stops-over-models-browser.py` injected helpers that read `sheetVeh`; they no longer do.
 
 Verify: 92 Node tests and the build check. `tests/stops-over-models-browser.py` on release 111 (live feed) passed 2 of 2 desktop and 1 of 1 phone cases with no page errors; shots in the workspace under `debug images/2026-11-20-refactor-A1-dead-code/`.
+
+## Step A2: shared geo helpers
+
+`toRad`, `distM`, `bearingDeg` and `angleDiff` moved from `features/vehicles/route-line.js` (a vehicle file that 12 others reached into) to the new `src/shared/map/geo.js`, included right after `config.js`. The same file names the three Earth figures that were typed inline in eight files:
+
+| Name | Value | Used for |
+| --- | --- | --- |
+| `EARTH_RADIUS_M` | 6371000 | Projections along routes (`stops.js`, `motion.js`) and the 3D location circle (`view.js`) |
+| `M_PER_DEG` | 111320 | Metres per degree of latitude: walking guidance, 3D rails, headings, clipping and road drift |
+| `MERCATOR_EARTH_RADIUS_M` | 6371008.8 | Metres in MapLibre's Mercator units (`road-layer.js`, `solid-facades.js`) |
+
+`distM` keeps its literal 6371000, because the timetable worker receives `toRad` and `distM` as source text with nothing else of the page. `tests/scope.test.cjs` fails if a shipped helper uses a page name.
+
+The Node harness (`tests/app.cjs`) loads `geo.js` for every fixture; `tests/vehicle-turns.test.cjs` takes `toRad` and `bearingDeg` from it.
+
+Verify: 92 Node tests, including the exact values in `tests/geo.test.cjs`, and the build check.

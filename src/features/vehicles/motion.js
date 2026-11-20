@@ -48,7 +48,7 @@
       }
       m.segmentGrid={cells:cells,long:long};
     }
-    var radius=150/(6371000*Math.PI/180), ids=new Set(m.segmentGrid.long);
+    var radius=150/(EARTH_RADIUS_M*Math.PI/180), ids=new Set(m.segmentGrid.long);
     for (var y=Math.floor((lat-radius)/cellSize);y<=Math.floor((lat+radius)/cellSize);y++) {
       for (var x=Math.floor((lon-radius/cosLat)/cellSize);x<=Math.floor((lon+radius/cosLat)/cellSize);x++) {
         var hits=m.segmentGrid.cells.get(y+','+x);
@@ -59,7 +59,7 @@
   }
 
   function projectAlong(m, lat, lon, bearing, prevS) {
-    var pts = m.pts, R = 6371000 * Math.PI / 180, cosLat = Math.cos(toRad(lat));
+    var pts = m.pts, R = EARTH_RADIUS_M * Math.PI / 180, cosLat = Math.cos(toRad(lat));
     var best = null, bestScore = Infinity;
     var candidates = nearbySegments(m, lat, lon, cosLat);
     var length = candidates ? candidates.length : pts.length - 1;

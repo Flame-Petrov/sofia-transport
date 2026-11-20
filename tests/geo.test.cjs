@@ -1,10 +1,10 @@
-// Characterization of the shared geo helpers: these exact numbers come from the code as it stood in release 110,
-// so moving the helpers (or naming their constants) must not change a single bit.
+// Characterization of the shared geo helpers (shared/map/geo.js, loaded by the harness for every fixture): these exact
+// numbers come from the code as it stood in release 110, when the helpers lived in features/vehicles/route-line.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { app } = require('./app.cjs');
 
-const a = app(['features/vehicles/route-line']);
+const a = app([]);
 const ndk = [42.6850, 23.3189], serdika = [42.6977, 23.3219], far = [42.7300, 23.4100];
 
 test('geo: degrees to radians, distances and bearings keep their values', () => {

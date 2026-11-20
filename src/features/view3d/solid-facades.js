@@ -62,7 +62,7 @@
       var floors = Math.max(1, Math.min(99, Math.round((top-base)/style.floor)));
       var bands, paint;
       var first = rings[0][0];
-      var unit = 1 / (2*Math.PI*6371008.8*Math.cos(first[1]*Math.PI/180));   // one metre in Mercator units here
+      var unit = 1 / (2*Math.PI*MERCATOR_EARTH_RADIUS_M*Math.cos(first[1]*Math.PI/180));   // one metre in Mercator units here
       var elevation = terrain ? map.queryTerrainElevation(first) || 0 : 0;
       var bottom = (base + elevation) * unit / origin.unit;
       var roof = (top + elevation) * unit / origin.unit;

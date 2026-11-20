@@ -2367,6 +2367,25 @@
   function getVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
   function typeInfo(ty) { return TYPES[ty] || { name: t('Vehicle'), color: getVar('--other') }; }
 
+  // ---------- Geo helpers (distances, bearings) shared by the map, vehicles, stops, journeys and 3D ----------
+  // The three Earth figures are not interchangeable: each keeps the value its callers were tuned with.
+  var EARTH_RADIUS_M = 6371000;              // spherical Earth for distances along routes and stop matching
+  var M_PER_DEG = 111320;                    // metres per degree of latitude, rounded (a degree of longitude: × cos(latitude))
+  var MERCATOR_EARTH_RADIUS_M = 6371008.8;   // MapLibre's Earth radius, for metres in Mercator units
+
+  // toRad and distM also run inside the timetable worker, which receives them as source text with
+  // nothing else of the page: they must not use the names above (tests/scope.test.cjs checks this).
+  function toRad(x) { return x * Math.PI / 180; }
+  function distM(a, b) {   // [lat, lon] pairs, metres (equirectangular, fine at city scale)
+    var x = toRad(b[1] - a[1]) * Math.cos(toRad((a[0] + b[0]) / 2)), y = toRad(b[0] - a[0]);
+    return Math.sqrt(x * x + y * y) * 6371000;   // EARTH_RADIUS_M
+  }
+  function bearingDeg(a, b) {
+    var y = Math.sin(toRad(b[1] - a[1])) * Math.cos(toRad(b[0]));
+    var x = Math.cos(toRad(a[0])) * Math.sin(toRad(b[0])) - Math.sin(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.cos(toRad(b[1] - a[1]));
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+  function angleDiff(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
   // ---------- Storage (best effort) ----------
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
   var proxy = store('sofia_proxy') || '';
@@ -4323,18 +4342,7 @@
     return shapesLoading;
   }
 
-  function toRad(x) { return x * Math.PI / 180; }
-  function distM(a, b) {
-    var x = toRad(b[1] - a[1]) * Math.cos(toRad((a[0] + b[0]) / 2)), y = toRad(b[0] - a[0]);
-    return Math.sqrt(x * x + y * y) * 6371000;
-  }
-  function bearingDeg(a, b) {
-    var y = Math.sin(toRad(b[1] - a[1])) * Math.cos(toRad(b[0]));
-    var x = Math.cos(toRad(a[0])) * Math.sin(toRad(b[0])) - Math.sin(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.cos(toRad(b[1] - a[1]));
-    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-  }
-  function angleDiff(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
-
+  // toRad, distM, bearingDeg and angleDiff live in shared/map/geo.js
   // Per-shape lookup tables: cumulative distance and heading of each segment (built once per shape)
   var shapeMeta = {};
   function tripShapeMeta(info) {
@@ -5209,7 +5217,7 @@
       if (!m._stopDist) m._stopDist = {};
       if (m._stopDist[st.id] !== undefined) return m._stopDist[st.id];
     }
-    var pts = m.pts, R = 6371000 * Math.PI / 180, cosLat = Math.cos(toRad(st.lat)), best = null, bestD = 80;
+    var pts = m.pts, R = EARTH_RADIUS_M * Math.PI / 180, cosLat = Math.cos(toRad(st.lat)), best = null, bestD = 80;
     for (var i = 0; i < pts.length - 1; i++) {
       if (m.cum[i + 1] < minS) continue;
       var a = pts[i], b = pts[i + 1];
@@ -8777,7 +8785,7 @@
     for (var i = 1; i < pts.length; i++) {
       var ax = (pts[i - 1][1] - p[1]) * cos, ay = pts[i - 1][0] - p[0], bx = (pts[i][1] - p[1]) * cos, by = pts[i][0] - p[0];
       var dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
-      var d = Math.sqrt((ax + dx * t) * (ax + dx * t) + (ay + dy * t) * (ay + dy * t)) * 111320;
+      var d = Math.sqrt((ax + dx * t) * (ax + dx * t) + (ay + dy * t) * (ay + dy * t)) * M_PER_DEG;
       if (d < best) { best = d; bi = i; bt = t; }
     }
     if (bi) {
@@ -9092,7 +9100,7 @@
       }
       m.segmentGrid={cells:cells,long:long};
     }
-    var radius=150/(6371000*Math.PI/180), ids=new Set(m.segmentGrid.long);
+    var radius=150/(EARTH_RADIUS_M*Math.PI/180), ids=new Set(m.segmentGrid.long);
     for (var y=Math.floor((lat-radius)/cellSize);y<=Math.floor((lat+radius)/cellSize);y++) {
       for (var x=Math.floor((lon-radius/cosLat)/cellSize);x<=Math.floor((lon+radius/cosLat)/cellSize);x++) {
         var hits=m.segmentGrid.cells.get(y+','+x);
@@ -9103,7 +9111,7 @@
   }
 
   function projectAlong(m, lat, lon, bearing, prevS) {
-    var pts = m.pts, R = 6371000 * Math.PI / 180, cosLat = Math.cos(toRad(lat));
+    var pts = m.pts, R = EARTH_RADIUS_M * Math.PI / 180, cosLat = Math.cos(toRad(lat));
     var best = null, bestScore = Infinity;
     var candidates = nearbySegments(m, lat, lon, cosLat);
     var length = candidates ? candidates.length : pts.length - 1;
@@ -14351,7 +14359,7 @@
       var floors = Math.max(1, Math.min(99, Math.round((top-base)/style.floor)));
       var bands, paint;
       var first = rings[0][0];
-      var unit = 1 / (2*Math.PI*6371008.8*Math.cos(first[1]*Math.PI/180));   // one metre in Mercator units here
+      var unit = 1 / (2*Math.PI*MERCATOR_EARTH_RADIUS_M*Math.cos(first[1]*Math.PI/180));   // one metre in Mercator units here
       var elevation = terrain ? map.queryTerrainElevation(first) || 0 : 0;
       var bottom = (base + elevation) * unit / origin.unit;
       var roof = (top + elevation) * unit / origin.unit;
@@ -15010,7 +15018,7 @@
       var fov = (map.transform && map.transform.fov || 36.87) * Math.PI / 180, focal = h / 2 / Math.tan(fov / 2);
       var center = map.getCenter(), cx = mercatorX(center.lng), cy = mercatorY(center.lat);
       var world = 512 * Math.pow(2, map.getZoom()), tilesAcross = Math.pow(2, store.ZOOM);
-      var metre = 1 / (2 * Math.PI * 6371008.8 * Math.cos(center.lat * Math.PI / 180));   // one metre in Mercator units
+      var metre = 1 / (2 * Math.PI * MERCATOR_EARTH_RADIUS_M * Math.cos(center.lat * Math.PI / 180));   // one metre in Mercator units
       var limit = DRAW_DISTANCE * store.governor.draw() * metre * world;                  // the draw distance in pixels
       var cos = Math.cos(bearing), sin = Math.sin(bearing), box = view.box, whole = true;
       box[0] = box[1] = Infinity; box[2] = box[3] = -Infinity;
@@ -15144,7 +15152,7 @@
         if (moved && began - plannedAt > 150) {
           moved = false;
           var tr = map.transform, zoomNow = tr.zoom, lngNow = tr.center.lng, latNow = tr.center.lat, bearingNow = map.getBearing(), pitchNow = tr.pitch;
-          var shift = Math.max(Math.abs(lngNow - seen[0]) * Math.cos(latNow * Math.PI / 180), Math.abs(latNow - seen[1])) * 111320;
+          var shift = Math.max(Math.abs(lngNow - seen[0]) * Math.cos(latNow * Math.PI / 180), Math.abs(latNow - seen[1])) * M_PER_DEG;
           if (shift > 25 || Math.abs(zoomNow - seen[2]) > 0.08 || Math.abs(bearingNow - seen[3]) > 3 || Math.abs(pitchNow - seen[4]) > 2) {
             seen[0] = lngNow; seen[1] = latNow; seen[2] = zoomNow; seen[3] = bearingNow; seen[4] = pitchNow;
             plannedAt = began;
@@ -16637,7 +16645,7 @@
     }
     // Work in local metres. At crossings prefer the tangent of the current trip.
     function railPosition(lng, lat, heading, segments, distanceOnly) {
-      var east = 111320 * Math.cos(toRad(lat)), north = 111320, best = null, score = Infinity;
+      var east = M_PER_DEG * Math.cos(toRad(lat)), north = M_PER_DEG, best = null, score = Infinity;
       for (var i = 0; i < segments.length; i++) {
         var a = segments[i][0], b = segments[i][1];
         if (lng < Math.min(a[0], b[0]) - 50/east || lng > Math.max(a[0], b[0]) + 50/east ||
@@ -16673,7 +16681,7 @@
     // Sample each end of the carriages on connected rails. Distances follow the
     // rendered footprint in metres, independent of the camera zoom.
     function tramHeadings(rail, v, metresPerUnit) {
-      var east = 111320 * Math.cos(toRad(rail.at[1])), north = 111320;
+      var east = M_PER_DEG * Math.cos(toRad(rail.at[1])), north = M_PER_DEG;
       function direction(a, b) {
         return Math.atan2((b[0]-a[0])*east, (b[1]-a[1])*north)*180/Math.PI;
       }
@@ -16725,15 +16733,15 @@
     function coveredMetroPosition(lon, lat, heading) {
       var rail = railPosition(lon, lat, heading, coveredMetroRails, true);
       if (!rail || angleDiff(heading, rail.bearing) > 45) return [lon, lat];
-      var direction = toRad(rail.bearing), east = 111320*Math.cos(toRad(lat));
-      var dx = (lon-rail.at[0])*east, dy = (lat-rail.at[1])*111320;
+      var direction = toRad(rail.bearing), east = M_PER_DEG*Math.cos(toRad(lat));
+      var dx = (lon-rail.at[0])*east, dy = (lat-rail.at[1])*M_PER_DEG;
       // Keep the longitudinal motion through each portal. Blend out onto the timetable path.
       var along = dx*Math.sin(direction) + dy*Math.cos(direction);
       var cross = dx*Math.cos(direction) - dy*Math.sin(direction);
       var blend = Math.min(1, Math.max(0, (40-Math.abs(along))/30),
         Math.max(0, (32-Math.abs(cross))/10));
       var shift = (1.65-cross)*blend;
-      return [lon + shift*Math.cos(direction)/east, lat - shift*Math.sin(direction)/111320];
+      return [lon + shift*Math.cos(direction)/east, lat - shift*Math.sin(direction)/M_PER_DEG];
     }
     function vehicleAnchor(v) {
       var pose = modelPoses.get(v);
@@ -16990,7 +16998,7 @@
         if (tight) { rx = Math.min(rx, 5 * ui); ry = Math.min(ry, 5 * ui); }
         if (f.model) {
           var length = (vehicleMeshType(f.type) === 0 ? 10.5 : 6) * vehicleModelMetresPerUnit;
-          var h = toRad(f.bearing), lon = length*Math.sin(h)/(111320*Math.cos(toRad(f.c[1]))), lat = length*Math.cos(h)/111320;
+          var h = toRad(f.bearing), lon = length*Math.sin(h)/(M_PER_DEG*Math.cos(toRad(f.c[1]))), lat = length*Math.cos(h)/M_PER_DEG;
           var front = m3.project([f.c[0]+lon, f.c[1]+lat]), rear = m3.project([f.c[0]-lon, f.c[1]-lat]);
           var vx = front.x-rear.x, vy = front.y-rear.y;
           var t = Math.max(0, Math.min(1, ((p.x-rear.x)*vx+(p.y-rear.y)*vy)/(vx*vx+vy*vy || 1)));
@@ -17541,7 +17549,7 @@
     }
     view3d.bounds = function (pad) {
       if (!m3) return map.getBounds().pad(pad);
-      var b = m3.getBounds(), c = m3.getCenter(), dLat = clipM() / 111320, dLon = dLat / Math.cos(toRad(c.lat));
+      var b = m3.getBounds(), c = m3.getCenter(), dLat = clipM() / M_PER_DEG, dLon = dLat / Math.cos(toRad(c.lat));
       var s = Math.max(b.getSouth(), c.lat - dLat), n = Math.min(b.getNorth(), c.lat + dLat);
       var w = Math.max(b.getWest(), c.lng - dLon), e = Math.min(b.getEast(), c.lng + dLon);
       if (s >= n || w >= e) { s = c.lat - dLat; n = c.lat + dLat; w = c.lng - dLon; e = c.lng + dLon; }
@@ -17583,7 +17591,7 @@
       var pts = [], la = toRad(ll.lat);
       for (var i = 0; i <= 40; i++) {
         var a = i / 40 * 2 * Math.PI;
-        pts.push([ll.lng + r * Math.sin(a) / (6371000 * Math.cos(la)) * 180 / Math.PI, ll.lat + r * Math.cos(a) / 6371000 * 180 / Math.PI]);
+        pts.push([ll.lng + r * Math.sin(a) / (EARTH_RADIUS_M * Math.cos(la)) * 180 / Math.PI, ll.lat + r * Math.cos(a) / EARTH_RADIUS_M * 180 / Math.PI]);
       }
       return pts;
     }

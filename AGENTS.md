@@ -32,6 +32,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 **2026-11-20 — [Refactor, release 111](docs/refactor-2026-11.md).** A behaviour-preserving clean-up on the `refactor-2026-11` branch, one commit per step, not pushed (the rider merges). Release 110 stays untouched as the comparison baseline. Order: step 0 (tests), A (cleanup), B (3D drawing duplication), D (performance), then C (failure-path fixes), then E (structure, one area at a time). Done so far:
 - Step 0: `tests/daylight.test.cjs` runs its preview tests on a fixed moonless day (it failed near a full moon); new `tests/scope.test.cjs` (no top-level name in two files; worker jobs ship their helpers) and `tests/geo.test.cjs`; `LOCAL_RELEASE` is 111. 92 Node tests and the build check pass.
 - A1: dead code removed: `instTime`, `vpRow` and three unused card icons, the vehicle-in-bottom-sheet path (`openVehSheet`/`sheetVeh`, unreachable since the release 100 card), write-only `switching`/`searchLoading`, four uncalled `view3d.*` hooks, unused CSS.
+- A2: `toRad`/`distM`/`bearingDeg`/`angleDiff` moved to new `src/shared/map/geo.js` with named Earth constants (`EARTH_RADIUS_M`, `M_PER_DEG`, `MERCATOR_EARTH_RADIUS_M`); `distM` keeps its literal because the timetable worker ships it alone.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 
@@ -163,7 +164,7 @@ Not verified: a physical PC mouse on a real GPU and a physical Android or iPhone
 | Work area | Start here in src/ | Follow into |
 |---|---|---|
 | App startup and refresh | `page.html`, `config.js`, `main.js` | `shared/transit/live-feed.js` (check pace: [live feed checks](docs/live-feed-polling.md)), `shared/ui/loading.js` |
-| Vehicle markers, cards, selection, movement | `features/vehicles/` | `popup.js` for rendering and refresh, `focus.js` for selection, `follow.js` for follow mode, `shared/map/follow-camera.js` for movement |
+| Vehicle markers, cards, selection, movement | `features/vehicles/` | Distances and bearings: `shared/map/geo.js`. `popup.js` for rendering and refresh, `focus.js` for selection, `follow.js` for follow mode, `shared/map/follow-camera.js` for movement |
 | Stops and ETAs | `features/stops/popup.js`, `features/stops/your-stop.js` | `shared/transit/arrivals.js`, `shared/transit/timetable.js`, `shared/ui/sheet.js` |
 | Places, pin menus, and saved destination | `features/places/places.js` | The `savedPlaces` API, `shared/ui/name-dialog.js`, `shared/storage/preferences.js` |
 | Device location and compass | `features/location/location.js` | `shared/map/follow-camera.js` |

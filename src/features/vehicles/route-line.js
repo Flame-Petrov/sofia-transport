@@ -108,18 +108,7 @@
     return shapesLoading;
   }
 
-  function toRad(x) { return x * Math.PI / 180; }
-  function distM(a, b) {
-    var x = toRad(b[1] - a[1]) * Math.cos(toRad((a[0] + b[0]) / 2)), y = toRad(b[0] - a[0]);
-    return Math.sqrt(x * x + y * y) * 6371000;
-  }
-  function bearingDeg(a, b) {
-    var y = Math.sin(toRad(b[1] - a[1])) * Math.cos(toRad(b[0]));
-    var x = Math.cos(toRad(a[0])) * Math.sin(toRad(b[0])) - Math.sin(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.cos(toRad(b[1] - a[1]));
-    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-  }
-  function angleDiff(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
-
+  // toRad, distM, bearingDeg and angleDiff live in shared/map/geo.js
   // Per-shape lookup tables: cumulative distance and heading of each segment (built once per shape)
   var shapeMeta = {};
   function tripShapeMeta(info) {

@@ -54,7 +54,7 @@
     for (var i = 1; i < pts.length; i++) {
       var ax = (pts[i - 1][1] - p[1]) * cos, ay = pts[i - 1][0] - p[0], bx = (pts[i][1] - p[1]) * cos, by = pts[i][0] - p[0];
       var dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
-      var d = Math.sqrt((ax + dx * t) * (ax + dx * t) + (ay + dy * t) * (ay + dy * t)) * 111320;
+      var d = Math.sqrt((ax + dx * t) * (ax + dx * t) + (ay + dy * t) * (ay + dy * t)) * M_PER_DEG;
       if (d < best) { best = d; bi = i; bt = t; }
     }
     if (bi) {

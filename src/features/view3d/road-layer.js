@@ -75,7 +75,7 @@
       var fov = (map.transform && map.transform.fov || 36.87) * Math.PI / 180, focal = h / 2 / Math.tan(fov / 2);
       var center = map.getCenter(), cx = mercatorX(center.lng), cy = mercatorY(center.lat);
       var world = 512 * Math.pow(2, map.getZoom()), tilesAcross = Math.pow(2, store.ZOOM);
-      var metre = 1 / (2 * Math.PI * 6371008.8 * Math.cos(center.lat * Math.PI / 180));   // one metre in Mercator units
+      var metre = 1 / (2 * Math.PI * MERCATOR_EARTH_RADIUS_M * Math.cos(center.lat * Math.PI / 180));   // one metre in Mercator units
       var limit = DRAW_DISTANCE * store.governor.draw() * metre * world;                  // the draw distance in pixels
       var cos = Math.cos(bearing), sin = Math.sin(bearing), box = view.box, whole = true;
       box[0] = box[1] = Infinity; box[2] = box[3] = -Infinity;
@@ -209,7 +209,7 @@
         if (moved && began - plannedAt > 150) {
           moved = false;
           var tr = map.transform, zoomNow = tr.zoom, lngNow = tr.center.lng, latNow = tr.center.lat, bearingNow = map.getBearing(), pitchNow = tr.pitch;
-          var shift = Math.max(Math.abs(lngNow - seen[0]) * Math.cos(latNow * Math.PI / 180), Math.abs(latNow - seen[1])) * 111320;
+          var shift = Math.max(Math.abs(lngNow - seen[0]) * Math.cos(latNow * Math.PI / 180), Math.abs(latNow - seen[1])) * M_PER_DEG;
           if (shift > 25 || Math.abs(zoomNow - seen[2]) > 0.08 || Math.abs(bearingNow - seen[3]) > 3 || Math.abs(pitchNow - seen[4]) > 2) {
             seen[0] = lngNow; seen[1] = latNow; seen[2] = zoomNow; seen[3] = bearingNow; seen[4] = pitchNow;
             plannedAt = began;
