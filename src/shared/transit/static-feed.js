@@ -140,7 +140,7 @@
       routes[r.route_id] = {
         short: r.route_short_name || r.route_long_name || r.route_id,
         type: parseInt(r.route_type, 10),
-        color: r.route_color ? '#' + r.route_color : null
+        color: /^[0-9A-Fa-f]{6}$/.test(r.route_color || '') ? '#' + r.route_color : null   // it goes into style attributes
       };
     });
     eachRecord(txt[1], function (t) {

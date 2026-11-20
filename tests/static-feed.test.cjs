@@ -55,3 +55,12 @@ test('schedule: a broken archive still falls back (the saved copy is replaced)',
   await settle();
   assert.equal(broken, 1);
 });
+
+test('schedule: a route colour that is not six hex digits is dropped (it goes into style attributes)', async () => {
+  const bad = { ...FILES, 'routes.txt': 'route_id,route_short_name,route_type,route_color\nR,94,3,FF0000\nX,1,7,red;background:url(x)\nY,2,7,12345' };
+  const z = { files: zip.files, file: re => Object.keys(bad).filter(n => re.test(n)).map(n => ({ async: () => Promise.resolve(bad[n]) })) };
+  const { a } = load({ JSZip: { loadAsync: () => Promise.resolve(z) } });
+  a.processStatic(new ArrayBuffer(8));
+  await settle();
+  assert.deepEqual([a.routes.R.color, a.routes.X.color, a.routes.Y.color], ['#FF0000', null, null]);
+});

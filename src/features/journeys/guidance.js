@@ -233,8 +233,8 @@
   (function () {
     var c = null;
     try { c = JSON.parse(store('sofia_course') || 'null'); } catch (e) {}
-    var p = c && savedPlaces.find(c.placeId);
-    if (!p || Date.now() - c.at > COURSE_KEEP_MS) { store('sofia_course', ''); return; }
+    var p = c && savedPlaces.find(c.placeId), fresh = !!c && typeof c.at === 'number' && Date.now() - c.at <= COURSE_KEEP_MS;
+    if (!p || !fresh) { store('sofia_course', ''); return; }   // (a record without its time used to stay for good)
     setTimeout(function () {
       startRoute(p);
       route.go = true; route.phase = null;   // guidance starts on the first plan from where you are now

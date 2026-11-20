@@ -199,3 +199,15 @@ New `tests/view3d-close-failure-browser.py` (fixture basemap, desktop 1280 × 80
 `vehPopupSize()` (`features/vehicles/focus.js`) measures the vehicle card off-screen in a probe element before the camera frames a vehicle and its stop. Its `catch (e) {}` hid any failure. A failure while rendering the card (`patchVeh`) happens before the probe is attached, so it never left the probe behind; only a failure of the measurement itself could, which is unlikely. The failure is now reported with `reportAppError()` (the room still falls back to a full card, as before) and a `finally` takes the card out of the probe and the probe off the page in every case.
 
 Tests: new `tests/vehicle-card-size.test.cjs` (normal measurement; a card that fails to render; a measurement that fails with the probe attached). The two failure cases fail on the code before this step.
+
+### Step C7: data from outside is checked where it comes in
+
+| Input | Before | Now | Owner |
+| --- | --- | --- | --- |
+| The feed's `route_color` | Any text, put into `style="…"` attributes of markers, cards, chips and the results list for routes of an unknown type. Text with a `"` could break out of the attribute (the feed or a rider-set proxy is the source). | Six hex digits or nothing; without one the type's colour is used, as for the four known types. | `readStaticTables()`, `shared/transit/static-feed.js` |
+| The CORS proxy prefix (`sofia_proxy`, Reload dialog → Still not loading?) | Any text, put in front of all three feed addresses, kept for good. | Only `https://…` or `http://localhost` / `http://127.0.0.1`. A bad saved value is ignored; a bad typed one is refused with the field's own message (this part of the dialog is English only). | `proxyOk()`, `shared/transit/proxy.js`; `shared/ui/connection.js` |
+| A saved route under way (`sofia_course`) | A record without its time (`at`) never expired: `Date.now() - undefined` is `NaN`. | Restored only with a numeric time no older than `COURSE_KEEP_MS`; otherwise cleared. | `features/journeys/guidance.js` |
+| Saved offline areas (`sofia_offline_areas`) | The shape was checked but not the size; the tile limit applied only when adding, so a huge saved box would make `sync()` list millions of tile addresses. | A saved area must be ordered `[west, south, east, north]` and within `AREA_MAX_TILES` (2,000 tiles); the built-in Sofia area is the app's own and always kept. | `features/offline/areas.js` |
+| The local server's answer (`/__sofia`) | `versions` assumed to be an array. | Only the strings of an array are used. | `probeServer()`, `features/location/location.js` |
+
+Tests: new `tests/boundaries.test.cjs` (proxy, saved route, offline areas) and a route-colour case in `tests/static-feed.test.cjs`. All four fail on the code before this step. The local server probe has no Node test (it needs `fetch`).

@@ -73,7 +73,8 @@
         .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
         .then(function (j) {
           var ok = j && j.app === 'sofia-transit';
-          end(ok ? (j.versions || []) : null, ok ? '' : 'another program');
+          var list = ok && Array.isArray(j.versions) ? j.versions.filter(function (v) { return typeof v === 'string'; }) : [];
+          end(ok ? list : null, ok ? '' : 'another program');
         }, function (e) { end(null, String(e && e.message || e)); });
     } catch (e) { end(null, String(e && e.message || e)); }
   }

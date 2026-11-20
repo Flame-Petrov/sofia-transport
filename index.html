@@ -2399,7 +2399,11 @@
   }
   // ---------- Storage (best effort) ----------
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  // The CORS proxy prefix from the Reload dialog ("Still not loading?") goes in front of every feed address, so only an
+  // https prefix, or this computer's own http server, is used; anything else saved earlier is ignored.
+  function proxyOk(p) { return !p || /^https:\/\/[^\s/]+\/?\S*$/i.test(p) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/\S*$/i.test(p); }
   var proxy = store('sofia_proxy') || '';
+  if (!proxyOk(proxy)) proxy = '';
   function src(u) { return proxy ? proxy + encodeURIComponent(u) : u; }
 
   // ---------- Loading screen ----------
@@ -3203,7 +3207,13 @@
     var now = null, lastErr = '';
     try { areas = JSON.parse(store('sofia_offline_areas') || 'null'); } catch (e) { areas = null; }
     if (!Array.isArray(areas)) areas = [SOFIA];
-    areas = areas.filter(function (a) { return a && a.id && a.name && Array.isArray(a.b) && a.b.length === 4 && a.b.every(isFinite); });
+    areas = areas.filter(function (a) {
+      if (!(a && a.id && a.name && Array.isArray(a.b) && a.b.length === 4 && a.b.every(isFinite))) return false;
+      if (!(a.b[0] <= a.b[2] && a.b[1] <= a.b[3])) return false;   // [west, south, east, north], as map.getBounds() gives it
+      if (a.id === SOFIA.id) return true;
+      var n = countFor(a.b);   // a stored area this big would make sync() list millions of tile addresses
+      return n > 0 && n <= AREA_MAX_TILES;
+    });
     try { rec = JSON.parse(store('sofia_offline_state') || '{}') || {}; } catch (e) { rec = {}; }
     function save() { store('sofia_offline_areas', JSON.stringify(areas)); store('sofia_offline_state', JSON.stringify(rec)); }
     function zTop() { var s = vectorSource(builtStyle); return (s && s.maxzoom) || 14; }
@@ -3652,7 +3662,7 @@
       routes[r.route_id] = {
         short: r.route_short_name || r.route_long_name || r.route_id,
         type: parseInt(r.route_type, 10),
-        color: r.route_color ? '#' + r.route_color : null
+        color: /^[0-9A-Fa-f]{6}$/.test(r.route_color || '') ? '#' + r.route_color : null   // it goes into style attributes
       };
     });
     eachRecord(txt[1], function (t) {
@@ -6970,7 +6980,8 @@
         .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
         .then(function (j) {
           var ok = j && j.app === 'sofia-transit';
-          end(ok ? (j.versions || []) : null, ok ? '' : 'another program');
+          var list = ok && Array.isArray(j.versions) ? j.versions.filter(function (v) { return typeof v === 'string'; }) : [];
+          end(ok ? list : null, ok ? '' : 'another program');
         }, function (e) { end(null, String(e && e.message || e)); });
     } catch (e) { end(null, String(e && e.message || e)); }
   }
@@ -8988,8 +8999,8 @@
   (function () {
     var c = null;
     try { c = JSON.parse(store('sofia_course') || 'null'); } catch (e) {}
-    var p = c && savedPlaces.find(c.placeId);
-    if (!p || Date.now() - c.at > COURSE_KEEP_MS) { store('sofia_course', ''); return; }
+    var p = c && savedPlaces.find(c.placeId), fresh = !!c && typeof c.at === 'number' && Date.now() - c.at <= COURSE_KEEP_MS;
+    if (!p || !fresh) { store('sofia_course', ''); return; }   // (a record without its time used to stay for good)
     setTimeout(function () {
       startRoute(p);
       route.go = true; route.phase = null;   // guidance starts on the first plan from where you are now
@@ -10648,7 +10659,14 @@
   }
 
   document.getElementById('saveProxy').onclick = function () {
-    proxy = document.getElementById('proxy').value.trim();
+    var box = document.getElementById('proxy'), typed = box.value.trim();
+    if (!proxyOk(typed)) {   // the field says why (this part of the dialog is English only); nothing is saved
+      box.setCustomValidity('Use an address that starts with https:// (or http://localhost).');
+      box.reportValidity();
+      box.addEventListener('input', function clear() { box.setCustomValidity(''); box.removeEventListener('input', clear); });
+      return;
+    }
+    proxy = typed;
     store('sofia_proxy', proxy);
     hardReload();
   };

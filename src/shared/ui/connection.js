@@ -40,7 +40,14 @@
   }
 
   document.getElementById('saveProxy').onclick = function () {
-    proxy = document.getElementById('proxy').value.trim();
+    var box = document.getElementById('proxy'), typed = box.value.trim();
+    if (!proxyOk(typed)) {   // the field says why (this part of the dialog is English only); nothing is saved
+      box.setCustomValidity('Use an address that starts with https:// (or http://localhost).');
+      box.reportValidity();
+      box.addEventListener('input', function clear() { box.setCustomValidity(''); box.removeEventListener('input', clear); });
+      return;
+    }
+    proxy = typed;
     store('sofia_proxy', proxy);
     hardReload();
   };

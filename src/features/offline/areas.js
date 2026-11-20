@@ -14,7 +14,13 @@
     var now = null, lastErr = '';
     try { areas = JSON.parse(store('sofia_offline_areas') || 'null'); } catch (e) { areas = null; }
     if (!Array.isArray(areas)) areas = [SOFIA];
-    areas = areas.filter(function (a) { return a && a.id && a.name && Array.isArray(a.b) && a.b.length === 4 && a.b.every(isFinite); });
+    areas = areas.filter(function (a) {
+      if (!(a && a.id && a.name && Array.isArray(a.b) && a.b.length === 4 && a.b.every(isFinite))) return false;
+      if (!(a.b[0] <= a.b[2] && a.b[1] <= a.b[3])) return false;   // [west, south, east, north], as map.getBounds() gives it
+      if (a.id === SOFIA.id) return true;
+      var n = countFor(a.b);   // a stored area this big would make sync() list millions of tile addresses
+      return n > 0 && n <= AREA_MAX_TILES;
+    });
     try { rec = JSON.parse(store('sofia_offline_state') || '{}') || {}; } catch (e) { rec = {}; }
     function save() { store('sofia_offline_areas', JSON.stringify(areas)); store('sofia_offline_state', JSON.stringify(rec)); }
     function zTop() { var s = vectorSource(builtStyle); return (s && s.maxzoom) || 14; }
