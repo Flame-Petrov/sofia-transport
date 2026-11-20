@@ -5,7 +5,7 @@ Usage: python tests/facade-shots-browser.py OUTPUT_DIR [--houses] [--plain] [--s
 import argparse
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from browser_support import launch, route_fixture_tiles, serve
+from browser_support import launch, newest_release, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
@@ -36,7 +36,7 @@ with sync_playwright() as pw:
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' and 'api/v1' not in m.text and '503' not in m.text else None)
-    html = (root / ('../102_public-transport.html' if args.standalone else 'index.html')).read_text(encoding='utf-8')
+    html = (newest_release() if args.standalone else root / 'index.html').read_text(encoding='utf-8')
     html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
     start = '  // ---------- Start ----------'
     html = html.replace(start, 'window.qaMode=()=>mapMode; window.qaFlat=map;\n' + start)

@@ -68,6 +68,8 @@ Verify: `python build.py --check` passed against the outputs built before the ch
 | `launch(pw)` | Headless Chrome with software WebGL (20 copies). `search-results-hide-browser.py` keeps its own launch without software WebGL. |
 | `route_fixture_tiles(page_or_context)` | The fixture basemap's tile handler and the 503 answer for the live feed (14 copies). |
 
+`newest_release()` honours `SOFIA_RELEASE=NNN` in the environment, so a script can run against an older release for side-by-side shots (for example release 110). `facade-shots-browser.py --standalone` used to load a hard-coded release 102 that is no longer in the workspace; it now loads the newest release.
+
 Page-error collection stays in each script, because some share one error list across several pages. The untracked `tests/location-browser.py` was left alone. `.gitignore` now ignores the `__pycache__/` that importing the helper creates.
 
 Verify: every migrated script compiles and the 18 argparse scripts answer `--help`; `3d-hover`, `floating-parts` and `house-walls` (positional arguments) ran on the new set-up and wrote their shots (workspace `debug images/2026-11-20-refactor-A4-browser-support/3d-hover-partial-run/`). The full browser runs are part of the group A check.

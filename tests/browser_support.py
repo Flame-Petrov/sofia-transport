@@ -4,6 +4,7 @@ They run with Playwright from the Python 3.12 venv in the workspace's old/osm-wo
 the installed Chrome, so nothing is downloaded. Import with `from browser_support import ...`: a script run as
 `python tests/NAME-browser.py` has this folder on its import path.
 """
+import os
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,7 +16,11 @@ CHROME_ARGS = ['--enable-unsafe-swiftshader']   # software WebGL, so the 3D view
 
 
 def newest_release():
-    """The newest numbered release in the workspace, by number ("100_" sorts before "85_" as text)."""
+    """The newest numbered release in the workspace, by number ("100_" sorts before "85_" as text).
+    SOFIA_RELEASE=110 in the environment picks that release instead, for side-by-side runs against an older one."""
+    pinned = os.environ.get('SOFIA_RELEASE')
+    if pinned:
+        return WORKSPACE / f'{int(pinned)}_public-transport.html'
     return max(WORKSPACE.glob('*_public-transport.html'), key=lambda p: int(p.name.split('_')[0]))
 
 
