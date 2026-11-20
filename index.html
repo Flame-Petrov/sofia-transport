@@ -9984,11 +9984,26 @@
     });
   }
 
+  // The chips change only when a line appears, goes or changes its count. render() runs on every feed update that
+  // moves the fleet, so the buttons are rebuilt only then: rebuilding them each time lost a keyboard user's focus.
+  var chipsShown = null;
   function renderChips(toks) {
     var box = document.getElementById('chips');
+    var last = toks[toks.length - 1], list = last ? chipGroups(last) : [];
+    var sig = JSON.stringify(list.map(function (g) { return [g.line, g.type, g.color, g.n]; }));
+    if (sig === chipsShown) return;
+    chipsShown = sig;
+    var focused = document.activeElement && document.activeElement.parentNode === box ? document.activeElement : null;
+    var keep = focused && focused.getAttribute('data-line') + '|' + focused.getAttribute('data-type');
     box.innerHTML = '';
-    var last = toks[toks.length - 1];
-    if (!last) return;
+    list.forEach(function (g) {
+      var b = box.appendChild(chipButton(g));
+      if (keep === g.line + '|' + g.type) b.focus({ preventScroll: true });   // a keyboard user stays on their line
+    });
+  }
+  // The lines whose number starts with the last search word: live ones with their vehicle count, metro lines from
+  // the timetable. Shortest numbers first, at most 14.
+  function chipGroups(last) {
     var groups = {};
     Object.keys(vehicles).forEach(function (k) {
       var d = vehicles[k].d, line = String(d.line);
@@ -10003,32 +10018,32 @@
       var key = r.short + '|1';
       if (!groups[key]) groups[key] = { line: r.short, type: 1, color: TYPES[1].color, n: 0 };
     });
-    Object.keys(groups).map(function (g) { return groups[g]; })
+    return Object.keys(groups).map(function (g) { return groups[g]; })
       .sort(function (a, b) { return a.line.length - b.line.length || a.line.localeCompare(b.line, 'bg', { numeric: true }); })
-      .slice(0, 14)
-      .forEach(function (g) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'chip';
-        b.setAttribute('data-line', g.line);
-        b.setAttribute('data-type', String(g.type));
-        // release 109: "Bus 94 · 10 running" instead of "×10"; the shape of the type's map marker in the dot
-        b.innerHTML = '<i class="sh-' + (DOT_SHAPE[g.type] || 'circle') + '" style="background:' + g.color + '"></i>' + esc(typeInfo(g.type).name) + ' ' + esc(g.line) +
-          ' <small>' + esc(g.n ? tp(g.n, '{n} running', '{n} running') : t('timetable')) + '</small>' +
-          (g.n && g.n <= RESULTS_MAX ? '<svg class="chip-car" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M3 4.5l3 3 3-3"/></svg>' : '');
-        b.title = g.n ? t('Show the {n} vehicles of this line', { n: g.n }) : t('No live vehicles: timetable only');
-        b.onclick = function () {
-          // the chip of the search already shown: a tap hides its list, the next one shows it again
-          if (chipShown(b) && resultsListable) { setResultsOpen(!resultsOpen); return; }
-          resultsOpen = true;
-          q.value = g.line;
-          syncClear();
-          if (TYPES[g.type]) setOnlyType(g.type);
-          stopIfFiltered();
-          render(true);
-        };
-        box.appendChild(b);
-      });
+      .slice(0, 14);
+  }
+  function chipButton(g) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.setAttribute('data-line', g.line);
+    b.setAttribute('data-type', String(g.type));
+    // release 109: "Bus 94 · 10 running" instead of "×10"; the shape of the type's map marker in the dot
+    b.innerHTML = '<i class="sh-' + (DOT_SHAPE[g.type] || 'circle') + '" style="background:' + g.color + '"></i>' + esc(typeInfo(g.type).name) + ' ' + esc(g.line) +
+      ' <small>' + esc(g.n ? tp(g.n, '{n} running', '{n} running') : t('timetable')) + '</small>' +
+      (g.n && g.n <= RESULTS_MAX ? '<svg class="chip-car" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M3 4.5l3 3 3-3"/></svg>' : '');
+    b.title = g.n ? t('Show the {n} vehicles of this line', { n: g.n }) : t('No live vehicles: timetable only');
+    b.onclick = function () {
+      // the chip of the search already shown: a tap hides its list, the next one shows it again
+      if (chipShown(b) && resultsListable) { setResultsOpen(!resultsOpen); return; }
+      resultsOpen = true;
+      q.value = g.line;
+      syncClear();
+      if (TYPES[g.type]) setOnlyType(g.type);
+      stopIfFiltered();
+      render(true);
+    };
+    return b;
   }
 
   // ---------- Diagnostics ----------
