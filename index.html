@@ -16112,17 +16112,24 @@
       if (!event || event.type === 'blur' || event.key === 'Control') keyTurn.held = {};
       else delete keyTurn.held[event.key];
     }
-    textureBox.checked = store('sofia_3d_building_textures') === '1';
+    // A saved on/off switch of the 3D menu: shown as stored ('1' or '0'; `defaultOn` until the rider changes it), saved on
+    // every change, then onChange(on). setBuildLevel() switches three of them by dispatching 'change'.
+    function bindSwitch(box, key, defaultOn, onChange) {
+      box.checked = defaultOn ? store(key) !== '0' : store(key) === '1';
+      box.onchange = function () { store(key, this.checked ? '1' : '0'); onChange(this.checked); };
+    }
+    // What the view draws: vehicle models, the city's buildings, roads, trees, and the landmark and monument models.
+    bindSwitch(textureBox, 'sofia_3d_building_textures', false, function () { refresh(); applyBuildingTextures(); });
     var vehicleModelBox = document.getElementById('v3VehicleModels'), buildingBox = document.getElementById('v3Buildings'), landmarkBox = document.getElementById('v3Landmarks');
-    vehicleModelBox.checked = store('sofia_3d_vehicle_models') !== '0';
-    buildingBox.checked = store('sofia_3d_buildings') !== '0';
-    landmarkBox.checked = store('sofia_3d_landmarks') !== '0';
+    bindSwitch(vehicleModelBox, 'sofia_3d_vehicle_models', true, function () { view3d.vehicleSceneChanged(); if (m3) m3.triggerRepaint(); });
+    bindSwitch(buildingBox, 'sofia_3d_buildings', true, function () { refresh(); applyBuildingTextures(); });
+    bindSwitch(landmarkBox, 'sofia_3d_landmarks', true, function () { applyBuildingTextures(); });
     var treeBox = document.getElementById('v3Trees');
-    treeBox.checked = store('sofia_3d_trees') !== '0';
+    bindSwitch(treeBox, 'sofia_3d_trees', true, function (on) { trees.setShown(on); if (m3) m3.triggerRepaint(); });
     trees.setShown(treeBox.checked);
     var roadBox = document.getElementById('v3Roads'), roads = null;   // the 3D road layer while the 3D map is open
-    roadBox.checked = store('sofia_3d_roads') !== '0';
-    houseBox.checked = store('sofia_3d_house_designs') === '1';
+    bindSwitch(roadBox, 'sofia_3d_roads', true, function (on) { if (roads) roads.setShown(on); });
+    bindSwitch(houseBox, 'sofia_3d_house_designs', false, function () { refresh(); applyBuildingTextures(); });
     var userMoving = false, pointerDown = false, dragFrom = null, dragAt = 0, selfMove = false, lastRender = 0, rtSig = '', rtAt = 0, rtMks = {}, dimNow = null;
     var HANDLERS = ['dragging', 'touchZoom', 'scrollWheelZoom', 'doubleClickZoom', 'boxZoom', 'keyboard'];
 
@@ -17800,41 +17807,7 @@
       buildingMaterials.apply(m3, textureBox.checked, houseBox.checked, { buildings: buildingBox.checked, landmarks: landmarkBox.checked }, !!window.DecompressionStream);
       m3.triggerRepaint();
     }
-    // What the view draws: vehicle models, the city's buildings, and the landmark and monument models.
-    vehicleModelBox.onchange = function () {
-      store('sofia_3d_vehicle_models', this.checked ? '1' : '0');
-      view3d.vehicleSceneChanged();
-      if (m3) m3.triggerRepaint();
-    };
-    roadBox.onchange = function () {
-      store('sofia_3d_roads', this.checked ? '1' : '0');
-      if (roads) roads.setShown(this.checked);
-    };
     view3d.roads = function () { return roads; };
-    buildingBox.onchange = function () {
-      store('sofia_3d_buildings', this.checked ? '1' : '0');
-      refresh();
-      applyBuildingTextures();
-    };
-    treeBox.onchange = function () {
-      store('sofia_3d_trees', this.checked ? '1' : '0');
-      trees.setShown(this.checked);
-      if (m3) m3.triggerRepaint();
-    };
-    landmarkBox.onchange = function () {
-      store('sofia_3d_landmarks', this.checked ? '1' : '0');
-      applyBuildingTextures();
-    };
-    textureBox.onchange = function () {
-      store('sofia_3d_building_textures', this.checked ? '1' : '0');
-      refresh();
-      applyBuildingTextures();
-    };
-    houseBox.onchange = function () {
-      store('sofia_3d_house_designs', this.checked ? '1' : '0');
-      refresh();
-      applyBuildingTextures();
-    };
 
     // Buildings: Off / Simple / Detailed (release 109). Off = sofia_3d_buildings '0'; Simple = plain blocks; Detailed =
     // façade textures and the Bulgarian house and apartment designs. Older saved mixes (one of the two on) read as Detailed.
@@ -17896,22 +17869,12 @@
     };
 
     // Day and night cycle: the clock and its subscribers live in shared/map/daylight.js and view3d/daylight-map.js.
-    dayBox.checked = store('sofia_3d_daylight') === '1';
-    daylight.setEnabled(dayBox.checked);
     var shadowBox = document.getElementById('v3Shadows'), shadowRow = document.getElementById('v3ShadowRow');
-    shadowBox.checked = store('sofia_3d_shadows') !== '0';
+    bindSwitch(dayBox, 'sofia_3d_daylight', false, function (on) { daylight.setEnabled(on); shadowRow.hidden = !on; });
+    daylight.setEnabled(dayBox.checked);
+    bindSwitch(shadowBox, 'sofia_3d_shadows', true, function (on) { shadows.setEnabled(on); if (m3) m3.triggerRepaint(); });
     shadows.setEnabled(shadowBox.checked);
     shadowRow.hidden = !dayBox.checked;
-    shadowBox.onchange = function () {
-      store('sofia_3d_shadows', this.checked ? '1' : '0');
-      shadows.setEnabled(this.checked);
-      if (m3) m3.triggerRepaint();
-    };
-    dayBox.onchange = function () {
-      store('sofia_3d_daylight', this.checked ? '1' : '0');
-      daylight.setEnabled(this.checked);
-      shadowRow.hidden = !this.checked;
-    };
     var timeParam = /[?&]daytime=(\d{1,2}):(\d{2})/.exec(location.search);
     if (timeParam) daylight.preview(+timeParam[1] * 60 + +timeParam[2]);   // test aid: pin Sofia's clock
     daylight.subscribe(function () { if (m3) m3.triggerRepaint(); });

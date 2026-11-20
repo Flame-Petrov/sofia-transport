@@ -123,3 +123,7 @@ One difference on the failure path only: a layer whose shader fails to compile n
 ## Step B3: one loader for prepared 3D tiles
 
 New `src/features/view3d/prepared-tiles.js`: `fetchPreparedTile(packed, label)` fetches a hosted tile under `tiles/` (or decodes the base64 one embedded in the numbered release) and unzips it with `gunzipTile()` when it is gzipped. `road-store.js` and `trees.js` had identical copies; each keeps a one-line `fetchTile()` that names its kind for the HTTP error ("Road tile HTTP 404", "Tree tile HTTP 404"), so `roadStore.setLoader()` still falls back to it.
+
+## Step B4: one way to bind a 3D switch
+
+The nine saved switches of the 3D menu (building textures, vehicle models, buildings, landmarks, trees, roads, house designs, day and night cycle, shadows) each repeated the same two lines in two places: read the stored `'1'`/`'0'` at start-up, then save it on change. `bindSwitch(box, key, defaultOn, onChange)` in `view3d/view.js` does both where the switch is first read, so each storage key appears once. The keys, defaults and side effects are unchanged; `onchange` stays a property, because `setBuildLevel()` (the Off / Simple / Detailed choice) switches three of them by dispatching `change`, and only clicks and keys call it.

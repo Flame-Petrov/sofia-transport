@@ -40,6 +40,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - B1: new `features/view3d/gl-util.js`: `glProgram()` replaces six shader compile/link copies, `glInstancing()` two WebGL 1 fallbacks.
 - B2: `glOrigin()`, `glAnchor()`, `glOffsets()` in `gl-util.js` for houses, façades and trees; per-frame arrays are reused (the house layer built its offsets twice a frame).
 - B3: new `features/view3d/prepared-tiles.js` (`fetchPreparedTile`, `gunzipTile`) replaces the identical road and tree tile loaders.
+- B4: `bindSwitch()` in `view3d/view.js` loads and saves the nine 3D menu switches; each `sofia_3d_*` key appears once.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 
