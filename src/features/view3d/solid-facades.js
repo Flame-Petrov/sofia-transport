@@ -38,6 +38,7 @@
 
   function solidFacadeLayer(materialId, sourceId, classified) {
     var map, program, buffer, sheets = null, origin, ready = false;
+    var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
     var attrs, uniforms, shadowProgram, dirty = true, lastBuild = -Infinity, view, built = -1, asleep = false;
     var STRIDE = 8;   // floats per corner: position, then u, v, bands, colour and seed with shade
     var batch = buildingBuffer(STRIDE);
@@ -97,11 +98,8 @@
     // Brings the GPU buffer up to date with the visible buildings. Returns the bytes uploaded.
     function rebuild(gl) {
       var center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
-      if (!origin || Math.hypot(center.x-origin.x,center.y-origin.y)>0.001) {
-        origin = center;
-        origin.unit = origin.meterInMercatorCoordinateUnits();
-        forget();
-      }
+      var next = glOrigin(origin, center, 0.001);
+      if (next !== origin) { origin = next; forget(); }
       var seen = new Set();
       var terrain = !!map.getTerrain();
       view.features.forEach(function (f) {
@@ -180,8 +178,8 @@
         } else if (due) map.triggerRepaint();
         if (!origin) return;
         gl.useProgram(program);
-        var anchor=[0,1,2,3].map(function(i){return matrix[i]*origin.x+matrix[i+4]*origin.y+matrix[i+12];});
-        var offsets=Float32Array.from(matrix,function(v){return v*origin.unit;});
+        var anchor=glAnchor(matrix,origin,anchorBuf);
+        var offsets=glOffsets(matrix,origin.unit,offsetsBuf);
         gl.uniform4fv(uniforms[0],anchor); gl.uniformMatrix4fv(uniforms[1],false,offsets);
         gl.uniform1i(uniforms[2],0);
         var light=daylight.lighting();

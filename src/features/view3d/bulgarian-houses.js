@@ -235,6 +235,7 @@
   // A source with awake() decides for itself whether it is drawn; the others follow the building layer's visibility.
   function bulgarianHouseLayer(materialLayer, sourceId, canopy) {
     var map, program, buffer, matrixLoc, anchorLoc, spinLoc, raiseLoc, position, color, normal, emitLoc, lightLocs, shadowProgram, origin;
+    var anchorBuf=new Float32Array(4), offsetsBuf=new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
     var ranges = null;   // fixed models: where each site sits in the buffer (landmarks.js), for turning one alone
     var dirty=true, count=0, lastBuild=0, terrain, view, built=-1, asleep=false;
     var previousKeys = null, meshCache = new Map(), batch = buildingBuffer(10);
@@ -250,11 +251,8 @@
     // into the shared building buffer, which uploads only the ones that changed.
     function rebuild(gl){
       var center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
-      if (!origin || Math.hypot(center.x-origin.x,center.y-origin.y)>0.001) {
-        origin=center;
-        origin.unit=origin.meterInMercatorCoordinateUnits();
-        resetGeometry();
-      }
+      var next=glOrigin(origin,center,0.001);
+      if (next!==origin) { origin=next; resetGeometry(); }
       if (canopy) {
         var sections = canopy.visible(map.getBounds(), map.getZoom());
         if (sameBuildingKeys(previousKeys, sections)) return null;
@@ -285,9 +283,9 @@
     // Shared by render() and drawMoving(): the program, camera, light and vertex layout.
     function begin(gl,matrix){
       gl.useProgram(program);gl.disable(gl.CULL_FACE);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
-      var anchor=[0,1,2,3].map(function(i){return matrix[i]*origin.x+matrix[i+4]*origin.y+matrix[i+12];});
+      var anchor=glAnchor(matrix,origin,anchorBuf);
       gl.uniform4fv(anchorLoc,anchor);
-      gl.uniformMatrix4fv(matrixLoc,false,Float32Array.from(matrix,function(v){return v*origin.unit;}));
+      gl.uniformMatrix4fv(matrixLoc,false,glOffsets(matrix,origin.unit,offsetsBuf));
       var light=daylight.lighting();
       gl.uniform3fv(lightLocs[0],light.dir);gl.uniform3fv(lightLocs[1],light.color);gl.uniform3fv(lightLocs[2],light.ambient);gl.uniform1f(lightLocs[3],light.lit);
       [position,color,normal,emitLoc].forEach(function(a){gl.enableVertexAttribArray(a);});
@@ -372,7 +370,7 @@
         if (!overlaid) drawPoses(gl,moving);
         [position,color,normal,emitLoc].forEach(function(a){gl.disableVertexAttribArray(a);});
         // a model in the air casts no ground shadow here
-        shadows.pass(gl,shadowProgram,map,anchor,Float32Array.from(matrix,function(v){return v*origin.unit;}),40,function(){still(function(first,n){gl.drawArrays(gl.TRIANGLES,first,n);});});
+        shadows.pass(gl,shadowProgram,map,anchor,offsetsBuf,40,function(){still(function(first,n){gl.drawArrays(gl.TRIANGLES,first,n);});});
       },
       onRemove:function(owner,gl){
         owner.off('move',moved);owner.off('resize',resized);owner.off('sourcedata',sourceChanged);owner.off('terrain',resetGeometry);

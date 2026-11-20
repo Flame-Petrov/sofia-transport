@@ -14,6 +14,25 @@
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     return program;
   }
+  // Custom layers draw in metres from a Mercator origin near the camera, so float32 keeps detail at close zoom.
+  // The origin stays until the map's centre is more than `limit` Mercator units from it; a new origin (that centre)
+  // carries .unit, one metre in Mercator units. A layer rebuilds its geometry when the origin changes.
+  function glOrigin(origin, center, limit) {
+    if (origin && !(Math.hypot(center.x - origin.x, center.y - origin.y) > limit)) return origin;
+    center.unit = center.meterInMercatorCoordinateUnits();
+    return center;
+  }
+  // The map's matrix split for an origin: the origin in clip space (`anchor`, worked out in double precision so close
+  // zoom does not jitter) and the matrix scaled to metres (`offsets`). Each fills and returns an array the layer
+  // keeps from frame to frame (Float32Array(4) and Float32Array(16)): the values the GPU gets are the same float32s.
+  function glAnchor(matrix, origin, anchor) {
+    for (var i = 0; i < 4; i++) anchor[i] = matrix[i] * origin.x + matrix[i + 4] * origin.y + matrix[i + 12];
+    return anchor;
+  }
+  function glOffsets(matrix, unit, offsets) {
+    for (var i = 0; i < 16; i++) offsets[i] = matrix[i] * unit;
+    return offsets;
+  }
   // Instanced drawing with WebGL 2, or WebGL 1's ANGLE extension: { divisor(attribute, n), draw(vertexCount, instances) }.
   // Throws when neither is there.
   function glInstancing(gl) {

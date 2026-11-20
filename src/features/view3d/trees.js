@@ -336,6 +336,7 @@
     // ---- the layer ----
     function layer(options) {
       var map, program, meshBuffers = {}, rowBuffer, loc = {}, instanced, origin = null, groups = [], key = '', lastBuild = 0, built = '', dirty = true;
+      var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
       var budget = (options && options.budget) || 12000;   // in full trees; a far tree costs FAR_COST of one
       function poke() { dirty = true; if (map) map.triggerRepaint(); }
       return {
@@ -371,9 +372,8 @@
         render: function (gl, matrix) {
           if (!shown || map.getZoom() < MIN_ZOOM) return;
           var now = performance.now(), center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
-          if (!origin || Math.hypot(center.x - origin.x, center.y - origin.y) > 0.0004) {
-            origin = center; origin.unit = origin.meterInMercatorCoordinateUnits(); built = ''; dirty = true;
-          }
+          var next = glOrigin(origin, center, 0.0004);   // trees move their origin sooner than buildings
+          if (next !== origin) { origin = next; built = ''; dirty = true; }
           var b = map.getBounds(), nw = maplibregl.MercatorCoordinate.fromLngLat(b.getNorthWest()), se = maplibregl.MercatorCoordinate.fromLngLat(b.getSouthEast());
           var picked = pick(nw.x, nw.y, se.x, se.y), from = eye(map, center);
           key = picked.map(function (c) { return c.key; }).join(',') + '|' + from.x + ',' + from.y + ',' + from.height + ',' + from.near + '|' + season() + '|' + !!map.getTerrain();
@@ -388,9 +388,8 @@
           } else if (key !== built) map.triggerRepaint();
           if (!groups.some(function (g) { return g.count; })) return;
           gl.useProgram(program); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
-          var anchor = [0, 1, 2, 3].map(function (i) { return matrix[i] * origin.x + matrix[i + 4] * origin.y + matrix[i + 12]; });
-          gl.uniform4fv(loc.anchor, anchor);
-          gl.uniformMatrix4fv(loc.offsets, false, Float32Array.from(matrix, function (v) { return v * origin.unit; }));
+          gl.uniform4fv(loc.anchor, glAnchor(matrix, origin, anchorBuf));
+          gl.uniformMatrix4fv(loc.offsets, false, glOffsets(matrix, origin.unit, offsetsBuf));
           var light = daylight.lighting(), cast = shadows.strength(map);
           gl.uniform3fv(loc.sunDir, light.dir); gl.uniform3fv(loc.sunColor, light.color); gl.uniform3fv(loc.ambient, light.ambient);
           gl.uniform2fv(loc.reach, shadows.reach()); gl.uniform1f(loc.strength, cast);

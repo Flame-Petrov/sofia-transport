@@ -112,3 +112,10 @@ New `src/features/view3d/gl-util.js` (included before `shadows.js`; the Node har
 - `glInstancing(gl)` returns WebGL 2's instanced drawing or WebGL 1's `ANGLE_instanced_arrays`, and throws when neither exists. It replaces the identical copies in `trees.js` and `vehicle-models.js`.
 
 One difference on the failure path only: a layer whose shader fails to compile no longer keeps a half-built program object (the throw happens before the assignment). The layer was unusable either way.
+
+## Step B2: per-frame camera maths shared, arrays kept
+
+`gl-util.js` gains the per-frame maths that the house, façade and tree layers each wrote out:
+
+- `glOrigin(origin, center, limit)` keeps a layer's Mercator origin until the map's centre is more than `limit` from it (0.001 for houses and façades, 0.0004 for trees, as before) and gives a new origin its `.unit`.
+- `glAnchor(matrix, origin, anchor)` and `glOffsets(matrix, unit, offsets)` fill arrays each layer now keeps (`Float32Array(4)` and `Float32Array(16)`) instead of building a new array, a mapped copy and a `Float32Array.from` every frame. The house layer also built the offsets twice a frame (once more for its shadow pass); it now passes the same array. The values the GPU receives are the same float32s: `uniform4fv` rounded the old JavaScript array the same way.

@@ -10735,6 +10735,25 @@
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     return program;
   }
+  // Custom layers draw in metres from a Mercator origin near the camera, so float32 keeps detail at close zoom.
+  // The origin stays until the map's centre is more than `limit` Mercator units from it; a new origin (that centre)
+  // carries .unit, one metre in Mercator units. A layer rebuilds its geometry when the origin changes.
+  function glOrigin(origin, center, limit) {
+    if (origin && !(Math.hypot(center.x - origin.x, center.y - origin.y) > limit)) return origin;
+    center.unit = center.meterInMercatorCoordinateUnits();
+    return center;
+  }
+  // The map's matrix split for an origin: the origin in clip space (`anchor`, worked out in double precision so close
+  // zoom does not jitter) and the matrix scaled to metres (`offsets`). Each fills and returns an array the layer
+  // keeps from frame to frame (Float32Array(4) and Float32Array(16)): the values the GPU gets are the same float32s.
+  function glAnchor(matrix, origin, anchor) {
+    for (var i = 0; i < 4; i++) anchor[i] = matrix[i] * origin.x + matrix[i + 4] * origin.y + matrix[i + 12];
+    return anchor;
+  }
+  function glOffsets(matrix, unit, offsets) {
+    for (var i = 0; i < 16; i++) offsets[i] = matrix[i] * unit;
+    return offsets;
+  }
   // Instanced drawing with WebGL 2, or WebGL 1's ANGLE extension: { divisor(attribute, n), draw(vertexCount, instances) }.
   // Throws when neither is there.
   function glInstancing(gl) {
@@ -13694,6 +13713,7 @@
   // A source with awake() decides for itself whether it is drawn; the others follow the building layer's visibility.
   function bulgarianHouseLayer(materialLayer, sourceId, canopy) {
     var map, program, buffer, matrixLoc, anchorLoc, spinLoc, raiseLoc, position, color, normal, emitLoc, lightLocs, shadowProgram, origin;
+    var anchorBuf=new Float32Array(4), offsetsBuf=new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
     var ranges = null;   // fixed models: where each site sits in the buffer (landmarks.js), for turning one alone
     var dirty=true, count=0, lastBuild=0, terrain, view, built=-1, asleep=false;
     var previousKeys = null, meshCache = new Map(), batch = buildingBuffer(10);
@@ -13709,11 +13729,8 @@
     // into the shared building buffer, which uploads only the ones that changed.
     function rebuild(gl){
       var center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
-      if (!origin || Math.hypot(center.x-origin.x,center.y-origin.y)>0.001) {
-        origin=center;
-        origin.unit=origin.meterInMercatorCoordinateUnits();
-        resetGeometry();
-      }
+      var next=glOrigin(origin,center,0.001);
+      if (next!==origin) { origin=next; resetGeometry(); }
       if (canopy) {
         var sections = canopy.visible(map.getBounds(), map.getZoom());
         if (sameBuildingKeys(previousKeys, sections)) return null;
@@ -13744,9 +13761,9 @@
     // Shared by render() and drawMoving(): the program, camera, light and vertex layout.
     function begin(gl,matrix){
       gl.useProgram(program);gl.disable(gl.CULL_FACE);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
-      var anchor=[0,1,2,3].map(function(i){return matrix[i]*origin.x+matrix[i+4]*origin.y+matrix[i+12];});
+      var anchor=glAnchor(matrix,origin,anchorBuf);
       gl.uniform4fv(anchorLoc,anchor);
-      gl.uniformMatrix4fv(matrixLoc,false,Float32Array.from(matrix,function(v){return v*origin.unit;}));
+      gl.uniformMatrix4fv(matrixLoc,false,glOffsets(matrix,origin.unit,offsetsBuf));
       var light=daylight.lighting();
       gl.uniform3fv(lightLocs[0],light.dir);gl.uniform3fv(lightLocs[1],light.color);gl.uniform3fv(lightLocs[2],light.ambient);gl.uniform1f(lightLocs[3],light.lit);
       [position,color,normal,emitLoc].forEach(function(a){gl.enableVertexAttribArray(a);});
@@ -13831,7 +13848,7 @@
         if (!overlaid) drawPoses(gl,moving);
         [position,color,normal,emitLoc].forEach(function(a){gl.disableVertexAttribArray(a);});
         // a model in the air casts no ground shadow here
-        shadows.pass(gl,shadowProgram,map,anchor,Float32Array.from(matrix,function(v){return v*origin.unit;}),40,function(){still(function(first,n){gl.drawArrays(gl.TRIANGLES,first,n);});});
+        shadows.pass(gl,shadowProgram,map,anchor,offsetsBuf,40,function(){still(function(first,n){gl.drawArrays(gl.TRIANGLES,first,n);});});
       },
       onRemove:function(owner,gl){
         owner.off('move',moved);owner.off('resize',resized);owner.off('sourcedata',sourceChanged);owner.off('terrain',resetGeometry);
@@ -14343,6 +14360,7 @@
 
   function solidFacadeLayer(materialId, sourceId, classified) {
     var map, program, buffer, sheets = null, origin, ready = false;
+    var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
     var attrs, uniforms, shadowProgram, dirty = true, lastBuild = -Infinity, view, built = -1, asleep = false;
     var STRIDE = 8;   // floats per corner: position, then u, v, bands, colour and seed with shade
     var batch = buildingBuffer(STRIDE);
@@ -14402,11 +14420,8 @@
     // Brings the GPU buffer up to date with the visible buildings. Returns the bytes uploaded.
     function rebuild(gl) {
       var center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
-      if (!origin || Math.hypot(center.x-origin.x,center.y-origin.y)>0.001) {
-        origin = center;
-        origin.unit = origin.meterInMercatorCoordinateUnits();
-        forget();
-      }
+      var next = glOrigin(origin, center, 0.001);
+      if (next !== origin) { origin = next; forget(); }
       var seen = new Set();
       var terrain = !!map.getTerrain();
       view.features.forEach(function (f) {
@@ -14485,8 +14500,8 @@
         } else if (due) map.triggerRepaint();
         if (!origin) return;
         gl.useProgram(program);
-        var anchor=[0,1,2,3].map(function(i){return matrix[i]*origin.x+matrix[i+4]*origin.y+matrix[i+12];});
-        var offsets=Float32Array.from(matrix,function(v){return v*origin.unit;});
+        var anchor=glAnchor(matrix,origin,anchorBuf);
+        var offsets=glOffsets(matrix,origin.unit,offsetsBuf);
         gl.uniform4fv(uniforms[0],anchor); gl.uniformMatrix4fv(uniforms[1],false,offsets);
         gl.uniform1i(uniforms[2],0);
         var light=daylight.lighting();
@@ -15566,6 +15581,7 @@
     // ---- the layer ----
     function layer(options) {
       var map, program, meshBuffers = {}, rowBuffer, loc = {}, instanced, origin = null, groups = [], key = '', lastBuild = 0, built = '', dirty = true;
+      var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
       var budget = (options && options.budget) || 12000;   // in full trees; a far tree costs FAR_COST of one
       function poke() { dirty = true; if (map) map.triggerRepaint(); }
       return {
@@ -15601,9 +15617,8 @@
         render: function (gl, matrix) {
           if (!shown || map.getZoom() < MIN_ZOOM) return;
           var now = performance.now(), center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
-          if (!origin || Math.hypot(center.x - origin.x, center.y - origin.y) > 0.0004) {
-            origin = center; origin.unit = origin.meterInMercatorCoordinateUnits(); built = ''; dirty = true;
-          }
+          var next = glOrigin(origin, center, 0.0004);   // trees move their origin sooner than buildings
+          if (next !== origin) { origin = next; built = ''; dirty = true; }
           var b = map.getBounds(), nw = maplibregl.MercatorCoordinate.fromLngLat(b.getNorthWest()), se = maplibregl.MercatorCoordinate.fromLngLat(b.getSouthEast());
           var picked = pick(nw.x, nw.y, se.x, se.y), from = eye(map, center);
           key = picked.map(function (c) { return c.key; }).join(',') + '|' + from.x + ',' + from.y + ',' + from.height + ',' + from.near + '|' + season() + '|' + !!map.getTerrain();
@@ -15618,9 +15633,8 @@
           } else if (key !== built) map.triggerRepaint();
           if (!groups.some(function (g) { return g.count; })) return;
           gl.useProgram(program); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
-          var anchor = [0, 1, 2, 3].map(function (i) { return matrix[i] * origin.x + matrix[i + 4] * origin.y + matrix[i + 12]; });
-          gl.uniform4fv(loc.anchor, anchor);
-          gl.uniformMatrix4fv(loc.offsets, false, Float32Array.from(matrix, function (v) { return v * origin.unit; }));
+          gl.uniform4fv(loc.anchor, glAnchor(matrix, origin, anchorBuf));
+          gl.uniformMatrix4fv(loc.offsets, false, glOffsets(matrix, origin.unit, offsetsBuf));
           var light = daylight.lighting(), cast = shadows.strength(map);
           gl.uniform3fv(loc.sunDir, light.dir); gl.uniform3fv(loc.sunColor, light.color); gl.uniform3fv(loc.ambient, light.ambient);
           gl.uniform2fv(loc.reach, shadows.reach()); gl.uniform1f(loc.strength, cast);
