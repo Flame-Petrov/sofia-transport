@@ -6,11 +6,10 @@ ground uncovered (the Archaeological Museum's nine domes, the Postbank head offi
 then saves a shot of each in 3D. --old expects the outlines missing (to confirm the check fails on old tiles).
 Uses the bundled building tiles under tiles/buildings/14 and a fixture basemap.
 """
-import sys, threading
+import sys
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+from browser_support import launch, route_fixture_tiles, serve
 root = Path(__file__).resolve().parents[1]
 OLD = '--old' in sys.argv
 args = [a for a in sys.argv[1:] if a != '--old']
@@ -19,12 +18,7 @@ out = Path(args[0]); out.mkdir(parents=True, exist_ok=True)
 CAMS = [('museum-domes', 1577401992, 10, 23.32455, 42.69640, 19.3, 60, 194),
         ('postbank', 2721360222, 28, 23.38023, 42.62245, 18.4, 60, 30),
         ('block-514', 359627462, 33, 23.41388, 42.64191, 18.4, 60, 160)]
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(root), **k)
-    def log_message(self, *a): pass
-server = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(root)
 style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range}.pbf',
     'sources': {'street': {'type': 'vector', 'minzoom': 0, 'maxzoom': 14, 'tiles': ['ofm://fixture.example/14mock/{z}/{x}/{y}.pbf']}},
     'layers': [{'id': 'background', 'type': 'background', 'paint': {'background-color': '#e9ebe6'}},
@@ -32,7 +26,7 @@ style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range
         {'id': 'blocks', 'type': 'fill-extrusion', 'source': 'street', 'source-layer': 'building',
          'paint': {'fill-extrusion-height': ['get', 'render_height'], 'fill-extrusion-base': ['get', 'render_min_height']}}]}
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     page = browser.new_context(viewport={'width': 900, 'height': 700}, device_scale_factor=1).new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -43,12 +37,7 @@ with sync_playwright() as pw:
     html = html.replace(start, 'window.qaMode=()=>mapMode; window.qaFlat=map;\n' + start)
     page.route(base + '/', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
     page.route('https://tiles.openfreemap.org/styles/liberty', lambda r: r.fulfill(json=style))
-    def tile(r):
-        u = urlsplit(r.request.url).path.split('/')
-        f = root / 'tiles/buildings/14' / '/'.join(u[-2:])
-        r.fulfill(body=f.read_bytes() if len(u) > 3 and u[-3] == '14' and f.is_file() else b'', content_type='application/octet-stream')
-    page.route('https://fixture.example/**', tile)
-    page.route('**/api/v1/**', lambda r: r.fulfill(status=503, body='fixture'))
+    route_fixture_tiles(page)
     page.add_init_script('try{localStorage.setItem("sofia_3d_trees","0");localStorage.setItem("sofia_3d_roads","0");localStorage.setItem("sofia_3d_help_seen","1")}catch(e){}')
     page.goto(base + '/', wait_until='domcontentloaded', timeout=65000)
     page.wait_for_function('window.qaMode && qaMode() === "vector map"', timeout=30000)

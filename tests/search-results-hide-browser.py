@@ -15,12 +15,11 @@ Screenshots per step. Needs network access to gtfs.sofiatraffic.bg. Run from sit
   ../old/osm-work/venv/Scripts/python tests/search-results-hide-browser.py [--page 110_public-transport.html]
 """
 import argparse
-import threading
 import time
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+from browser_support import serve
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--page', default='site/index.html', help='page under the workspace to open')
@@ -35,13 +34,7 @@ ANDROID_UA = ('Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 '
               '(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36')
 
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(workspace), **k)
-    def log_message(self, *a): pass
-
-
-srv = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
+srv, _ = serve(workspace)
 url = 'http://127.0.0.1:%d/%s' % (srv.server_port, args.page)
 
 passed = failed = 0

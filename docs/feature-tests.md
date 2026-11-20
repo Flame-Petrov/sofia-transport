@@ -33,3 +33,7 @@ The initial eight transit tests produced three failures. On a UTC device the tra
 `src/features/stops/stops.js` now uses the feed's Sofia service date or the indexed service-day offset. `src/shared/transit/timetable.js` generates nearby walking links only when the transfers file is absent. The timetable cache version was advanced so existing riders receive the corrected transfer rules. The suite checks both the rebuild and the following cache read.
 
 The [saved TAP log](../tests/2026-11-09.tap) records each test and its result. Both build artifacts passed the build check. The local launcher served release 102 byte-for-byte at both `/` and `/102_public-transport.html`. Live feed availability, physical GPS sensors and visual WebGL output require separate device checks.
+
+## Chrome checks
+
+The `tests/*-browser.py` scripts drive the installed Chrome through Playwright. Run them with the Python 3.12 venv in the workspace (`../old/osm-work/venv/Scripts/python tests/NAME-browser.py OUTPUT_DIR`, see each script's docstring); set `PYTHONIOENCODING=utf-8` on Windows so Bulgarian names print. Their shared set-up lives in `tests/browser_support.py`: `serve()` (the local web server), `newest_release()`, `launch()` (headless Chrome with software WebGL) and `route_fixture_tiles()` (the fixture basemap from the bundled building tiles, the live feed answered with 503).

@@ -3,11 +3,10 @@
 Usage: python tests/show-switches-browser.py OUTPUT_DIR [--standalone] [--phone]
 Needs the Python 3.12 venv in old/osm-work (Playwright) and Chrome.
 """
-import argparse, threading
+import argparse
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+from browser_support import launch, newest_release, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
@@ -16,19 +15,13 @@ parser.add_argument('--phone', action='store_true', help='390 x 844 at device pi
 args = parser.parse_args()
 args.shots.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[1]
-RELEASE = max(root.parent.glob('*_public-transport.html'), key=lambda p: int(p.name.split('_')[0]))
+RELEASE = newest_release()
 CAMERAS = [('nevsky', 23.3328, 42.6958, 17.3, 62, 150), ('ndk', 23.3189, 42.6850, 16.4, 60, 200), ('theatre', 23.3264, 42.6943, 17.4, 60, 130),
     ('largo', 23.3232, 42.6976, 16.6, 62, 100), ('mosque', 23.3222, 42.6997, 17.6, 62, 140), ('russian', 23.3290, 42.6956, 18, 62, 30),
     ('monuments', 23.3345, 42.6957, 17.2, 62, 80), ('tvtower', 23.3417, 42.6768, 16.6, 66, 40), ('serdika', 23.3534, 42.6917, 16.3, 58, 20),
     ('paradise', 23.3149, 42.6576, 16, 58, 60)]
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(root), **k)
-    def log_message(self, *a): pass
-ThreadingHTTPServer.request_queue_size = 64   # Chrome opens many tile connections at once
-server = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(root)
 style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range}.pbf',
     'sources': {'street': {'type': 'vector', 'minzoom': 0, 'maxzoom': 14,
                            'tiles': ['ofm://fixture.example/14mock/{z}/{x}/{y}.pbf']}},
@@ -38,7 +31,7 @@ style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range
          'paint': {'fill-extrusion-height': ['get', 'render_height']}}]}
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     size = {'width': 390, 'height': 844} if args.phone else {'width': 1100, 'height': 760}
     ctx = browser.new_context(viewport=size, device_scale_factor=3 if args.phone else 1, has_touch=args.phone, is_mobile=args.phone)
     page = ctx.new_page()
@@ -52,12 +45,7 @@ with sync_playwright() as pw:
     page.route(base + '/', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
     page.set_default_timeout(20000)
     page.route('https://tiles.openfreemap.org/styles/liberty', lambda r: r.fulfill(json=style))
-    def tile(r):
-        u = urlsplit(r.request.url).path.split('/')
-        f = root / 'tiles/buildings/14' / '/'.join(u[-2:])
-        r.fulfill(body=f.read_bytes() if len(u) > 3 and u[-3] == '14' and f.is_file() else b'', content_type='application/octet-stream')
-    page.route('https://fixture.example/**', tile)
-    page.route('**/api/v1/**', lambda r: r.fulfill(status=503, body='fixture'))
+    route_fixture_tiles(page)
     page.goto(base + '/', wait_until='domcontentloaded', timeout=65000)
     page.wait_for_function('window.qaMode && qaMode() === "vector map"', timeout=30000)
     page.evaluate('qaFlat.setView([42.698,23.322],17,{animate:false})')

@@ -7,11 +7,11 @@ its card; leaving lands it facing its mapped bearing; at zoom 14.6 (buildings st
 Usage: python tests/landmark-lift-browser.py OUTPUT_DIR [--standalone] [--lang en|bg]
 Needs the Python 3.12 venv in old/osm-work (Playwright) and Chrome. Fixture basemap, bundled building tiles, no feed.
 """
-import argparse, json, math, threading
+import argparse, json, math
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+from browser_support import launch, newest_release, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
@@ -20,15 +20,10 @@ parser.add_argument('--lang', default='en')
 args = parser.parse_args()
 args.shots.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[1]
-RELEASE = max(root.parent.glob('*_public-transport.html'), key=lambda p: int(p.name.split('_')[0]))
+RELEASE = newest_release()
 ANDROID = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(root), **k)
-    def log_message(self, *a): pass
-server = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(root)
 style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range}.pbf',
     'sources': {'street': {'type': 'vector', 'minzoom': 0, 'maxzoom': 14,
                            'tiles': ['ofm://fixture.example/14mock/{z}/{x}/{y}.pbf']}},
@@ -57,12 +52,7 @@ def open_page(browser, phone):
     page.route(lambda u: urlsplit(u).path == '/' and urlsplit(u).port == server.server_port, lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
     page.set_default_timeout(20000)
     page.route('https://tiles.openfreemap.org/styles/liberty', lambda r: r.fulfill(json=style))
-    def tile(r):
-        u = urlsplit(r.request.url).path.split('/')
-        f = root / 'tiles/buildings/14' / '/'.join(u[-2:])
-        r.fulfill(body=f.read_bytes() if len(u) > 3 and u[-3] == '14' and f.is_file() else b'', content_type='application/octet-stream')
-    page.route('https://fixture.example/**', tile)
-    page.route('**/api/v1/**', lambda r: r.fulfill(status=503, body='fixture'))
+    route_fixture_tiles(page)
     page.goto(base + '/?daytime=15:00', wait_until='domcontentloaded', timeout=65000)
     page.wait_for_function('window.qaMode && qaMode() === "vector map"', timeout=30000)
     page.wait_for_function('!document.getElementById("loader") || getComputedStyle(document.getElementById("loader")).display === "none" || document.getElementById("loader").hidden', timeout=30000)
@@ -113,7 +103,7 @@ def shot(page, name, around=None):
         page.screenshot(path=str(args.shots / ('zoom-' + name)), clip={'x': max(0, x - 260), 'y': max(0, y - 330), 'width': 520, 'height': 420})
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     # ---- desktop: hover ----
     ctx, page = open_page(browser, False)
     camera(page, 13.4)

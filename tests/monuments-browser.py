@@ -3,11 +3,11 @@
 Usage: python tests/monuments-browser.py OUTPUT_DIR [--standalone] [--phone] [--only NAMES]
 Needs the Python 3.12 venv in old/osm-work (Playwright) and Chrome.
 """
-import argparse, threading
+import argparse
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+from browser_support import launch, newest_release, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
@@ -17,7 +17,7 @@ parser.add_argument('--only', default='', help='Comma-separated camera names; al
 args = parser.parse_args()
 args.shots.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[1]
-RELEASE = max(root.parent.glob('*_public-transport.html'), key=lambda p: int(p.name.split('_')[0]))
+RELEASE = newest_release()
 CAMERAS = [('samuil', 23.33065, 42.6963, 19.6, 62, 200), ('vazov', 23.33036, 42.69643, 19.8, 60, 120),
     ('crystal', 23.32951, 42.69458, 19.4, 60, 30), ('doctors', 23.33843, 42.6945, 19, 62, 200),
     ('evtimiy', 23.32859, 42.68822, 19, 60, 10), ('kliment', 23.33395, 42.6943, 19.4, 60, 300),
@@ -25,12 +25,7 @@ CAMERAS = [('samuil', 23.33065, 42.6963, 19.6, 62, 200), ('vazov', 23.33036, 42.
     ('unknown', 23.33151, 42.69636, 19.4, 62, 160), ('library', 23.33533, 42.69495, 19.4, 62, 250)]
 if args.only: CAMERAS = [c for c in CAMERAS if c[0] in args.only.split(',')]
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(root), **k)
-    def log_message(self, *a): pass
-server = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(root)
 style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range}.pbf',
     'sources': {'street': {'type': 'vector', 'minzoom': 0, 'maxzoom': 14,
                            'tiles': ['ofm://fixture.example/14mock/{z}/{x}/{y}.pbf']}},
@@ -40,7 +35,7 @@ style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range
          'paint': {'fill-extrusion-height': ['get', 'render_height']}}]}
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     size = {'width': 390, 'height': 844} if args.phone else {'width': 1100, 'height': 760}
     html = (RELEASE if args.standalone else root / 'index.html').read_text(encoding='utf-8')
     html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
@@ -56,12 +51,7 @@ with sync_playwright() as pw:
         page.route(lambda u: urlsplit(u).path == '/' and urlsplit(u).port == server.server_port, lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
         page.set_default_timeout(20000)
         page.route('https://tiles.openfreemap.org/styles/liberty', lambda r: r.fulfill(json=style))
-        def tile(r):
-            u = urlsplit(r.request.url).path.split('/')
-            f = root / 'tiles/buildings/14' / '/'.join(u[-2:])
-            r.fulfill(body=f.read_bytes() if len(u) > 3 and u[-3] == '14' and f.is_file() else b'', content_type='application/octet-stream')
-        page.route('https://fixture.example/**', tile)
-        page.route('**/api/v1/**', lambda r: r.fulfill(status=503, body='fixture'))
+        route_fixture_tiles(page)
         page.goto(base + '/?season=' + season + '&daytime=15:00', wait_until='domcontentloaded', timeout=65000)
         page.wait_for_function('window.qaMode && qaMode() === "vector map"', timeout=30000)
         page.evaluate('qaFlat.setView([42.69,23.33],17,{animate:false})')

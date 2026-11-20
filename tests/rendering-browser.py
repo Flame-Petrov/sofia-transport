@@ -1,23 +1,16 @@
 """Replay settled 3D building uploads in desktop Chrome with a phone viewport."""
 import argparse
 import subprocess
-import threading
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
-from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
+from browser_support import launch, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--baseline', help='Git revision containing the previous index.html')
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self,*a,**k): super().__init__(*a,directory=str(root),**k)
-    def log_message(self,*a): pass
-server=ThreadingHTTPServer(('127.0.0.1',0),Quiet)
-threading.Thread(target=server.serve_forever,daemon=True).start()
-base='http://127.0.0.1:'+str(server.server_port)
+server, base = serve(root)
 style = {
     'version': 8,
     'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range}.pbf',
@@ -31,7 +24,7 @@ style = {
     ]
 }
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(channel='chrome',headless=True,args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     for mode in ((['before'] if args.baseline else []) + ['after', 'standalone']):
         ctx=browser.new_context(viewport={'width':390,'height':844},device_scale_factor=2,ignore_https_errors=True)
         page = ctx.new_page()
@@ -110,13 +103,7 @@ with sync_playwright() as pw:
         page.route(base+'/', lambda r:r.fulfill(body=html,content_type='text/html; charset=utf-8'))
         page.set_default_timeout(15000)
         page.route('https://tiles.openfreemap.org/styles/liberty',lambda r:r.fulfill(json=style))
-        def tile(r):
-            u = urlsplit(r.request.url).path.split('/')
-            f=root/'tiles/buildings/14' / '/'.join(u[-2:])
-            data=f.read_bytes() if len(u)>3 and u[-3]=='14' and f.is_file() else b''
-            r.fulfill(body=data,content_type='application/octet-stream')
-        page.route('https://fixture.example/**',tile)
-        page.route('**/api/v1/**',lambda r:r.fulfill(status=503,body='fixture'))
+        route_fixture_tiles(page)
         page.on('request',lambda r:requests.append(r.url[len(base):]) if r.url.startswith(base+'/models/') or r.url.startswith(base+'/tiles/') else None)
         try:
             page.goto(base+'/',wait_until='domcontentloaded',timeout=65000)

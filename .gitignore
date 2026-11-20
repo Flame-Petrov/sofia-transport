@@ -1,0 +1,2 @@
+# Python caches from importing tests/browser_support.py
+__pycache__/

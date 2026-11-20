@@ -14,12 +14,11 @@ Needs network access to gtfs.sofiatraffic.bg. Run from site/ with the Playwright
 import argparse
 import json
 import statistics
-import threading
 import time
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+from browser_support import launch, serve
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--a', default='104', help='baseline release number')
@@ -73,14 +72,7 @@ HOOKS = r"""
 """
 
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(workspace), **k)
-    def log_message(self, *a): pass
-
-
-server = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(workspace)
 
 
 def html_for(release):
@@ -105,7 +97,7 @@ def shot(page, name):
 
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     # one context: the schedule download and timetable are cached in IndexedDB after the warm-up
     ctx = browser.new_context(viewport={'width': 412, 'height': 915}, device_scale_factor=2,
                               is_mobile=True, has_touch=True, user_agent=ANDROID_UA)

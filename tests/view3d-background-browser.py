@@ -8,11 +8,10 @@ a tap on it opens a dialog with the reason (#v3Issue), and its Try 3D again clea
 Usage: python tests/view3d-background-browser.py OUTPUT_DIR [--standalone]
 Needs the Python 3.12 venv in old/osm-work (Playwright) and Chrome.
 """
-import argparse, threading
+import argparse
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+from browser_support import launch, newest_release, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
@@ -20,17 +19,11 @@ parser.add_argument('--standalone', action='store_true', help='Use the numbered 
 args = parser.parse_args()
 args.shots.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[1]
-RELEASE = max(root.parent.glob('*_public-transport.html'), key=lambda p: int(p.name.split('_')[0]))
+RELEASE = newest_release()
 ANDROID = ('Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 (KHTML, like Gecko) '
            'Chrome/130.0.0.0 Mobile Safari/537.36')
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(root), **k)
-    def log_message(self, *a): pass
-ThreadingHTTPServer.request_queue_size = 64
-server = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(root)
 style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range}.pbf',
     'sources': {'street': {'type': 'vector', 'minzoom': 0, 'maxzoom': 14,
                            'tiles': ['ofm://fixture.example/14mock/{z}/{x}/{y}.pbf']}},
@@ -49,16 +42,11 @@ html = html.replace('<head>', '<head><script>(function(){var h=false;window.qaHi
 
 results, errors = {}, []
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=3, has_touch=True, is_mobile=True, user_agent=ANDROID)
     ctx.route(base + '/', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
     ctx.route('https://tiles.openfreemap.org/styles/liberty', lambda r: r.fulfill(json=style))
-    def tile(r):
-        u = urlsplit(r.request.url).path.split('/')
-        f = root / 'tiles/buildings/14' / '/'.join(u[-2:])
-        r.fulfill(body=f.read_bytes() if len(u) > 3 and u[-3] == '14' and f.is_file() else b'', content_type='application/octet-stream')
-    ctx.route('https://fixture.example/**', tile)
-    ctx.route('**/api/v1/**', lambda r: r.fulfill(status=503, body='fixture'))
+    route_fixture_tiles(ctx)
 
     def load():
         page = ctx.new_page()

@@ -1,20 +1,15 @@
 """3D hover (release 110): stops, vehicle numbers and dots grow under the mouse; a phone keeps them still.
 Live feed and the real basemap. Usage: 3d-hover-browser.py OUTPUT_DIR"""
-import sys, json, threading
+import sys, json
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+from browser_support import launch, serve
 
 root = Path(__file__).resolve().parents[1]
 out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(root), **k)
-    def log_message(self, *a): pass
-server = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(root)
 html = (root / 'index.html').read_text(encoding='utf-8')
 html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
 hook = 'var hov = hoverFresh();'
@@ -57,7 +52,7 @@ STATE = '() => { const h = qaHov3().hov, m = qaMap; return { cur: h.cur, k: h.k,
 
 errors = []
 with sync_playwright() as pw:
-    b = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    b = launch(pw)
     # ---- PC ----
     ctx = b.new_context(viewport={'width': 1280, 'height': 800})
     ctx.add_init_script('localStorage.setItem("sofia_lang","en"); localStorage.setItem("sofia_3d_help_seen","1");')

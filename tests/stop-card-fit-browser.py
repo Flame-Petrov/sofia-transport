@@ -8,24 +8,19 @@ Each viewport opens the busiest stops in view, before (fitStopCard switched off)
 card's top relative to the map. Live feed, real base map.
 Usage: python tests/stop-card-fit-browser.py OUTPUT_DIR   (Python 3.12 venv in old/osm-work, Chrome)
 """
-import argparse, json, threading
+import argparse, json
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
+from browser_support import launch, newest_release, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
 args = parser.parse_args()
 args.shots.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[1]
-RELEASE = max(root.parent.glob('*_public-transport.html'), key=lambda p: int(p.name.split('_')[0]))
+RELEASE = newest_release()
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(root.parent), **k)
-    def log_message(self, *a): pass
-server = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(root.parent)
 html = RELEASE.read_text(encoding='utf-8')
 start = '  // ---------- Start ----------'
 fit = '  function fitStopCard(el) {'
@@ -102,7 +97,7 @@ def run(browser, w, h, nofit):
     ctx.close()
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     for w, h in ((870, 840), (1280, 700)):
         for nofit in (True, False):
             run(browser, w, h, nofit)

@@ -15,12 +15,11 @@ Exits non-zero when --expect-dwell is given and the passages or timetable checks
 """
 import argparse
 import json
-import threading
 import time
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+from browser_support import launch, serve
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--release', default='108', help='numbered release to load')
@@ -105,14 +104,7 @@ HOOKS = r"""
 """
 
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(workspace), **k)
-    def log_message(self, *a): pass
-
-
-server = ThreadingHTTPServer(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(workspace)
 html = (workspace / (args.release + '_public-transport.html')).read_text(encoding='utf-8')
 assert html.count(START) == 1, 'start marker'
 html = html.replace(START, HOOKS + START)
@@ -145,7 +137,7 @@ def passages(samples):
 
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     ctx = browser.new_context(viewport={'width': 412, 'height': 915}, device_scale_factor=2,
                               is_mobile=True, has_touch=True, user_agent=ANDROID_UA,
                               timezone_id='Europe/Sofia')

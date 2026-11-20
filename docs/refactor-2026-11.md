@@ -56,3 +56,18 @@ Verify: 92 Node tests, including the exact values in `tests/geo.test.cjs`, and t
 `build.py` had three near-identical branches for the prepared building, road and tree tiles. They now share `split_tile_table()` (splits the source file and checks every `x/y` key), `hosted_tile()` (records a tile's own file for the hosted page) and `tile_table_js()` (writes the `{key: path}` table back; the building table keeps json's default spacing, roads and trees the compact form). What each page embeds is unchanged: the standalone page keeps building and tree tiles inline and leaves out road tiles marked with a leading `-`.
 
 Verify: `python build.py --check` passed against the outputs built before the change, so all 1,442 files are byte-identical.
+
+## Step A4: one set-up for the Chrome checks
+
+21 of the `tests/*-browser.py` scripts each carried a copy of the same set-up. It now lives in `tests/browser_support.py`:
+
+| Helper | Replaces |
+| --- | --- |
+| `serve(directory)` | The quiet local web server (21 copies). Every script now gets the larger request queue and the silenced dropped-connection errors that only some had. |
+| `newest_release()` | The newest numbered release lookup (11 copies). |
+| `launch(pw)` | Headless Chrome with software WebGL (20 copies). `search-results-hide-browser.py` keeps its own launch without software WebGL. |
+| `route_fixture_tiles(page_or_context)` | The fixture basemap's tile handler and the 503 answer for the live feed (14 copies). |
+
+Page-error collection stays in each script, because some share one error list across several pages. The untracked `tests/location-browser.py` was left alone. `.gitignore` now ignores the `__pycache__/` that importing the helper creates.
+
+Verify: every migrated script compiles and the 18 argparse scripts answer `--help`; `3d-hover`, `floating-parts` and `house-walls` (positional arguments) ran on the new set-up and wrote their shots (workspace `debug images/2026-11-20-refactor-A4-browser-support/3d-hover-partial-run/`). The full browser runs are part of the group A check.

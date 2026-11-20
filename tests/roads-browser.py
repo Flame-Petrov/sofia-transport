@@ -6,11 +6,10 @@ Needs the Python 3.12 venv in old/osm-work (Playwright) and Chrome.
 Headless Chrome draws with SwiftShader, so frame times here only compare the switch on
 against off in the same run. The counts (uploads, requests, draws, triangles) are exact.
 """
-import argparse, json, threading
+import argparse, json
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+from browser_support import launch, newest_release, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
@@ -20,7 +19,7 @@ parser.add_argument('--throttle', type=float, default=4, help='CPU slowdown duri
 args = parser.parse_args()
 args.shots.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[1]
-RELEASE = max(root.parent.glob('*_public-transport.html'), key=lambda p: int(p.name.split('_')[0]))
+RELEASE = newest_release()
 # name, lng, lat, zoom, pitch, bearing
 CAMERAS = [('serdika', 23.3219, 42.6977, 17.2, 55, 20), ('tram-junction', 23.3215, 42.6925, 17.6, 55, 300),
            ('tsarigradsko', 23.3440, 42.6850, 16.6, 58, 120), ('residential', 23.3050, 42.6830, 17.2, 55, 0),
@@ -30,14 +29,7 @@ DETAIL = [('detail-tram-junction', 23.3213, 42.6927, 19.3, 50, 300), ('detail-cr
           ('detail-tram-bed', 23.3219, 42.6990, 19.2, 55, 0), ('detail-railway', 23.3215, 42.7125, 18.6, 55, 80),
           ('detail-boulevard', 23.3440, 42.6850, 18.4, 55, 120)]
 
-class Quiet(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k): super().__init__(*a, directory=str(root), **k)
-    def log_message(self, *a): pass
-class Server(ThreadingHTTPServer):
-    def handle_error(self, request, client_address): pass   # Chrome drops connections it no longer needs
-server = Server(('127.0.0.1', 0), Quiet)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-base = 'http://127.0.0.1:' + str(server.server_port)
+server, base = serve(root)
 style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range}.pbf',
     'sources': {'street': {'type': 'vector', 'minzoom': 0, 'maxzoom': 14,
                            'tiles': ['ofm://fixture.example/14mock/{z}/{x}/{y}.pbf']}},
@@ -96,12 +88,7 @@ def open_page(browser, without_gunzip=False):
     page.route(base + '/', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
     page.set_default_timeout(20000)
     page.route('https://tiles.openfreemap.org/styles/liberty', lambda r: r.fulfill(json=style))
-    def tile(r):
-        u = urlsplit(r.request.url).path.split('/')
-        f = root / 'tiles/buildings/14' / '/'.join(u[-2:])
-        r.fulfill(body=f.read_bytes() if len(u) > 3 and u[-3] == '14' and f.is_file() else b'', content_type='application/octet-stream')
-    page.route('https://fixture.example/**', tile)
-    page.route('**/api/v1/**', lambda r: r.fulfill(status=503, body='fixture'))
+    route_fixture_tiles(page)
     page.goto(base + '/', wait_until='domcontentloaded', timeout=65000)
     page.wait_for_function('window.qaMode && qaMode() === "vector map"', timeout=30000)
     page.evaluate('qaFlat.setView([42.6977,23.3219],17,{animate:false})')
@@ -116,7 +103,7 @@ def settle(page):
     page.wait_for_timeout(1500)
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
+    browser = launch(pw)
     ctx, page, errors = open_page(browser)
     assert page.evaluate('!!qaRoads() && !!qaMap.getLayer("v3-roads") && document.querySelector("#v3Roads").checked && !document.querySelector("#v3RoadRow").hidden')
     layers = page.evaluate('qaMap.getLayersOrder()')
