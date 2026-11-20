@@ -40,7 +40,7 @@
   });
   syncArrowCanvas();
 
-  function metersPerPixel(lat) { return 156543.03392 * Math.cos(toRad(lat)) / Math.pow(2, map.getZoom()); }
+  function metersPerPixel(lat) { return MERCATOR_M_PER_PX_Z0 * Math.cos(toRad(lat)) / Math.pow(2, map.getZoom()); }
   function pointAt(m, s) {
     var lo = 0, hi = m.cum.length - 1;
     while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (m.cum[mid] <= s) lo = mid; else hi = mid; }

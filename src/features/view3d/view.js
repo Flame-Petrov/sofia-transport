@@ -9,6 +9,13 @@
   (function () {
     var MEMO_KEY = 'sofia_3d_memo', OPEN_KEY = 'sofia_3d_open', PAD0 = { top: 0, bottom: 0, left: 0, right: 0 };
     var EMPTY = { type: 'FeatureCollection', features: [] };
+    var CRASH_WINDOW_MS = 10 * 60e3;       // an open-3D mark younger than this at start-up: the last session died in 3D
+    var BACKGROUND_CLOSE_MS = 10 * 60e3;   // 3D closes after this long in the background
+    var FRAME_DT_MAX_MS = 250, FRAME_DT_FIRST_MS = 16;   // one frame's easing step: capped on slow frames, 60 Hz at first
+    var LABEL_LIFT_PX = 30;                // a line number floats this far above its vehicle model (× ui)
+    var VEH_DIM = 0.35, PARKED_OPACITY = 0.45;   // other vehicles while one is followed; parked vehicles' dots
+    var VEH_DOT_LAYERS = ['v3-veh-dot', 'v3-veh-far'];
+    var MPP_Z0 = 156543.03;                // metres per pixel at MapLibre zoom 0 on the equator, as tuned here (geo.js: MERCATOR_M_PER_PX_Z0)
     var mapEl = map.getContainer();
     var m3 = null, el = null, ready = false, closing = false, revealTimer = 0;
     var camBusy = false, camTimer = 0;   // one of our own camera moves is running (the cameras that follow wait for it)
@@ -54,7 +61,7 @@
     function keyTurnFrame(now) {
       keyTurn.frame = 0;
       if (!m3 || !ready || closing) { keyTurn.held = {}; keyTurn.bearing = keyTurn.pitch = 0; return; }
-      var dt = Math.max(0, Math.min(250, now - keyTurn.at)), held = keyTurn.held;   // slow frames still turn at the same rate
+      var dt = Math.max(0, Math.min(FRAME_DT_MAX_MS, now - keyTurn.at)), held = keyTurn.held;   // slow frames still turn at the same rate
       keyTurn.at = now;
       function down(key) { return held[key] && now - held[key] > KEY_HOLD_MS ? 1 : 0; }
       keyTurn.bearing += (down('ArrowRight') - down('ArrowLeft')) * KEY_TURN_DEG_S * dt / 1000;
@@ -112,7 +119,7 @@
     // (visibilitychange, below), because phones discard background tabs without pagehide and that is no 3D crash.
     (function () {
       var t = +(store(OPEN_KEY) || 0);
-      if (t && Date.now() - t < 10 * 60e3) store(MEMO_KEY, JSON.stringify({ t: Date.now(), why: 'the page reloaded while 3D was open' }));
+      if (t && Date.now() - t < CRASH_WINDOW_MS) store(MEMO_KEY, JSON.stringify({ t: Date.now(), why: 'the page reloaded while 3D was open' }));
       unstore(OPEN_KEY);
     })();
     window.addEventListener('pagehide', function () { unstore(OPEN_KEY); });
@@ -438,13 +445,13 @@
         layout: { 'icon-image': ['get', 'img'], 'icon-size': stopSize([]), 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': stopOrder(null) } });
       var LZ = LABEL_ZOOM - 1, faded = function (a) { return ['case', ['==', ['get', 'pk'], 1], a, 1]; };
       var label = function (size) {
-        return { 'text-field': ['get', 't'], 'text-font': fontB, 'text-size': size * U, 'text-offset': ['case', ['==', ['get', 'model'], 1], ['literal', [0, -30 / size]], ['literal', [0, 0]]], 'icon-image': ['concat', 'v3pill-', ['get', 'c']],
+        return { 'text-field': ['get', 't'], 'text-font': fontB, 'text-size': size * U, 'text-offset': ['case', ['==', ['get', 'model'], 1], ['literal', [0, -LABEL_LIFT_PX / size]], ['literal', [0, 0]]], 'icon-image': ['concat', 'v3pill-', ['get', 'c']],
           'icon-text-fit': 'both', 'icon-text-fit-padding': [1 * U, 4 * U, 1 * U, 4 * U], 'text-allow-overlap': true, 'icon-allow-overlap': true,
           'text-ignore-placement': true, 'icon-ignore-placement': true, 'symbol-z-order': 'viewport-y' };
       };
       m3.addSource('v3-veh-far', { type: 'geojson', data: EMPTY, buffer: 16 });
       var dotPaint = { 'circle-radius': dotRadius([]), 'circle-color': ['get', 'c'], 'circle-stroke-color': '#fff',
-          'circle-stroke-width': 1.5, 'circle-opacity': faded(0.45), 'circle-stroke-opacity': faded(0.45), 'circle-pitch-alignment': 'map' };
+          'circle-stroke-width': 1.5, 'circle-opacity': faded(PARKED_OPACITY), 'circle-stroke-opacity': faded(PARKED_OPACITY), 'circle-pitch-alignment': 'map' };
       m3.addLayer({ id: 'v3-veh-far', type: 'circle', source: 'v3-veh-far', layout: { 'circle-sort-key': dotOrder(null) }, paint: dotPaint });
       m3.addLayer({ id: 'v3-veh-dot', type: 'circle', source: 'v3-veh', filter: ['==', ['get', 'm'], 0], maxzoom: LZ, layout: { 'circle-sort-key': dotOrder(null) }, paint: dotPaint });
       m3.addLayer({ id: 'v3-veh-dir', type: 'symbol', source: 'v3-veh', minzoom: LZ, filter: ['all', ['>=', ['get', 'b'], 0], ['==', ['get', 'model'], 0]],
@@ -638,7 +645,7 @@
         var here = rail.at, next = forward ? rail.forward : rail.backward;
         var prev = forward ? rail.backward : rail.forward;
         var heading = rail.bearing + (forward ? 0 : 180), walked = 0;
-        return [3.6, 10.8].map(function (offset) {
+        return [vehicleModelPivotUnits, vehicleModelEndUnits].map(function (offset) {
           var distance = offset * metresPerUnit;
           while (next) {
             var length = Math.hypot((next[0]-here[0])*east, (next[1]-here[1])*north);
@@ -703,7 +710,7 @@
       function sample(offset) {
         return pointAt(path, Math.max(0, Math.min(path.total, center + offset * vehicleModelMetresPerUnit)));
       }
-      var tail = sample(-10.8), rearPivot = sample(-3.6), frontPivot = sample(3.6), nose = sample(10.8);
+      var tail = sample(-vehicleModelEndUnits), rearPivot = sample(-vehicleModelPivotUnits), frontPivot = sample(vehicleModelPivotUnits), nose = sample(vehicleModelEndUnits);
       function heading(a, b) {
         if (a.ll[0] === b.ll[0] && a.ll[1] === b.ll[1]) return a.deg;
         return bearingDeg(a.ll, b.ll);
@@ -764,7 +771,7 @@
         g.textAlign = 'center'; g.textBaseline = 'middle';
         var ratio = canvas.width / width, onTop = [];
         function paint(pose, grow) {
-          var point = map3.project(pose.c), x = point.x, y = point.y - (pose.model ? 30 * ui : 0);
+          var point = map3.project(pose.c), x = point.x, y = point.y - (pose.model ? LABEL_LIFT_PX * ui : 0);
           if (x < -60 || y < -30 || x > width + 60 || y > height + 30) return;
           // hovered (as 2D's .pill:hover): drawn from the crisp 1.3x badge, scaled while it grows or shrinks
           var badge=numberBadge(pose,ratio,badges,grow > 0), s = grow > 0 ? (1 + (HOVER_GROW - 1) * grow) / HOVER_GROW : 1;
@@ -870,7 +877,7 @@
           if (sections) { sections = eased; heading = eased[1]; } else heading = eased[0];
         }
         var ink = inkOf[d.color] || (inkOf[d.color] = lineTones(d.color).ink);
-        var pose = { k: d.key, c: [lo, la], m: !!rv, type: d.type, color: d.color, bearing: heading, sections: sections, model: model, opacity: (dimNow && !rv && v !== selected ? 0.35 : 1) * (v.parked ? 0.6 : 1) };
+        var pose = { k: d.key, c: [lo, la], m: !!rv, type: d.type, color: d.color, bearing: heading, sections: sections, model: model, opacity: (dimNow && !rv && v !== selected ? VEH_DIM : 1) * (v.parked ? 0.6 : 1) };
         drawn.push(pose);
         if (numbered) {
           pose.vehicle = v; pose.number = String(d.shown); pose.ink = ink;
@@ -953,7 +960,7 @@
           var t = Math.max(0, Math.min(1, ((p.x-rear.x)*vx+(p.y-rear.y)*vy)/(vx*vx+vy*vy || 1)));
           var bodyDistance = Math.hypot(p.x-rear.x-t*vx, p.y-rear.y-t*vy);
           var labelPoint = q;
-          var labelHit = Math.abs(labelPoint.x - p.x) <= rx && Math.abs(labelPoint.y - 30 * ui - p.y) <= ry;
+          var labelHit = Math.abs(labelPoint.x - p.x) <= rx && Math.abs(labelPoint.y - LABEL_LIFT_PX * ui - p.y) <= ry;
           if (!labelHit && (skipBodies || bodyDistance > 18 * ui)) continue;
           dx = labelHit ? Math.abs(labelPoint.x - p.x) : bodyDistance; dy = 0;
         } else if (dx > rx || dy > ry) continue;
@@ -1026,7 +1033,7 @@
     function vehBearing(v) {
       var m = routeMetaFor(v.d);
       if (m && v.mo && v.mo.kind === 'route' && v.mo.m === m && typeof v.along === 'number') {
-        var c = m3.getCenter(), mpp = 156543.03 * Math.cos(toRad(c.lat)) / Math.pow(2, m3.getZoom() + 1);
+        var c = m3.getCenter(), mpp = MPP_Z0 * Math.cos(toRad(c.lat)) / Math.pow(2, m3.getZoom() + 1);
         var lead = Math.max(40, Math.min(500, LOOK_AHEAD * Math.min(m3.getCanvas().clientWidth, freeBottom() - freeTop()) * mpp * 1.4));
         var ahead = pointAt(m, Math.min(m.total, v.along + lead)).ll;
         if (distM(v.pos, ahead) > 8) return bearingDeg(v.pos, ahead);
@@ -1049,7 +1056,7 @@
     function followCam3() {
       var v = selected;
       if (!following || followHold || !v || !v.pos || camBusy || userBusy() || !ready) { fc.off = null; fc.at = 0; return; }
-      var now = performance.now(), dt = fc.at ? Math.min(250, now - fc.at) : 16;   // (250: slow phones still ease at the right speed)
+      var now = performance.now(), dt = fc.at ? Math.min(FRAME_DT_MAX_MS, now - fc.at) : FRAME_DT_FIRST_MS;   // (the cap: slow phones still ease at the right speed)
       fc.at = now;
       var b = m3.getBearing(), tb = headingUp ? vehBearing(v) : 0;
       if (!manualVehicleBearing && tb !== null) b = turnToward(b, tb, dt, LOOK_EASE_MS);
@@ -1060,10 +1067,10 @@
     function locCam3() {
       var sh = loc.show;
       if (!loc.follow || following || loc.camHold || camBusy || userBusy() || !ready || !sh || (loc.state !== 'on' && loc.state !== 'wait')) { lc.off = null; lc.at = 0; return; }
-      var now = performance.now(), dt = lc.at ? Math.min(250, now - lc.at) : 16, t = Date.now();
+      var now = performance.now(), dt = lc.at ? Math.min(FRAME_DT_MAX_MS, now - lc.at) : FRAME_DT_FIRST_MS, t = Date.now();
       lc.at = now;
       var ll = [sh.ll.lng, sh.ll.lat], moving = meSpeed() >= 1, b = m3.getBearing();
-      var fresh = loc.heading !== null && (t - loc.compassAt < COMPASS_LIVE_MS || (loc.headingSrc === 'gps' && t - loc.headingAt < 10000));
+      var fresh = loc.heading !== null && (t - loc.compassAt < COMPASS_LIVE_MS || (loc.headingSrc === 'gps' && t - loc.headingAt < GPS_HEADING_FRESH_MS));
       if (moving && headingUp && fresh) b = turnToward(b, loc.heading, dt, 800);
       if (moving) { lc.rest = false; lockOn(lc, ll, freePad(0.5).y, b, dt, ME_TAU); return; }
       lc.off = null;
@@ -1140,8 +1147,8 @@
     }
     // while a route is open, the other vehicles are dimmed (its own keep their pink ring), as in 2D
     function applyDim(dim) {
-      var k = dim ? 0.35 : 1, f = function (a) { return ['*', k, ['case', ['==', ['get', 'pk'], 1], a, 1]]; };
-      ['v3-veh-dot', 'v3-veh-far'].forEach(function (id) { m3.setPaintProperty(id, 'circle-opacity', f(0.45)); m3.setPaintProperty(id, 'circle-stroke-opacity', f(0.45)); });
+      var k = dim ? VEH_DIM : 1, f = function (a) { return ['*', k, ['case', ['==', ['get', 'pk'], 1], a, 1]]; };
+      VEH_DOT_LAYERS.forEach(function (id) { m3.setPaintProperty(id, 'circle-opacity', f(PARKED_OPACITY)); m3.setPaintProperty(id, 'circle-stroke-opacity', f(PARKED_OPACITY)); });
       m3.setPaintProperty('v3-veh-dir', 'icon-opacity', k);
     }
 
@@ -1275,7 +1282,7 @@
       var dots = hoverList('v'), stops = hoverList('s'), sig = JSON.stringify([dots, stops]);
       if (sig !== hov.sig) {
         hov.sig = sig;
-        ['v3-veh-dot', 'v3-veh-far'].forEach(function (id) { if (m3.getLayer(id)) m3.setPaintProperty(id, 'circle-radius', dotRadius(dots)); });
+        VEH_DOT_LAYERS.forEach(function (id) { if (m3.getLayer(id)) m3.setPaintProperty(id, 'circle-radius', dotRadius(dots)); });
         m3.setLayoutProperty('v3-stops', 'icon-size', stopSize(stops));
       }
       m3.triggerRepaint();   // the number badges
@@ -1296,7 +1303,7 @@
       else { hov.prev = hov.cur; hov.pk = hov.k; hov.k = 0; }
       hov.cur = key;
       var v = key && key.charAt(0) === 'v' ? key.slice(2) : null, s = key && key.charAt(0) === 's' ? key.slice(2) : null;
-      ['v3-veh-dot', 'v3-veh-far'].forEach(function (id) { if (m3.getLayer(id)) m3.setLayoutProperty(id, 'circle-sort-key', dotOrder(v)); });
+      VEH_DOT_LAYERS.forEach(function (id) { if (m3.getLayer(id)) m3.setLayoutProperty(id, 'circle-sort-key', dotOrder(v)); });
       if (m3.getLayer('v3-stops')) m3.setLayoutProperty('v3-stops', 'symbol-sort-key', stopOrder(s));
       var cv = m3.getCanvas();
       if (cv) cv.style.cursor = key ? 'pointer' : '';
@@ -1493,7 +1500,7 @@
     // this zoom would show (0.6 × the screen's larger side from the middle, 0.5–2.5 km), so vehicles and stops near
     // the horizon don't all count as on screen (v101: at zoom 16 a fixed 3 km put 526 stop markers on the map).
     function clipM() {
-      var c = m3.getCenter(), mpp = 156543.03 * Math.cos(toRad(c.lat)) / Math.pow(2, m3.getZoom() + 1), cv = m3.getCanvas();
+      var c = m3.getCenter(), mpp = MPP_Z0 * Math.cos(toRad(c.lat)) / Math.pow(2, m3.getZoom() + 1), cv = m3.getCanvas();
       return Math.max(500, Math.min(2500, 0.6 * Math.max(cv.clientWidth, cv.clientHeight) * mpp));
     }
     view3d.bounds = function (pad) {
@@ -1569,7 +1576,7 @@
       meKey = key;
       var now = Date.now(), stale = now - loc.fix.t > LOC_STALE_MS, src = loc.headingSrc;
       var fresh = src === 'compass' ? now - loc.compassAt < COMPASS_LIVE_MS
-        : src === 'gps' && now - loc.headingAt < 10000 && (loc.fix.speed || 0) >= GPS_HEADING_SPEED;
+        : src === 'gps' && now - loc.headingAt < GPS_HEADING_FRESH_MS && (loc.fix.speed || 0) >= GPS_HEADING_SPEED;
       meMk.getElement().classList.toggle('stale', stale);
       beamMk.getElement().classList.toggle('off', !(fresh && loc.heading !== null && !stale));
       if (loc.heading !== null && Math.abs(beamMk.getRotation() - loc.heading) > 0.1) beamMk.setRotation(loc.heading);
@@ -1707,11 +1714,11 @@
       if (document.hidden) {
         hiddenAt = Date.now();
         unstore(OPEN_KEY);   // a background tab the phone discards is not a 3D crash
-        if (view3d.on) hideTimer = setTimeout(function () { if (document.hidden) { reopenOnShow = false; close('in the background for 10 min', true); } }, 10 * 60e3);
+        if (view3d.on) hideTimer = setTimeout(function () { if (document.hidden) { reopenOnShow = false; close('in the background for 10 min', true); } }, BACKGROUND_CLOSE_MS);
         return;
       }
       shownAt = Date.now();
-      if (hiddenAt && Date.now() - hiddenAt > 10 * 60e3) { reopenOnShow = false; if (view3d.on) close('in the background for 10 min', true); }
+      if (hiddenAt && Date.now() - hiddenAt > BACKGROUND_CLOSE_MS) { reopenOnShow = false; if (view3d.on) close('in the background for 10 min', true); }
       if (reopenOnShow) setTimeout(function () { if (!document.hidden) open(true); }, 0);
       markOpen();
     });

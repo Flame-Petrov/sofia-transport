@@ -1,3 +1,5 @@
+  var CITY_SPEED_M_S = 5.5;     // a vehicle's average speed through the city (~20 km/h), for guessed arrivals
+  var STOP_SEARCH_BACK_M = 30;  // a stop this far behind a vehicle's position still counts as ahead (position jitter)
   // Live vehicles heading to a stop, soonest first
   // v77: at a shared stop, everything due at any of its twins (bus, trolley and tram stops of one pole);
   // each arrival keeps its own stop (sid), so picking it makes the right stop of that vehicle's route "your stop"
@@ -63,14 +65,14 @@
       var sameWay = (vi.shape_id && vi.shape_id === info.shape_id) || (vi.headsign && vi.headsign === info.headsign);
       var dist;
       if (sameWay) {
-        var ss = stopAlong(m, st, Math.max(0, vs - 30));
+        var ss = stopAlong(m, st, Math.max(0, vs - STOP_SEARCH_BACK_M));
         if (ss === null) continue;            // already past the stop
         dist = ss - vs;
       } else {
         if (m.total - vs > 4000) continue;    // too far from the end of its current run
         dist = (m.total - vs) + (stopOnNew !== null ? stopOnNew : 1500);
       }
-      var travel = dist / 5.5;                // ~20 km/h average through the city
+      var travel = dist / CITY_SPEED_M_S;
       if (secs !== null && travel > secs + 600) continue;   // couldn't make it in time
       // a bus that has to turn round first only wins when the ones already heading here are clearly off (> 10 min)
       var score = (secs !== null ? Math.abs(travel - secs) : travel) + (sameWay ? 0 : RETURN_PENALTY_S);
@@ -93,17 +95,17 @@
       // prefer the vehicle's own predicted time at a stop of its current run near that point
       var best = null, bestD = 150;
       rs.forEach(function (r) {
-        var sa = stopAlong(m, r.stop, Math.max(0, along - 30));
+        var sa = stopAlong(m, r.stop, Math.max(0, along - STOP_SEARCH_BACK_M));
         if (sa !== null && Math.abs(sa - sAt) < bestD) { bestD = Math.abs(sa - sAt); best = r.eta; }
       });
-      return best || now + Math.max(0, sAt - along) / 5.5 * 1000;   // ~20 km/h through the city
+      return best || now + Math.max(0, sAt - along) / CITY_SPEED_M_S * 1000;
     }
     if (g.sameWay) {
-      var sa = stopAlong(m, st, Math.max(0, along - 30));
+      var sa = stopAlong(m, st, Math.max(0, along - STOP_SEARCH_BACK_M));
       return sa !== null ? etaAlong(sa) : predicted;
     }
     var sNear = stopAlong(m, st, Math.max(along, m.total - 400));   // the stop sits where this run ends
     if (sNear !== null) return etaAlong(sNear);
-    return Math.max(etaAlong(m.total) + (g.stopOnNew || 0) / 5.5 * 1000, predicted || 0);
+    return Math.max(etaAlong(m.total) + (g.stopOnNew || 0) / CITY_SPEED_M_S * 1000, predicted || 0);
   }
 

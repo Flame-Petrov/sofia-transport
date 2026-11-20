@@ -4,6 +4,8 @@
   var vehicleMeshes = { 0: '{{vehicle-model tram}}', 3: '{{vehicle-model bus}}', 11: '{{vehicle-model trolleybus}}' };
   var vehicleModelZoom = 16; // MapLibre zoom (17 on the flat map).
   var vehicleModelMetresPerUnit = 1.8;
+  // Articulated models (trams, metro): the bellows sit at ±3.6 mesh units, the nose and tail at ±10.8.
+  var vehicleModelPivotUnits = 3.6, vehicleModelEndUnits = 10.8;
   var decodedMeshes = {}, meshRequests = {}, meshRetryAt = {};
   function availableVehicleMesh(type) {
     var asset = vehicleMeshes[type];
@@ -70,7 +72,7 @@
           'uniform vec3 sunDir, sunColor, ambient; uniform float lamp, shadow; uniform vec2 reach; varying vec3 light, glow; varying float onGround; varying vec4 paint;',
           'vec3 orient(vec3 p, vec2 heading){ return vec3(dot(p.xz,heading),dot(p.xz,vec2(heading.y,-heading.x)),p.y); }',
           'void main(){',
-          '  float pivot = sign(pos.z)*3.6;',
+          '  float pivot = sign(pos.z)*' + vehicleModelPivotUnits + ';',
           '  vec2 outer = pos.z > 0.0 ? endHeadings.zw : endHeadings.xy;',
           '  vec2 axis = normalize(mix(heading,outer,smoothstep(3.3,3.9,abs(pos.z))));',
           '  vec3 hinge = vec3(0.0,0.0,pivot);',

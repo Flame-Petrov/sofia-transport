@@ -82,3 +82,22 @@ Verify: every migrated script compiles and the 18 argparse scripts answer `--hel
 New `tests/format.test.cjs` pins `deviceClock`, `minsText` and `fmtM` (including the existing "1000 m" for 999 m).
 
 Verify: 95 Node tests and the build check.
+
+## Step A6: named numbers
+
+Numbers that recur, each named where its owner lives and kept at its exact value:
+
+| Name | Value | Where it is used |
+| --- | --- | --- |
+| `CRASH_WINDOW_MS`, `BACKGROUND_CLOSE_MS` | 10 min each | 3D crash guard at start-up; closing 3D after 10 min in the background (`view3d/view.js`). Two names: the same number, two rules. |
+| `FRAME_DT_MAX_MS`, `FRAME_DT_FIRST_MS` | 250, 16 ms | One frame's easing step in the keyboard turn and both follow cameras (`view.js`). |
+| `LABEL_LIFT_PX` | 30 | A line number's height above its 3D model, in the label layer, the number canvas and tap testing (`view.js`). |
+| `VEH_DIM`, `PARKED_OPACITY` | 0.35, 0.45 | Other vehicles while one is followed; parked vehicles' dots (`view.js`). |
+| `VEH_DOT_LAYERS` | `['v3-veh-dot', 'v3-veh-far']` | The two 3D dot layers (`view.js`). |
+| `MPP_Z0` | 156543.03 | Metres per pixel at zoom 0 as `view.js` was tuned (kept apart from the full figure below). |
+| `vehicleModelPivotUnits`, `vehicleModelEndUnits` | 3.6, 10.8 | Articulated models' bellows and ends in mesh units, shared by the tram and metro headings (`view.js`) and the model shader (`vehicle-models.js`, which builds the same GLSL text from it). |
+| `GPS_HEADING_FRESH_MS` | 10000 | How long a GPS direction turns the location beam (`location/location.js`, `view.js`). |
+| `MERCATOR_M_PER_PX_Z0` | 156543.03392 | Web Mercator metres per pixel at zoom 0 (`shared/map/geo.js`; `walking.js`, `direction-arrows.js`). |
+| `CITY_SPEED_M_S`, `STOP_SEARCH_BACK_M` | 5.5, 30 | Guessed arrivals: average city speed and how far behind a vehicle a stop still counts (`shared/transit/arrivals.js`). |
+
+Verify: 95 Node tests and the build check.

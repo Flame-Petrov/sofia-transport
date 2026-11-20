@@ -10,6 +10,7 @@
   var LOC_STALE_MS = 30000;      // no fix for this long: the dot turns grey and loses its beam
   var GPS_HEADING_SPEED = 1.5;   // m/s: a GPS direction below this speed is noise
   var COMPASS_LIVE_MS = 2000;    // compass readings this recent win over the GPS direction
+  var GPS_HEADING_FRESH_MS = 10000;   // a GPS direction older than this no longer turns the beam
   var COMPASS_SMOOTH = 0.2;      // share of each compass step taken (≈ 60 readings a second): calms the jitter
   map.createPane('meAccPane').style.zIndex = 340;   // accuracy circle: under the route line
   map.createPane('mePane').style.zIndex = 620;      // the dot: over vehicles and stops, under the tracked vehicle / open stop
@@ -332,7 +333,7 @@
     el.classList.toggle('stale', stale);
     // the beam: a live compass, or a recent GPS direction while moving
     var src = loc.headingSrc, fresh = src === 'compass' ? now - loc.compassAt < COMPASS_LIVE_MS
-      : src === 'gps' && now - loc.headingAt < 10000 && (loc.fix.speed || 0) >= GPS_HEADING_SPEED;
+      : src === 'gps' && now - loc.headingAt < GPS_HEADING_FRESH_MS && (loc.fix.speed || 0) >= GPS_HEADING_SPEED;
     var cone = el.querySelector('.me-cone');
     cone.hidden = !(fresh && loc.heading !== null);
     if (loc.heading !== null) cone.style.setProperty('--h', loc.heading.toFixed(1) + 'deg');
@@ -341,7 +342,7 @@
   // rows for Diagnostics
   function locDiag() {
     var now = Date.now(), f = loc.fix;
-    var dir = now - loc.compassAt < COMPASS_LIVE_MS ? 'Compass' : loc.headingSrc === 'gps' && now - loc.headingAt < 10000 ? 'GPS (moving)'
+    var dir = now - loc.compassAt < COMPASS_LIVE_MS ? 'Compass' : loc.headingSrc === 'gps' && now - loc.headingAt < GPS_HEADING_FRESH_MS ? 'GPS (moving)'
       : 'None' + (loc.compassNote ? ' (compass ' + loc.compassNote + ')' : loc.compassOn ? ' (no compass readings)' : '');
     return [
       ['Status', loc.state === 'wait' ? 'Finding…' : loc.state === 'err' ? 'Failed' : loc.follow ? 'On · kept in view' : 'On'],

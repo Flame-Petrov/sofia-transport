@@ -102,7 +102,7 @@
     if (walkCache[key]) return walkCache[key];
     if (distM(a, b) > WALK_MAX_M) return Promise.resolve(null);
     var t0 = performance.now();
-    var mU = WALK_MARGIN_M / (156543.03392 * Math.cos(toRad(a[0])) / Math.pow(2, WALK_Z) * 256 / WALK_E);   // metres → tile units
+    var mU = WALK_MARGIN_M / (MERCATOR_M_PER_PX_Z0 * Math.cos(toRad(a[0])) / Math.pow(2, WALK_Z) * 256 / WALK_E);   // metres → tile units
     var ax = wgx(a[1]), ay = wgy(a[0]), bx = wgx(b[1]), by = wgy(b[0]);
     var box = [Math.min(ax, bx) - mU, Math.min(ay, by) - mU, Math.max(ax, bx) + mU, Math.max(ay, by) + mU], jobs = [];
     for (var x = Math.floor(box[0] / WALK_E); x <= Math.floor(box[2] / WALK_E); x++) {

@@ -1,8 +1,9 @@
   // ---------- Geo helpers (distances, bearings) shared by the map, vehicles, stops, journeys and 3D ----------
-  // The three Earth figures are not interchangeable: each keeps the value its callers were tuned with.
+  // These figures are not interchangeable: each keeps the value its callers were tuned with.
   var EARTH_RADIUS_M = 6371000;              // spherical Earth for distances along routes and stop matching
   var M_PER_DEG = 111320;                    // metres per degree of latitude, rounded (a degree of longitude: × cos(latitude))
   var MERCATOR_EARTH_RADIUS_M = 6371008.8;   // MapLibre's Earth radius, for metres in Mercator units
+  var MERCATOR_M_PER_PX_Z0 = 156543.03392;   // metres per pixel at zoom 0 on the equator (256 px tiles)
 
   // toRad and distM also run inside the timetable worker, which receives them as source text with
   // nothing else of the page: they must not use the names above (tests/scope.test.cjs checks this).

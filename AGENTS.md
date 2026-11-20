@@ -36,6 +36,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - A3: `build.py`'s three tile-table branches share `split_tile_table()`, `hosted_tile()` and `tile_table_js()`; outputs byte-identical.
 - A4: the Chrome checks share `tests/browser_support.py` (`serve`, `newest_release`, `launch`, `route_fixture_tiles`) instead of 21 copies of the set-up.
 - A5: `deviceClock()` and `minsText()` in `shared/ui/format.js` replace four copies of the device-time clock (`chipClock`, `clockOf`, `clockHM`, inline) and four of the minutes text; new `tests/format.test.cjs`.
+- A6: recurring numbers named at their owners (3D view timings, label lift, dim and parked opacity, tram pivots shared with the shader, GPS heading freshness, Mercator metres per pixel, guessed-arrival speed); values unchanged.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 
