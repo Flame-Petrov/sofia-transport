@@ -181,3 +181,9 @@ MapLibre registers a custom layer before calling its `onAdd()`, so a layer whose
 `view3d/building-materials.js` added the wall and house layers without a guard: a throwing `onAdd()` stopped the rest of the building set-up, and on the next pass the walls existed without their bookkeeping, which threw again. The bookkeeping now comes first and both `addLayer` calls report a failure with `reportAppError()` and carry on.
 
 Tests: a new case in `tests/rendering.test.cjs` (shaders that fail to compile: no draw, no exception per frame, removal works); it fails on the code before this step with the error above.
+
+### Step C4: no instanced drawing no longer breaks the rest of 3D
+
+On a device without instanced drawing (WebGL 1 without `ANGLE_instanced_arrays`) the vehicle model layer's `onAdd()` throws. `addOverlays()` in `view3d/view.js` added it without a guard (trees and roads had one), so the exception skipped everything after it: the stops layer, the vehicle dots, the first draw, the stop markers and terrain. The layer is now added in a `try` that reports the failure with `reportAppError()` and carries on. The layer itself (`view3d/vehicle-models.js`) is ready only at the end of `onAdd()`, so the copy MapLibre keeps after a failed `onAdd()` draws nothing instead of throwing every frame ("Cannot read properties of undefined (reading 'divisor')"), and `onRemove()` frees only what exists.
+
+Tests: a new case in `tests/rendering-async.test.cjs` (no instancing: `onAdd()` throws, `render()` and `onRemove()` do not); it fails on the code before this step with the error above.

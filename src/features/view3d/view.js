@@ -444,7 +444,8 @@
       m3.on('moveend', function () { if (!selfMove) railsDirty = true; });
       // Trees: under the vehicles, depth-tested against the buildings.
       try { m3.addLayer(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 })); } catch (e) { console.warn('3D trees failed:', e); }
-      m3.addLayer(vehicleModelLayer(function () { return drawn; }));
+      // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
+      try { m3.addLayer(vehicleModelLayer(function () { return drawn; })); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
       // v103: all stops (from street level, as in 2D; a searched line's stops at any zoom, in its colour).
       // Above the vehicle models and trees, so a bus or tram standing at a stop never hides its icon.
       m3.addSource('v3-stops', { type: 'geojson', data: EMPTY });

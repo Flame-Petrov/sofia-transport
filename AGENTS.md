@@ -47,6 +47,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - C1: drawing errors are the app's, not the feed's: `reportAppError()` (new `shared/ui/app-errors.js`) logs and counts them (Report a problem: App errors); no red status, backoff or Reload prompt; a good schedule is kept, `stopGrid` reset. New `tests/static-feed.test.cjs`.
 - C2: a route search after a failed schedule download shows "Today's timetable isn't available" instead of spinning until a reload (`route.js`); new `tests/route-search.test.cjs`.
 - C3: the textured wall layer is ready only once `onAdd()` finished (a failed shader no longer throws every frame); `building-materials.js` guards adding the wall and house layers.
+- C4: the 3D vehicle model layer is added in a `try` (a device without instanced drawing still gets stops, dots and terrain) and draws nothing after a failed `onAdd()`.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 

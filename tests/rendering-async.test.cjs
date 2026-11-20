@@ -107,3 +107,15 @@ test('failed model loads coalesce, respect retry time and decode a recovered ass
   assert.equal(dirtied, 2);
 });
 
+
+// Refactor step C4: without instanced drawing (a WebGL 1 device without ANGLE_instanced_arrays) the vehicle model
+// layer's onAdd throws. MapLibre keeps such a layer and renders it every frame: it must draw nothing and not throw.
+test('vehicle models without instanced drawing stay out of the way', () => {
+  const a = app(['features/view3d/vehicle-models'], { TextDecoder });
+  const map = { getZoom: () => 18, triggerRepaint: () => {}, getTerrain: () => null };
+  const gl = new Proxy({ drawArraysInstanced: undefined, getExtension: () => null }, { get: (o, k) => k in o ? o[k] : () => {} });
+  const layer = a.vehicleModelLayer(() => [{ model: true, type: 3, c: [23.32, 42.69], bearing: 0, color: '#c4161c' }]);
+  assert.throws(() => layer.onAdd(map, gl), /Instanced drawing is unavailable/);
+  assert.doesNotThrow(() => layer.render(gl, new Float32Array(16)));
+  assert.doesNotThrow(() => layer.onRemove(map, gl));
+});

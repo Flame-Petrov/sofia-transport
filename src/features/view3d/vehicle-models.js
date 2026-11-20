@@ -50,7 +50,7 @@
   var VEHICLE_INSTANCE = [['anchor', 4], ['heading', 2], ['endHeadings', 4], ['scale', 1], ['color', 4]];
   var VEHICLE_INSTANCE_FLOATS = 15;
   function vehicleModelLayer(points) {
-    var map, program, buffers = {}, loc = {}, rows, instanced, scratch = new Float32Array(VEHICLE_INSTANCE_FLOATS * 16);
+    var map, program, buffers = {}, loc = {}, rows, instanced, ready = false, scratch = new Float32Array(VEHICLE_INSTANCE_FLOATS * 16);
     return {
       id: 'v3-models', type: 'custom', renderingMode: '3d',
       onAdd: function (owner, gl) {
@@ -81,9 +81,10 @@
         ['matrix','sunDir','sunColor','ambient','lamp','shadow','reach','strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program,k); });
         ['pos','normal','tone'].concat(VEHICLE_INSTANCE.map(function (a) { return a[0]; })).forEach(function (k) { loc[k] = gl.getAttribLocation(program,k); });
         rows = gl.createBuffer();
+        ready = true;   // only now: MapLibre keeps a layer whose onAdd threw and renders it every frame
       },
       render: function (gl, matrix) {
-        if (map.getZoom() < vehicleModelZoom) return;
+        if (!ready || map.getZoom() < vehicleModelZoom) return;
         var groups = {}, any = false;
         points().forEach(function (f) {
           if (!f.model) return;
@@ -143,8 +144,8 @@
       },
       onRemove: function (_, gl) {
         Object.values(buffers).forEach(function (m) { gl.deleteBuffer(m.buf); });
-        gl.deleteBuffer(rows);
-        gl.deleteProgram(program);
+        if (rows) gl.deleteBuffer(rows);
+        if (program) gl.deleteProgram(program);
       }
     };
   }
