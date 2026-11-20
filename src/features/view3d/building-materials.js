@@ -120,9 +120,9 @@
         var facade = material + '-facades';
         if (textured && !map3.getLayer(facade)) {
           var walls = solidFacadeLayer(material, 'v3-material-' + layer.source, enabled);
-          map3.addLayer(walls, layer.id);
           if (!facadeLayers.has(map3)) facadeLayers.set(map3, new Map());
-          facadeLayers.get(map3).set(facade, walls);
+          facadeLayers.get(map3).set(facade, walls);   // first: a layer whose onAdd throws is still in the style
+          try { map3.addLayer(walls, layer.id); } catch (e) { reportAppError('Adding the textured walls', e); }
         } else if (textured) {
           facadeLayers.get(map3).get(facade).setClassified(enabled);
         } else if (map3.getLayer(facade)) {
@@ -130,8 +130,8 @@
           facadeLayers.get(map3).delete(facade);
         }
         if (houses && !map3.getLayer(material + '-houses')) {
-
-          map3.addLayer(bulgarianHouseLayer(material, 'v3-material-' + layer.source), layer.id);
+          try { map3.addLayer(bulgarianHouseLayer(material, 'v3-material-' + layer.source), layer.id); }
+          catch (e) { reportAppError('Adding the house models', e); }
         } else if (!houses && map3.getLayer(material + '-houses')) {
           map3.removeLayer(material + '-houses');
         }

@@ -337,3 +337,20 @@ test('an offline area retries a retained tile when its transaction fails', async
   assert.equal(a.offline.info().ready,1);
   assert.equal(a.offline.info().bytes,128);
 });
+
+// Refactor step C3: a wall layer whose shaders fail stays in MapLibre's style (onAdd throws inside addLayer), so it
+// must not draw half-made, crash every frame, or fail to be removed.
+test('walls whose shaders fail to compile neither draw nor crash afterwards', () => {
+  const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
+    'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
+  const map = Object.assign(buildingMap(footprints(3)), { off: noop }), uploads = [];
+  const gl = new Proxy({ getShaderParameter: () => false, getShaderInfoLog: () => 'ERROR: 0:1 syntax error', getProgramParameter: () => true,
+    bufferData: (_, data) => uploads.push(data) }, { get: (o,k) => k in o ? o[k] : noop });
+  let ms = 1000;
+  a.performance = { now: () => ms };
+  const walls = a.solidFacadeLayer('material','tiles',true);
+  assert.throws(() => walls.onAdd(map,gl), /syntax error/);
+  assert.doesNotThrow(() => { for (let i=0;i<3;i++) { walls.render(gl,new Float32Array(16)); ms+=300; } });
+  assert.equal(uploads.length,0);
+  assert.doesNotThrow(() => walls.onRemove(map,gl));
+});

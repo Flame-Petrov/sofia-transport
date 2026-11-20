@@ -14492,7 +14492,6 @@
       onAdd:function(owner,gl) {
         map=owner;
         if (!gl.texStorage3D) return;   // WebGL 1: the walls keep the plain extrusion colour
-        ready=true;
         view=buildingView(map,materialId); view.invalidate();
         program=glProgram(gl,FACADE_VERTEX,FACADE_FRAGMENT);
         attrs=['pos','surface','paint'].map(function(k){return gl.getAttribLocation(program,k);});
@@ -14520,6 +14519,7 @@
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,null);
         map.on('move',moved); map.on('resize',resized); map.on('terrain',terrainChanged);
         map.on('sourcedata',sourceChanged);
+        ready=true;   // only now: a shader that fails above throws, and MapLibre keeps calling render() on the layer
       },
       render:function(gl,matrix) {
         if (!ready) return;
@@ -14560,9 +14560,11 @@
       onRemove:function(owner,gl) {
         owner.off('move',moved); owner.off('resize',resized); owner.off('terrain',terrainChanged);
         owner.off('sourcedata',sourceChanged);
-        if (!ready) return;
-        gl.deleteTexture(sheets);
-        gl.deleteBuffer(buffer); gl.deleteProgram(program); if (shadowProgram) gl.deleteProgram(shadowProgram.program);
+        // whatever onAdd made, also before a failure
+        if (sheets) gl.deleteTexture(sheets);
+        if (buffer) gl.deleteBuffer(buffer);
+        if (program) gl.deleteProgram(program);
+        if (shadowProgram) gl.deleteProgram(shadowProgram.program);
       }
     };
   }
@@ -14688,9 +14690,9 @@
         var facade = material + '-facades';
         if (textured && !map3.getLayer(facade)) {
           var walls = solidFacadeLayer(material, 'v3-material-' + layer.source, enabled);
-          map3.addLayer(walls, layer.id);
           if (!facadeLayers.has(map3)) facadeLayers.set(map3, new Map());
-          facadeLayers.get(map3).set(facade, walls);
+          facadeLayers.get(map3).set(facade, walls);   // first: a layer whose onAdd throws is still in the style
+          try { map3.addLayer(walls, layer.id); } catch (e) { reportAppError('Adding the textured walls', e); }
         } else if (textured) {
           facadeLayers.get(map3).get(facade).setClassified(enabled);
         } else if (map3.getLayer(facade)) {
@@ -14698,8 +14700,8 @@
           facadeLayers.get(map3).delete(facade);
         }
         if (houses && !map3.getLayer(material + '-houses')) {
-
-          map3.addLayer(bulgarianHouseLayer(material, 'v3-material-' + layer.source), layer.id);
+          try { map3.addLayer(bulgarianHouseLayer(material, 'v3-material-' + layer.source), layer.id); }
+          catch (e) { reportAppError('Adding the house models', e); }
         } else if (!houses && map3.getLayer(material + '-houses')) {
           map3.removeLayer(material + '-houses');
         }

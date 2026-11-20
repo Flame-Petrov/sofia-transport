@@ -173,3 +173,11 @@ Tests: two new cases in `tests/live-feed.test.cjs` and new `tests/static-feed.te
 `routeSearch()` (`features/journeys/route.js`) retried every 1.5 s while the schedule archive was missing. The archive is read once at start-up and not tried again after a failed download, so the route card kept its spinner until a reload. When the schedule has failed, the card now shows the existing error "Today's timetable isn't available (schedule not loaded)." (Bulgarian already present). While it is still loading the search waits as before.
 
 Tests: new `tests/route-search.test.cjs` (waits while loading; says so when failed; the second case fails on the code before this step).
+
+### Step C3: a 3D wall layer that fails to start stays harmless
+
+MapLibre registers a custom layer before calling its `onAdd()`, so a layer whose `onAdd()` throws stays in the style and `render()` is called every frame. The textured wall layer (`view3d/solid-facades.js`) marked itself ready before compiling its shaders: a shader that failed to compile left it "ready" without its program, uniforms or buffer, and every frame then threw ("Cannot read properties of undefined (reading '0')"). It now marks itself ready at the end of `onAdd()`, and `onRemove()` frees whatever was made (also after a failure).
+
+`view3d/building-materials.js` added the wall and house layers without a guard: a throwing `onAdd()` stopped the rest of the building set-up, and on the next pass the walls existed without their bookkeeping, which threw again. The bookkeeping now comes first and both `addLayer` calls report a failure with `reportAppError()` and carry on.
+
+Tests: a new case in `tests/rendering.test.cjs` (shaders that fail to compile: no draw, no exception per frame, removal works); it fails on the code before this step with the error above.

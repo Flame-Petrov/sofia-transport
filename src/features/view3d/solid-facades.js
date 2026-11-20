@@ -132,7 +132,6 @@
       onAdd:function(owner,gl) {
         map=owner;
         if (!gl.texStorage3D) return;   // WebGL 1: the walls keep the plain extrusion colour
-        ready=true;
         view=buildingView(map,materialId); view.invalidate();
         program=glProgram(gl,FACADE_VERTEX,FACADE_FRAGMENT);
         attrs=['pos','surface','paint'].map(function(k){return gl.getAttribLocation(program,k);});
@@ -160,6 +159,7 @@
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,null);
         map.on('move',moved); map.on('resize',resized); map.on('terrain',terrainChanged);
         map.on('sourcedata',sourceChanged);
+        ready=true;   // only now: a shader that fails above throws, and MapLibre keeps calling render() on the layer
       },
       render:function(gl,matrix) {
         if (!ready) return;
@@ -200,9 +200,11 @@
       onRemove:function(owner,gl) {
         owner.off('move',moved); owner.off('resize',resized); owner.off('terrain',terrainChanged);
         owner.off('sourcedata',sourceChanged);
-        if (!ready) return;
-        gl.deleteTexture(sheets);
-        gl.deleteBuffer(buffer); gl.deleteProgram(program); if (shadowProgram) gl.deleteProgram(shadowProgram.program);
+        // whatever onAdd made, also before a failure
+        if (sheets) gl.deleteTexture(sheets);
+        if (buffer) gl.deleteBuffer(buffer);
+        if (program) gl.deleteProgram(program);
+        if (shadowProgram) gl.deleteProgram(shadowProgram.program);
       }
     };
   }
