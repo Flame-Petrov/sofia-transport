@@ -932,7 +932,7 @@
         var e = mkEl('veh', '', 7);
         e.addEventListener('click', function (ev) { ev.stopPropagation(); if (selected) openVeh(selected); });
         // exact (fractional) position, as the tracked vehicle in 2D (v90): rounded, it crept and jumped 1 px
-        trkMk = new maplibregl.Marker({ element: e, pitchAlignment: 'viewport', rotationAlignment: 'viewport', subpixelPositioning: true }).setLngLat(at).addTo(m3);
+        trkMk = screenMarker(e, at, true);
         trkMk._v = v; trkMk._k = '';
       }
       var k = iconKey(v.d);
@@ -1146,9 +1146,9 @@
         if (!l.getLatLng) return;
         var id = L.stamp(l), e0 = l.getElement(), html = e0 ? e0.innerHTML : (l.options.icon && l.options.icon.options.html) || '', ll = l.getLatLng();
         seen[id] = 1;
-        if (!rtMks[id]) rtMks[id] = new maplibregl.Marker({ element: mkEl('rt-mk', html, 3), pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([ll.lng, ll.lat]).addTo(m3);
+        if (!rtMks[id]) rtMks[id] = screenMarker(mkEl('rt-mk', html, 3), [ll.lng, ll.lat]);
       });
-      Object.keys(rtMks).forEach(function (id) { if (!seen[id]) { rtMks[id].remove(); delete rtMks[id]; } });
+      dropUnseen(rtMks, seen);
       if (savedPlaces.destinationLine) line(savedPlaces.destinationLine.getLatLngs(), savedPlaces.destinationLine.options.color, savedPlaces.destinationLine.options.opacity, true, false);
       setSrc('v3-rt', { type: 'FeatureCollection', features: feats });
     }
@@ -1206,14 +1206,13 @@
           if (!m) {
             var e = mkEl('stop-mk', '', 2);
             e.addEventListener('click', function (ev) { ev.stopPropagation(); stopTap(mk); });
-            m = stopMks[id] = new maplibregl.Marker({ element: e, pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([ll.lng, ll.lat]).addTo(m3);
+            m = stopMks[id] = screenMarker(e, [ll.lng, ll.lat]);
           }
-          var e2 = m.getElement();
-          if (e2._h !== html) { e2._h = html; e2.innerHTML = html; }
+          var e2 = markerHtml(m, html);
           e2.style.zIndex = /\bsel\b/.test(html) || mk === focusMarker ? 3 : 2;
         });
       });
-      Object.keys(stopMks).forEach(function (id) { if (!seen[id]) { stopMks[id].remove(); delete stopMks[id]; } });
+      dropUnseen(stopMks, seen);
       // v103: all other stops in one layer (DOM markers for hundreds of stops would be slow); the open one is enlarged
       var feats = [];
       stopsDrawn = [];
@@ -1550,6 +1549,22 @@
       if (z) d.style.zIndex = z;
       return d;
     }
+    // An HTML marker on the 3D map that faces the screen at any tilt; `smooth` for the ones that glide (tracked vehicle, you).
+    function screenMarker(element, lngLat, smooth) {
+      var options = { element: element, pitchAlignment: 'viewport', rotationAlignment: 'viewport' };
+      if (smooth) options.subpixelPositioning = true;
+      return new maplibregl.Marker(options).setLngLat(lngLat).addTo(m3);
+    }
+    // A marker's HTML, written only when it changed (rewriting it every refresh would restart its CSS animations).
+    function markerHtml(marker, html) {
+      var e = marker.getElement();
+      if (e._h !== html) { e._h = html; e.innerHTML = html; }
+      return e;
+    }
+    // Removes the markers (id → marker) whose id is not in `seen`.
+    function dropUnseen(markers, seen) {
+      Object.keys(markers).forEach(function (id) { if (!seen[id]) { markers[id].remove(); delete markers[id]; } });
+    }
     function circlePoly(ll, r) {
       var pts = [], la = toRad(ll.lat);
       for (var i = 0; i <= 40; i++) {
@@ -1577,7 +1592,7 @@
       }
       var at = [ll.lng, ll.lat], key = ll.lat + ',' + ll.lng;
       if (!meMk) {
-        meMk = new maplibregl.Marker({ element: mkEl('me-mk', meIcon.options.html, 6), pitchAlignment: 'viewport', rotationAlignment: 'viewport', subpixelPositioning: true }).setLngLat(at).addTo(m3);
+        meMk = screenMarker(mkEl('me-mk', meIcon.options.html, 6), at, true);
         beamMk = new maplibregl.Marker({ element: mkEl('me-beam', BEAM_SVG, 5), pitchAlignment: 'map', rotationAlignment: 'map', subpixelPositioning: true }).setLngLat(at).addTo(m3);
       } else if (key !== meKey) { meMk.setLngLat(at); beamMk.setLngLat(at); }
       meKey = key;
@@ -1604,16 +1619,15 @@
         if (!m) {
           var e = mkEl('pin-mk', '', 0);
           e.addEventListener('click', function (ev) { ev.stopPropagation(); var q = savedPlaces.find(id); if (q) openPop('pin', q); });
-          m = pinMks[id] = new maplibregl.Marker({ element: e, pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([p.lon, p.lat]).addTo(m3);
+          m = pinMks[id] = screenMarker(e, [p.lon, p.lat]);
         }
-        var e2 = m.getElement();
-        if (e2._h !== html) { e2._h = html; e2.innerHTML = html; }
+        var e2 = markerHtml(m, html);
         e2.classList.toggle('dest', dest);
         e2.style.zIndex = dest ? 4 : 3;
         var ll = m.getLngLat();
         if (ll.lng !== p.lon || ll.lat !== p.lat) m.setLngLat([p.lon, p.lat]);
       });
-      Object.keys(pinMks).forEach(function (id) { if (!seen[id]) { pinMks[id].remove(); delete pinMks[id]; } });
+      dropUnseen(pinMks, seen);
       if (pop && popKind === 'pin') {
         var q = savedPlaces.find(popRef.id);
         if (!q) closePop();

@@ -127,3 +127,7 @@ New `src/features/view3d/prepared-tiles.js`: `fetchPreparedTile(packed, label)` 
 ## Step B4: one way to bind a 3D switch
 
 The nine saved switches of the 3D menu (building textures, vehicle models, buildings, landmarks, trees, roads, house designs, day and night cycle, shadows) each repeated the same two lines in two places: read the stored `'1'`/`'0'` at start-up, then save it on change. `bindSwitch(box, key, defaultOn, onChange)` in `view3d/view.js` does both where the switch is first read, so each storage key appears once. The keys, defaults and side effects are unchanged; `onchange` stays a property, because `setBuildLevel()` (the Off / Simple / Detailed choice) switches three of them by dispatching `change`, and only clicks and keys call it.
+
+## Step B5: 3D marker helpers
+
+`view3d/view.js` creates screen-facing HTML markers in five places and keeps three sets of them in step with lists (route tags, stops, saved places). Three helpers next to `mkEl()` replace the copies: `screenMarker(element, lngLat, smooth)` (the tracked vehicle and your location pass `smooth` for sub-pixel gliding, as before), `markerHtml(marker, html)` (writes the HTML only when it changed) and `dropUnseen(markers, seen)`.
