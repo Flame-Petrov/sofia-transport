@@ -3791,6 +3791,7 @@
 
   // v99: while a route is open, the vehicles of its main way: key -> { tag, stopId (where you board it), guess }
   var routeVeh = {};
+  function setRouteVehicles(next) { routeVeh = next; }   // the route card (journeys/card.js) replaces the whole set
   // v100: the tracked vehicle's glyph (white on its line's colour; dark on light lines)
   var VEH_GLYPH = {
     3: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM18 11H6V6h12v5z"/></svg>',
@@ -4634,6 +4635,7 @@
   }
 
   var pathCase = null, pathLine = null, headCase = null, headLine = null, pathSyncAt = 0;
+  function invalidatePathSync() { pathSyncAt = 0; }   // the next frame redraws the tracked route's line in full
   function drawPath(v) {
     var r3 = drawPath2d(v);
     if (view3d.on) view3d.pathChanged();   // v101: the same line on the 3D map
@@ -6161,7 +6163,7 @@
       mk.on('popupopen', function () { openStopMk = mk; markSel(mk, true); fitStopCard(el); });
       mk.on('popupclose', function () {
         markSel(mk, false);
-        if (openStopMk === mk) { openStopMk = null; expandedStop = null; }
+        if (openStopMk === mk) { openStopMk = null; collapseStopCard(); }
       });
     }
     mk.on('add', function () { if (mk.isPopupOpen() || sheetMarker === mk) markSel(mk, true); });
@@ -6184,7 +6186,7 @@
     map.closePopup();
     leaveRouteSheet();   // v93
     sheetStop = sheetMarker = null;
-    expandedStop = null;
+    collapseStopCard();
     patchStop(sheetBody, st);
     // Measure at the real sheet width, then hide it before the browser paints.
     sheet.hidden = false;
@@ -6203,7 +6205,7 @@
     sheetH = 0;
     if (sheetMarker) markSel(sheetMarker, false);
     sheetStop = sheetMarker = null;
-    expandedStop = null;
+    collapseStopCard();
     leaveRouteSheet();   // v93
   }
 
@@ -6519,6 +6521,9 @@
   // ---------- Stop details: one card per line + destination, upcoming times as chips ----------
   var MAX_CARDS = 6, MAX_CHIPS = 5;
   var expandedStop = null, openStopMk = null;   // "Show N more lines" pressed for this stop; open desktop stop popup
+  // Other features open or fold a stop card's extra lines through these (expandedStop is read freely).
+  function expandStopCard(stopId) { expandedStop = stopId; }
+  function collapseStopCard() { expandedStop = null; }
   var KIND_WORD = { live: 'live', est: 'estimated', sched: 'timetable' };   // translated where used (t)
   var TERMINATES = 'Terminates here';   // a group's destination when the run ends at this stop
   var SIGNAL_SVG = '<svg class="sig" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M1.8 4.6a6 6 0 0 1 8.4 0M3.7 6.7a3.3 3.3 0 0 1 4.6 0"/><circle cx="6" cy="9.2" r="1.3" fill="currentColor"/></svg>';
@@ -6814,7 +6819,7 @@
     var more = t.closest('[data-sp-more]');
     if (more) {
       e.preventDefault(); e.stopPropagation();
-      expandedStop = more.getAttribute('data-sp-more');
+      expandStopCard(more.getAttribute('data-sp-more'));
       refreshStopViews();
       return;
     }
@@ -8569,7 +8574,7 @@
   }
   function openRouteSheet() {
     map.closePopup();
-    if (sheetStop) { if (sheetMarker) markSel(sheetMarker, false); sheetStop = sheetMarker = null; expandedStop = null; }
+    if (sheetStop) { if (sheetMarker) markSel(sheetMarker, false); sheetStop = sheetMarker = null; collapseStopCard(); }
     if (routeEl.parentNode !== sheetBody) { sheetBody.innerHTML = ''; sheetBody._html = null; sheetBody.className = ''; sheetBody.appendChild(routeEl); }
     sheetRoute = true;
     sheet.classList.add('rsheet');
@@ -8749,7 +8754,7 @@
         guess: lv.guess ? { predicted: Math.round(tt.base + lv.dep * 1000), g: { sameWay: !!lv.guess.sameWay, stopOnNew: lv.guess.stopOnNew || 0, tripId: lg.tid } } : null };
     });
     var old = routeVeh, all = {}, changed = false;
-    routeVeh = next;
+    setRouteVehicles(next);
     for (k in old) { all[k] = 1; if (!next[k]) changed = true; }
     for (k in next) { all[k] = 1; if (!old[k]) changed = true; }
     for (k in all) {
@@ -9347,7 +9352,7 @@
 
   function motionFrame(ts) {
     requestAnimationFrame(motionFrame);
-    if (zooming) { lastFull = 0; pathSyncAt = 0; return; }   // catch up in full right after the zoom
+    if (zooming) { lastFull = 0; invalidatePathSync(); return; }   // catch up in full right after the zoom
     var now = Date.now();
     var full = now - lastFull > 500;
     if (!viewBounds01) updateMotionViewBounds();
@@ -17543,7 +17548,7 @@
         if (v.dotInMap) syncMarkerPosition(v.dot,v.pos);
         if (v.pillInMap && v.pill) syncMarkerPosition(v.pill,v.pos);
       }
-      followCam.off = null; locCam.off = null; lookAt = 0; pathSyncAt = 0;
+      followCam.off = null; locCam.off = null; lookAt = 0; invalidatePathSync();
       if (selected && shapes) drawPath(selected);
       render(false);
       routeTagsByZoom();   // v102
@@ -17788,7 +17793,7 @@
         se.style.maxHeight = stopCardCap() + 'px';
         patchStop(se, st);
         p.setLngLat([st.lon, st.lat]).setDOMContent(se);
-        expandedStop = null;
+        collapseStopCard();
       }
       p.addTo(m3);
       var ce = p.getElement() && p.getElement().querySelector('.maplibregl-popup-content');
@@ -17802,7 +17807,7 @@
       p.on('close', function () {
         if (kind === 'pin') savedPlaces.closeTicket(ref.id);
         if (kind === 'veh') { ref.allStops = false; document.body.classList.remove('vp-card'); clearInterval(cardEdgeTimer); setTimeout(vpClearEdge, 0); }
-        if (kind === 'stop') { markSel(ref, false); expandedStop = null; }
+        if (kind === 'stop') { markSel(ref, false); collapseStopCard(); }
         if (pop === p) { pop = null; popKind = ''; popRef = null; popClosedAt = Date.now(); }
       });
     }

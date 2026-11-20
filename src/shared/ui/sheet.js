@@ -15,7 +15,7 @@
     map.closePopup();
     leaveRouteSheet();   // v93
     sheetStop = sheetMarker = null;
-    expandedStop = null;
+    collapseStopCard();
     patchStop(sheetBody, st);
     // Measure at the real sheet width, then hide it before the browser paints.
     sheet.hidden = false;
@@ -34,7 +34,7 @@
     sheetH = 0;
     if (sheetMarker) markSel(sheetMarker, false);
     sheetStop = sheetMarker = null;
-    expandedStop = null;
+    collapseStopCard();
     leaveRouteSheet();   // v93
   }
 

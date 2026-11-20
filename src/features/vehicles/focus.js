@@ -126,7 +126,7 @@
     var more = t.closest('[data-sp-more]');
     if (more) {
       e.preventDefault(); e.stopPropagation();
-      expandedStop = more.getAttribute('data-sp-more');
+      expandStopCard(more.getAttribute('data-sp-more'));
       refreshStopViews();
       return;
     }

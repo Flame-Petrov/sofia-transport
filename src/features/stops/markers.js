@@ -37,7 +37,7 @@
       mk.on('popupopen', function () { openStopMk = mk; markSel(mk, true); fitStopCard(el); });
       mk.on('popupclose', function () {
         markSel(mk, false);
-        if (openStopMk === mk) { openStopMk = null; expandedStop = null; }
+        if (openStopMk === mk) { openStopMk = null; collapseStopCard(); }
       });
     }
     mk.on('add', function () { if (mk.isPopupOpen() || sheetMarker === mk) markSel(mk, true); });

@@ -4,6 +4,7 @@
 
   // v99: while a route is open, the vehicles of its main way: key -> { tag, stopId (where you board it), guess }
   var routeVeh = {};
+  function setRouteVehicles(next) { routeVeh = next; }   // the route card (journeys/card.js) replaces the whole set
   // v100: the tracked vehicle's glyph (white on its line's colour; dark on light lines)
   var VEH_GLYPH = {
     3: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM18 11H6V6h12v5z"/></svg>',

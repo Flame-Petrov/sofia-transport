@@ -89,6 +89,7 @@
   }
 
   var pathCase = null, pathLine = null, headCase = null, headLine = null, pathSyncAt = 0;
+  function invalidatePathSync() { pathSyncAt = 0; }   // the next frame redraws the tracked route's line in full
   function drawPath(v) {
     var r3 = drawPath2d(v);
     if (view3d.on) view3d.pathChanged();   // v101: the same line on the 3D map

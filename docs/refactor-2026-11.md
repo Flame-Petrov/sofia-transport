@@ -259,3 +259,13 @@ The stop a tracked vehicle counts down to (`focusedStop`, its best-guess time `f
 A missing guess is now `null` rather than `undefined`; nothing tells the two apart.
 
 Tests: new `tests/your-stop.test.cjs` (a pick tracks to the stop; retargeting an already-tracked vehicle; clearing).
+
+### Step E1b: three more variables written only by their owners
+
+| Variable (owner) | Was assigned in | Now |
+| --- | --- | --- |
+| `expandedStop`: the stop card whose "Show N more lines" is open (`stops/popup.js`) | `vehicles/focus.js`, `journeys/card.js`, `stops/markers.js`, `view3d/view.js` (2), `shared/ui/sheet.js` (2) | `expandStopCard(id)`, `collapseStopCard()` |
+| `pathSyncAt`: when the tracked route's line was last fully redrawn (`vehicles/runs.js`) | `vehicles/motion.js`, `view3d/view.js` | `invalidatePathSync()` |
+| `routeVeh`: your way's vehicles (`vehicles/markers.js`) | `journeys/card.js` | `setRouteVehicles(next)` |
+
+Reads stay as they were. `feedInterval` and `lastNewDataAt` (declared in `vehicles/motion.js`, written by `shared/transit/live-feed.js`) were left: two Node tests inject them as globals, and an owner's initial value would replace theirs.

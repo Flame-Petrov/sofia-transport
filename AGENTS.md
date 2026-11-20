@@ -56,6 +56,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - E2a: `direction-arrows.js` keeps only the arrows; the progress widget moved to new `features/stops/progress.js`, the tracking bar and `select()`/`deselect()` to new `features/vehicles/tracking.js`, `setText()` to `shared/ui/format.js`; the `refreshPopup()` wrapper is gone.
 - E2b: the vehicle dot canvas and the dot and label layers moved from `features/offline/areas.js` to new `features/vehicles/dot-canvas.js`.
 - E1a: `your-stop.js` is the only writer of "your stop" (`aimYourStop`, `takeAimedStop`, `setYourStop`, `trackAimed`); the copied retarget block in `focus.js` and `guidance.js` is gone. New `tests/your-stop.test.cjs`.
+- E1b: `expandedStop`, `pathSyncAt` and `routeVeh` are assigned only by their owners (`expandStopCard`/`collapseStopCard`, `invalidatePathSync`, `setRouteVehicles`).
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 

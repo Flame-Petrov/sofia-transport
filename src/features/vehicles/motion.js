@@ -233,7 +233,7 @@
 
   function motionFrame(ts) {
     requestAnimationFrame(motionFrame);
-    if (zooming) { lastFull = 0; pathSyncAt = 0; return; }   // catch up in full right after the zoom
+    if (zooming) { lastFull = 0; invalidatePathSync(); return; }   // catch up in full right after the zoom
     var now = Date.now();
     var full = now - lastFull > 500;
     if (!viewBounds01) updateMotionViewBounds();

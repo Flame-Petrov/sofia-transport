@@ -1429,7 +1429,7 @@
         if (v.dotInMap) syncMarkerPosition(v.dot,v.pos);
         if (v.pillInMap && v.pill) syncMarkerPosition(v.pill,v.pos);
       }
-      followCam.off = null; locCam.off = null; lookAt = 0; pathSyncAt = 0;
+      followCam.off = null; locCam.off = null; lookAt = 0; invalidatePathSync();
       if (selected && shapes) drawPath(selected);
       render(false);
       routeTagsByZoom();   // v102
@@ -1674,7 +1674,7 @@
         se.style.maxHeight = stopCardCap() + 'px';
         patchStop(se, st);
         p.setLngLat([st.lon, st.lat]).setDOMContent(se);
-        expandedStop = null;
+        collapseStopCard();
       }
       p.addTo(m3);
       var ce = p.getElement() && p.getElement().querySelector('.maplibregl-popup-content');
@@ -1688,7 +1688,7 @@
       p.on('close', function () {
         if (kind === 'pin') savedPlaces.closeTicket(ref.id);
         if (kind === 'veh') { ref.allStops = false; document.body.classList.remove('vp-card'); clearInterval(cardEdgeTimer); setTimeout(vpClearEdge, 0); }
-        if (kind === 'stop') { markSel(ref, false); expandedStop = null; }
+        if (kind === 'stop') { markSel(ref, false); collapseStopCard(); }
         if (pop === p) { pop = null; popKind = ''; popRef = null; popClosedAt = Date.now(); }
       });
     }

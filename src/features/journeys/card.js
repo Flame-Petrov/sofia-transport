@@ -27,7 +27,7 @@
   }
   function openRouteSheet() {
     map.closePopup();
-    if (sheetStop) { if (sheetMarker) markSel(sheetMarker, false); sheetStop = sheetMarker = null; expandedStop = null; }
+    if (sheetStop) { if (sheetMarker) markSel(sheetMarker, false); sheetStop = sheetMarker = null; collapseStopCard(); }
     if (routeEl.parentNode !== sheetBody) { sheetBody.innerHTML = ''; sheetBody._html = null; sheetBody.className = ''; sheetBody.appendChild(routeEl); }
     sheetRoute = true;
     sheet.classList.add('rsheet');
@@ -207,7 +207,7 @@
         guess: lv.guess ? { predicted: Math.round(tt.base + lv.dep * 1000), g: { sameWay: !!lv.guess.sameWay, stopOnNew: lv.guess.stopOnNew || 0, tripId: lg.tid } } : null };
     });
     var old = routeVeh, all = {}, changed = false;
-    routeVeh = next;
+    setRouteVehicles(next);
     for (k in old) { all[k] = 1; if (!next[k]) changed = true; }
     for (k in next) { all[k] = 1; if (!old[k]) changed = true; }
     for (k in all) {

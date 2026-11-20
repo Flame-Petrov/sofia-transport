@@ -1,6 +1,9 @@
   // ---------- Stop details: one card per line + destination, upcoming times as chips ----------
   var MAX_CARDS = 6, MAX_CHIPS = 5;
   var expandedStop = null, openStopMk = null;   // "Show N more lines" pressed for this stop; open desktop stop popup
+  // Other features open or fold a stop card's extra lines through these (expandedStop is read freely).
+  function expandStopCard(stopId) { expandedStop = stopId; }
+  function collapseStopCard() { expandedStop = null; }
   var KIND_WORD = { live: 'live', est: 'estimated', sched: 'timetable' };   // translated where used (t)
   var TERMINATES = 'Terminates here';   // a group's destination when the run ends at this stop
   var SIGNAL_SVG = '<svg class="sig" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M1.8 4.6a6 6 0 0 1 8.4 0M3.7 6.7a3.3 3.3 0 0 1 4.6 0"/><circle cx="6" cy="9.2" r="1.3" fill="currentColor"/></svg>';
