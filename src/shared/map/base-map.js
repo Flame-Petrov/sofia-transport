@@ -154,10 +154,7 @@
       }
       idb.get('tiles', url).then(function (hit) {
         if (hit && hit.d) { tileHits++; show(hit.d); return; }
-        return fetch(url).then(function (r) {
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.arrayBuffer();
-        }).then(function (buf) {
+        return fetchWithin(url, TILE_TIMEOUT_MS, 'arrayBuffer').then(function (buf) {   // a hung tile falls back to the plain image
           idb.put('tiles', null, { url: url, d: buf, t: Date.now() });
           show(buf);
         });
@@ -231,11 +228,7 @@
   function keepTileT(url) { return keepUrls[url] || /\/fonts\//.test(url) ? KEEP_T + Date.now() : Date.now(); }
   function fetchTile(url, signal, requireSaved) {
     if (!tileInflight[url]) {
-      tileInflight[url] = fetch(url, signal ? { signal: signal } : undefined)
-        .then(function (r) {
-          if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
-          return r.arrayBuffer();
-        })
+      tileInflight[url] = fetchWithin(url, TILE_TIMEOUT_MS, 'arrayBuffer', signal)
         .then(function (buf) {
           var saved = idb.put('tiles', null, { url: url, d: buf, t: keepTileT(url) });
           return { buf: buf, saved: saved };
@@ -255,7 +248,7 @@
   // the new build from then on (saved tiles of the old build still show until the monthly refresh).
   function newerBuild() {
     if (!tjFetch) {
-      tjFetch = fetch(OFM_TILEJSON).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      tjFetch = fetchWithin(OFM_TILEJSON, JSON_TIMEOUT_MS, 'json')
         .then(function (tj) {
           var v = tileVer((tj.tiles || [])[0] || '');
           if (!v || v === mapVer) return null;

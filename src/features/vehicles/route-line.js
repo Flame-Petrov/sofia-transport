@@ -160,8 +160,8 @@
   function matchChunk(ch) {
     var url = OSRM_MATCH + ch.map(function (p) { return p[1].toFixed(6) + ',' + p[0].toFixed(6); }).join(';') +
       '?geometries=geojson&overview=full&gaps=ignore&tidy=true&radiuses=' + ch.map(function () { return '30'; }).join(';');
-    return fetch(url)
-      .then(function (r) { return r.ok ? r.json() : null; })
+    return fetchWithin(url, JSON_TIMEOUT_MS, 'json')
+      .catch(function (e) { if (e && e.status) return null; throw e; })   // an answer without a match: none (no answer at all: 'fail' below)
       .then(function (j) {
         if (!j || j.code !== 'Ok' || !j.matchings || !j.matchings.length) return null;
         var g = [];

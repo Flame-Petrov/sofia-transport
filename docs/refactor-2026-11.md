@@ -211,3 +211,11 @@ Tests: new `tests/vehicle-card-size.test.cjs` (normal measurement; a card that f
 | The local server's answer (`/__sofia`) | `versions` assumed to be an array. | Only the strings of an array are used. | `probeServer()`, `features/location/location.js` |
 
 Tests: new `tests/boundaries.test.cjs` (proxy, saved route, offline areas) and a route-colour case in `tests/static-feed.test.cjs`. All four fail on the code before this step. The local server probe has no Node test (it needs `fetch`).
+
+### Step C8: requests that never answer are given up
+
+Only the live feed had a time limit (`fetchFeed`). A map tile, the map style or tile list, the tile-list refresh after a missing tile, the road-matching service or the 15 MB schedule download that never answered kept waiting for good, and everything behind it waited too (walking routes fetch their street tiles one after another; the tile-list refresh is shared by every 404).
+
+New `fetchWithin(url, ms, read, outer)` in `shared/storage/cache.js` reads the answer (`'json'` or `'arrayBuffer'`) and gives up when the whole request has not finished in time, with "no answer in N s"; a failed answer keeps "HTTP <status>" and `.status`; a caller's own cancel (MapLibre's tile signal) stays an `AbortError`. Limits: `JSON_TIMEOUT_MS` 15 s (style, tile list, road matching), `TILE_TIMEOUT_MS` 30 s (vector and image map tiles). `fetchWithProgress()` (the schedule) has no overall limit, since a slow line may take minutes, but stops when no data arrives for `DOWNLOAD_STALL_MS` (30 s). Callers: `cachedJSON()`, `fetchTile()`, `newerBuild()` and the image map's tiles (`shared/map/base-map.js`), `matchChunk()` (`features/vehicles/route-line.js`: an answer without a match is still `null`, no answer is still `'fail'`, retried later). Browsers without `AbortController` fetch as before.
+
+Tests: two new cases in `tests/rendering-async.test.cjs` (a request with no answer; a caller's cancel; a 404 keeps its status; a schedule download that stops sending). Both fail on the code before this step.

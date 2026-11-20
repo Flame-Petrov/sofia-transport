@@ -119,3 +119,37 @@ test('vehicle models without instanced drawing stay out of the way', () => {
   assert.doesNotThrow(() => layer.render(gl, new Float32Array(16)));
   assert.doesNotThrow(() => layer.onRemove(map, gl));
 });
+
+// Refactor step C8: network reads that never answer are given up.
+function cacheWithClock(fetch) {
+  const timers = [];
+  const a = app(['shared/storage/cache'], { AbortController, fetch, indexedDB: { open: () => ({}) },
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: id => { if (timers[id - 1]) timers[id - 1].fn = null; } });
+  return { a, fire: ms => timers.filter(t => t.ms === ms && t.fn).forEach(t => t.fn()) };
+}
+const hangs = (url, options) => new Promise((_, reject) => options.signal.addEventListener('abort',
+  () => reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }))));
+
+test('a request with no answer is given up with a clear reason; a caller\'s cancel stays a cancel', async () => {
+  const { a, fire } = cacheWithClock(hangs);
+  const waiting = a.fetchWithin('https://tiles.example/1/2/3.pbf', 30000, 'arrayBuffer');
+  fire(30000);
+  await assert.rejects(waiting, /no answer in 30 s/);
+  const outer = new AbortController(), cancelled = a.fetchWithin('https://tiles.example/1/2/4.pbf', 30000, 'arrayBuffer', outer.signal);
+  outer.abort();
+  await assert.rejects(cancelled, e => e.name === 'AbortError');
+  const ok = cacheWithClock(async () => ({ ok: false, status: 404 }));
+  await assert.rejects(ok.a.fetchWithin('https://tiles.example/x.pbf', 30000, 'arrayBuffer'), e => e.status === 404 && /HTTP 404/.test(e.message));
+});
+
+test('a schedule download that stops sending data is given up instead of waiting for good', async () => {
+  let reads = 0;
+  const { a, fire } = cacheWithClock(async (url, options) => ({ ok: true, headers: { get: () => '1000' }, body: { getReader: () => ({
+    read: () => reads++ === 0 ? Promise.resolve({ done: false, value: new Uint8Array(100) }) : hangs(url, options) }) } }));
+  const progress = [];
+  const download = a.fetchWithProgress('https://gtfs.example/static', (f, got) => progress.push(got));
+  await new Promise(resolve => setImmediate(resolve));
+  fire(30000);
+  await assert.rejects(download, /stalled/);
+  assert.deepEqual(progress, [100]);
+});

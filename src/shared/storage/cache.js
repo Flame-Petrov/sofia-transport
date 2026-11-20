@@ -114,12 +114,33 @@
   var storageOn = null;
   idb.ok().then(function (ok) { storageOn = ok; });
 
+  // A network read given up when it has not finished within `ms` (headers and body): a request that never answers
+  // would otherwise hold up everything waiting on it for good. `read` is 'json' or 'arrayBuffer'. A failed answer
+  // rejects with "HTTP <status>" and .status; `outer`, a caller's AbortSignal, still cancels it as an AbortError.
+  var JSON_TIMEOUT_MS = 15000, TILE_TIMEOUT_MS = 30000, DOWNLOAD_STALL_MS = 30000;
+  function fetchWithin(url, ms, read, outer) {
+    var ac = typeof AbortController === 'function' ? new AbortController() : null, timedOut = false, timer = 0;
+    if (ac) {
+      timer = setTimeout(function () { timedOut = true; ac.abort(); }, ms);
+      if (outer) { if (outer.aborted) ac.abort(); else outer.addEventListener('abort', function () { ac.abort(); }, { once: true }); }
+    }
+    return fetch(url, ac ? { signal: ac.signal } : outer ? { signal: outer } : undefined)
+      .then(function (r) {
+        if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+        return r[read]();
+      })
+      .then(function (body) { clearTimeout(timer); return body; }, function (e) {
+        clearTimeout(timer);
+        throw timedOut ? new Error('no answer in ' + ms / 1000 + ' s') : e;
+      });
+  }
+
   // A saved copy is used when younger than maxAgeMs; otherwise the network is tried first,
   // falling back to the saved copy when offline.
   function cachedJSON(key, url, maxAgeMs) {
     return idb.get('files', key).then(function (c) {
       function net() {
-        return fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        return fetchWithin(url, JSON_TIMEOUT_MS, 'json')
           .then(function (j) { idb.put('files', key, { d: j, t: Date.now() }); return j; });
       }
       if (c && c.d && Date.now() - c.t < maxAgeMs) return c.d;
@@ -127,14 +148,22 @@
     });
   }
 
-  // Download with progress reporting (when the server says how big the file is)
+  // Download with progress reporting (when the server says how big the file is). A big file over a slow line may take
+  // minutes, so there is no overall limit: it is given up when no data comes for DOWNLOAD_STALL_MS.
   function fetchWithProgress(url, onProgress) {
-    return fetch(url).then(function (r) {
+    var ac = typeof AbortController === 'function' ? new AbortController() : null, stalled = false, timer = 0;
+    function watch() {
+      clearTimeout(timer);
+      if (ac) timer = setTimeout(function () { stalled = true; ac.abort(); }, DOWNLOAD_STALL_MS);
+    }
+    watch();
+    return fetch(url, ac ? { signal: ac.signal } : undefined).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       var total = (r.headers && +r.headers.get('content-length')) || 0;
       if (!r.body || !r.body.getReader) return r.arrayBuffer();
       var reader = r.body.getReader(), chunks = [], got = 0;
       function pump() {
+        watch();
         return reader.read().then(function (x) {
           if (x.done) {
             var out = new Uint8Array(got), o = 0;
@@ -148,6 +177,9 @@
         });
       }
       return pump();
+    }).then(function (buf) { clearTimeout(timer); return buf; }, function (e) {
+      clearTimeout(timer);
+      throw stalled ? new Error('download stalled: no data for ' + DOWNLOAD_STALL_MS / 1000 + ' s') : e;
     });
   }
 

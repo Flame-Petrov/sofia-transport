@@ -51,6 +51,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - C5: closing 3D finishes in a `finally` (3D map removed, flat map handlers back, `sofia_3d_open` cleared) even when a teardown step throws; new `tests/view3d-close-failure-browser.py` (110 left the 3D map on screen).
 - C6: `vehPopupSize()` (`vehicles/focus.js`) reports a failed card measurement and always removes its off-screen probe; new `tests/vehicle-card-size.test.cjs`.
 - C7: inputs checked where they come in: the feed's `route_color` (six hex digits, it goes into style attributes), the CORS proxy (https or localhost only), `sofia_course` (needs a numeric time), saved offline areas (ordered, ≤ 2,000 tiles; Sofia kept), the local server's `versions`. New `tests/boundaries.test.cjs`.
+- C8: `fetchWithin()` (`shared/storage/cache.js`) gives up map style, tile list, map tiles and road matching after 15 or 30 s without an answer; the schedule download stops when no data comes for 30 s.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 
