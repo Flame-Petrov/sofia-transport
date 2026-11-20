@@ -103,3 +103,12 @@ Numbers that recur, each named where its owner lives and kept at its exact value
 | `CITY_SPEED_M_S`, `STOP_SEARCH_BACK_M` | 5.5, 30 | Guessed arrivals: average city speed and how far behind a vehicle a stop still counts (`shared/transit/arrivals.js`). |
 
 Verify: 95 Node tests and the build check.
+
+## Step B1: one shader program helper
+
+New `src/features/view3d/gl-util.js` (included before `shadows.js`; the Node harness loads it for every fixture):
+
+- `glProgram(gl, vertex, fragment, attributes)` compiles both shaders, binds attribute locations when given (the road layer's `pos`, `height`, `kind`, `dist`), links, and throws with the driver's log on failure. It replaces six copies in `bulgarian-houses.js`, `road-layer.js`, `shadows.js`, `solid-facades.js`, `trees.js` and `vehicle-models.js`. The shader texts are unchanged.
+- `glInstancing(gl)` returns WebGL 2's instanced drawing or WebGL 1's `ANGLE_instanced_arrays`, and throws when neither exists. It replaces the identical copies in `trees.js` and `vehicle-models.js`.
+
+One difference on the failure path only: a layer whose shader fails to compile no longer keeps a half-built program object (the throw happens before the assignment). The layer was unusable either way.

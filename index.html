@@ -10719,6 +10719,30 @@
   document.getElementById('perfToggle').onchange = function () { setPerf(this.checked); };
   if (store('sofia_perf_overlay') === '1') setPerf(true);
 
+  // ---------- WebGL helpers shared by the 3D view's custom layers ----------
+  // A linked program from vertex and fragment source. `attributes` (optional) fixes their locations 0, 1, 2…
+  // before linking. Throws with the driver's log when a shader does not compile or the program does not link.
+  function glProgram(gl, vertex, fragment, attributes) {
+    var program = gl.createProgram();
+    [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].forEach(function (pair) {
+      var shader = gl.createShader(pair[0]);
+      gl.shaderSource(shader, pair[1]); gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(program, shader); gl.deleteShader(shader);
+    });
+    (attributes || []).forEach(function (name, i) { gl.bindAttribLocation(program, i, name); });
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    return program;
+  }
+  // Instanced drawing with WebGL 2, or WebGL 1's ANGLE extension: { divisor(attribute, n), draw(vertexCount, instances) }.
+  // Throws when neither is there.
+  function glInstancing(gl) {
+    var ext = gl.drawArraysInstanced ? null : gl.getExtension('ANGLE_instanced_arrays');
+    if (!gl.drawArraysInstanced && !ext) throw Error('Instanced drawing is unavailable');
+    return ext ? { divisor: function (a, n) { ext.vertexAttribDivisorANGLE(a, n); }, draw: function (count, n) { ext.drawArraysInstancedANGLE(gl.TRIANGLES, 0, count, n); } }
+      : { divisor: function (a, n) { gl.vertexAttribDivisor(a, n); }, draw: function (count, n) { gl.drawArraysInstanced(gl.TRIANGLES, 0, count, n); } };
+  }
   // Ground shadows for the day and night cycle. MapLibre has none, so each custom layer draws its own
   // triangles again, flattened onto the ground along the light direction: a point at height h moves
   // by h * reach away from the sun. The reach is the true shadow length (1 / tan altitude) up to 1.5
@@ -10744,15 +10768,7 @@
       return [d[0] / flat * len, d[1] / flat * len];
     }
     function compile(gl) {
-      var program = gl.createProgram();
-      [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]].forEach(function (pair) {
-        var shader = gl.createShader(pair[0]);
-        gl.shaderSource(shader, pair[1]); gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-        gl.attachShader(program, shader); gl.deleteShader(shader);
-      });
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+      var program = glProgram(gl, VERTEX, FRAGMENT);
       var loc = { pos: gl.getAttribLocation(program, 'pos') };
       ['anchor', 'offsets', 'reach', 'strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
       return { program: program, loc: loc };
@@ -13771,19 +13787,10 @@
       onAdd:function(owner,gl){
         map=owner;
         if (!canopy) { view=buildingView(map,materialLayer); view.invalidate(); }
-        program=gl.createProgram();
-        function attach(type,source){
-          var shader=gl.createShader(type);
-          gl.shaderSource(shader,source);gl.compileShader(shader);
-          if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-          gl.attachShader(program,shader);gl.deleteShader(shader);
-        }
         // spin = (centre x, centre y, cos, sin) turns a model about its upright axis; raise = (its ground, rise, scale)
         // lifts and grows it from its foot (landmark-lift.js). Every other draw passes (0, 0, 1, 0) and (0, 0, 1).
-        attach(gl.VERTEX_SHADER,'attribute vec3 pos,rgb,nrm; attribute float emit; uniform vec4 anchor,spin; uniform vec3 raise; uniform mat4 offsetMatrix; uniform vec3 sunDir,sunColor,ambient; varying vec3 tint; varying float lampOn; mat2 turn(){return mat2(spin.z,spin.w,-spin.w,spin.z);} void main(){vec3 p=vec3(spin.xy+turn()*(pos.xy-spin.xy)*raise.z,raise.x+(pos.z-raise.x)*raise.z+raise.y);vec3 n=vec3(turn()*nrm.xy,nrm.z);gl_Position=anchor+offsetMatrix*vec4(p,0.0);tint=rgb*(ambient+sunColor*max(dot(n,sunDir),0.0));lampOn=emit;}');
-        attach(gl.FRAGMENT_SHADER,'precision mediump float; varying vec3 tint; varying float lampOn; uniform float lit; void main(){float on=step(0.001,lampOn)*step(lampOn,lit);gl_FragColor=vec4(mix(tint,vec3(1.0,0.76,0.42)*(0.7+0.5*fract(lampOn*57.3)),0.9*on),1.0);}');
-        gl.linkProgram(program);
-        if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+        program=glProgram(gl,'attribute vec3 pos,rgb,nrm; attribute float emit; uniform vec4 anchor,spin; uniform vec3 raise; uniform mat4 offsetMatrix; uniform vec3 sunDir,sunColor,ambient; varying vec3 tint; varying float lampOn; mat2 turn(){return mat2(spin.z,spin.w,-spin.w,spin.z);} void main(){vec3 p=vec3(spin.xy+turn()*(pos.xy-spin.xy)*raise.z,raise.x+(pos.z-raise.x)*raise.z+raise.y);vec3 n=vec3(turn()*nrm.xy,nrm.z);gl_Position=anchor+offsetMatrix*vec4(p,0.0);tint=rgb*(ambient+sunColor*max(dot(n,sunDir),0.0));lampOn=emit;}',
+          'precision mediump float; varying vec3 tint; varying float lampOn; uniform float lit; void main(){float on=step(0.001,lampOn)*step(lampOn,lit);gl_FragColor=vec4(mix(tint,vec3(1.0,0.76,0.42)*(0.7+0.5*fract(lampOn*57.3)),0.9*on),1.0);}');
         position=gl.getAttribLocation(program,'pos');color=gl.getAttribLocation(program,'rgb');normal=gl.getAttribLocation(program,'nrm');emitLoc=gl.getAttribLocation(program,'emit');
         lightLocs=['sunDir','sunColor','ambient','lit'].map(function(k){return gl.getUniformLocation(program,k);});
         matrixLoc=gl.getUniformLocation(program,'offsetMatrix');anchorLoc=gl.getUniformLocation(program,'anchor');
@@ -14432,18 +14439,9 @@
       onAdd:function(owner,gl) {
         map=owner;
         if (!gl.texStorage3D) return;   // WebGL 1: the walls keep the plain extrusion colour
-        ready=true; program=gl.createProgram();
+        ready=true;
         view=buildingView(map,materialId); view.invalidate();
-        function attach(type,source) {
-          var shader=gl.createShader(type);
-          gl.shaderSource(shader,source); gl.compileShader(shader);
-          if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-          gl.attachShader(program,shader); gl.deleteShader(shader);
-        }
-        attach(gl.VERTEX_SHADER,FACADE_VERTEX);
-        attach(gl.FRAGMENT_SHADER,FACADE_FRAGMENT);
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+        program=glProgram(gl,FACADE_VERTEX,FACADE_FRAGMENT);
         attrs=['pos','surface','paint'].map(function(k){return gl.getAttribLocation(program,k);});
         uniforms=['anchor','offsets','sheets','sunDir','sunColor','ambient','lit'].map(function(k){return gl.getUniformLocation(program,k);});
         buffer=gl.createBuffer();
@@ -15120,16 +15118,7 @@
       id: options.id, type: 'custom', renderingMode: '2d',
       onAdd: function (owner, gl) {
         map = owner; context = gl;
-        program = gl.createProgram();
-        [[gl.VERTEX_SHADER, ROAD_VERTEX], [gl.FRAGMENT_SHADER, ROAD_FRAGMENT]].forEach(function (pair) {
-          var shader = gl.createShader(pair[0]);
-          gl.shaderSource(shader, pair[1]); gl.compileShader(shader);
-          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-          gl.attachShader(program, shader); gl.deleteShader(shader);
-        });
-        ['pos', 'height', 'kind', 'dist'].forEach(function (name, i) { gl.bindAttribLocation(program, i, name); });
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+        program = glProgram(gl, ROAD_VERTEX, ROAD_FRAGMENT, ['pos', 'height', 'kind', 'dist']);
         uniforms = {};
         ['anchor', 'offsets', 'sunDir', 'grade', 'ppm', 'night'].forEach(function (k) { uniforms[k] = gl.getUniformLocation(program, k); });
         vao = typeof gl.createVertexArray === 'function';
@@ -15583,18 +15572,8 @@
         id: (options && options.id) || 'v3-trees', type: 'custom', renderingMode: '3d',
         onAdd: function (owner, gl) {
           map = owner; changed = poke;
-          var ext = gl.drawArraysInstanced ? null : gl.getExtension('ANGLE_instanced_arrays');
-          if (!gl.drawArraysInstanced && !ext) throw Error('Instanced drawing is unavailable');
-          instanced = ext ? { divisor: function (a, n) { ext.vertexAttribDivisorANGLE(a, n); }, draw: function (count, n) { ext.drawArraysInstancedANGLE(gl.TRIANGLES, 0, count, n); } }
-            : { divisor: function (a, n) { gl.vertexAttribDivisor(a, n); }, draw: function (count, n) { gl.drawArraysInstanced(gl.TRIANGLES, 0, count, n); } };
-          program = gl.createProgram();
-          function shader(type, code) {
-            var s = gl.createShader(type);
-            gl.shaderSource(s, code); gl.compileShader(s);
-            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
-            gl.attachShader(program, s); gl.deleteShader(s);
-          }
-          shader(gl.VERTEX_SHADER, [
+          instanced = glInstancing(gl);
+          program = glProgram(gl, [
             'attribute vec3 pos, nrm; attribute float part; attribute vec4 place; attribute vec2 turnSeed;',
             'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, sunColor, ambient, leafA, leafB, leafC; uniform float shadow; uniform vec2 reach;',
             'varying vec3 tint; varying float onGround;',
@@ -15613,10 +15592,7 @@
             '  float lightAmount = foliage > 0.5 ? clamp(d * 0.55 + 0.45, 0.0, 1.0) : max(d, 0.0);',
             '  float inner = foliage > 0.5 ? 0.72 + 0.36 * clamp(nrm.z * 0.5 + 0.5, 0.0, 1.0) : 1.0;',
             '  tint = mix(bark, leaf * (0.92 + 0.16 * fract(s * 13.7)), foliage) * (ambient + sunColor * lightAmount) * inner; }'
-          ].join('\n'));
-          shader(gl.FRAGMENT_SHADER, 'precision mediump float; uniform float strength; varying vec3 tint; varying float onGround; void main(){ gl_FragColor = onGround > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(tint, 1.0); }');
-          gl.linkProgram(program);
-          if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+          ].join('\n'), 'precision mediump float; uniform float strength; varying vec3 tint; varying float onGround; void main(){ gl_FragColor = onGround > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(tint, 1.0); }');
           ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'leafA', 'leafB', 'leafC', 'shadow', 'reach', 'strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
           ['pos', 'nrm', 'part', 'place', 'turnSeed'].forEach(function (k) { loc[k] = gl.getAttribLocation(program, k); });
           rowBuffer = gl.createBuffer();
@@ -15753,18 +15729,8 @@
       id: 'v3-models', type: 'custom', renderingMode: '3d',
       onAdd: function (owner, gl) {
         map = owner;
-        var ext = gl.drawArraysInstanced ? null : gl.getExtension('ANGLE_instanced_arrays');
-        if (!gl.drawArraysInstanced && !ext) throw Error('Instanced drawing is unavailable');
-        instanced = ext ? { divisor: function (a, n) { ext.vertexAttribDivisorANGLE(a, n); }, draw: function (count, n) { ext.drawArraysInstancedANGLE(gl.TRIANGLES, 0, count, n); } }
-          : { divisor: function (a, n) { gl.vertexAttribDivisor(a, n); }, draw: function (count, n) { gl.drawArraysInstanced(gl.TRIANGLES, 0, count, n); } };
-        program = gl.createProgram();
-        function shader(type, code) {
-          var s = gl.createShader(type);
-          gl.shaderSource(s, code); gl.compileShader(s);
-          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
-          gl.attachShader(program, s); gl.deleteShader(s);
-        }
-        shader(gl.VERTEX_SHADER, [
+        instanced = glInstancing(gl);
+        program = glProgram(gl, [
           'attribute vec3 pos, normal; attribute float tone; uniform mat4 matrix;',
           'attribute vec4 anchor, endHeadings, color; attribute vec2 heading; attribute float scale;',
           'uniform vec3 sunDir, sunColor, ambient; uniform float lamp, shadow; uniform vec2 reach; varying vec3 light, glow; varying float onGround; varying vec4 paint;',
@@ -15785,10 +15751,7 @@
           '  float glass = 1.0-step(0.03,abs(tone-0.455)), side = 1.0-step(0.6,abs(normal.y));',
           '  float lamps = step(0.3,pos.y)*step(pos.y,1.15)*step(0.45,abs(pos.x))*step(0.5,tone);',
           '  glow = lamp*(glass*side*vec3(0.95,0.78,0.5)*0.8 + lamps*(step(0.6,normal.z)*vec3(1.0,0.95,0.8)*1.2 + step(normal.z,-0.6)*vec3(1.0,0.1,0.08)*0.9)); }'
-        ].join('\n'));
-        shader(gl.FRAGMENT_SHADER, 'precision mediump float; uniform float strength; varying vec4 paint; varying vec3 light, glow; varying float onGround; void main(){ gl_FragColor=onGround>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4((paint.rgb*light+glow)*paint.a,paint.a); }');
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+        ].join('\n'), 'precision mediump float; uniform float strength; varying vec4 paint; varying vec3 light, glow; varying float onGround; void main(){ gl_FragColor=onGround>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4((paint.rgb*light+glow)*paint.a,paint.a); }');
         ['matrix','sunDir','sunColor','ambient','lamp','shadow','reach','strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program,k); });
         ['pos','normal','tone'].concat(VEHICLE_INSTANCE.map(function (a) { return a[0]; })).forEach(function (k) { loc[k] = gl.getAttribLocation(program,k); });
         rows = gl.createBuffer();

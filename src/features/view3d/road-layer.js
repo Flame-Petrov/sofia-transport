@@ -176,16 +176,7 @@
       id: options.id, type: 'custom', renderingMode: '2d',
       onAdd: function (owner, gl) {
         map = owner; context = gl;
-        program = gl.createProgram();
-        [[gl.VERTEX_SHADER, ROAD_VERTEX], [gl.FRAGMENT_SHADER, ROAD_FRAGMENT]].forEach(function (pair) {
-          var shader = gl.createShader(pair[0]);
-          gl.shaderSource(shader, pair[1]); gl.compileShader(shader);
-          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-          gl.attachShader(program, shader); gl.deleteShader(shader);
-        });
-        ['pos', 'height', 'kind', 'dist'].forEach(function (name, i) { gl.bindAttribLocation(program, i, name); });
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+        program = glProgram(gl, ROAD_VERTEX, ROAD_FRAGMENT, ['pos', 'height', 'kind', 'dist']);
         uniforms = {};
         ['anchor', 'offsets', 'sunDir', 'grade', 'ppm', 'night'].forEach(function (k) { uniforms[k] = gl.getUniformLocation(program, k); });
         vao = typeof gl.createVertexArray === 'function';

@@ -134,18 +134,9 @@
       onAdd:function(owner,gl) {
         map=owner;
         if (!gl.texStorage3D) return;   // WebGL 1: the walls keep the plain extrusion colour
-        ready=true; program=gl.createProgram();
+        ready=true;
         view=buildingView(map,materialId); view.invalidate();
-        function attach(type,source) {
-          var shader=gl.createShader(type);
-          gl.shaderSource(shader,source); gl.compileShader(shader);
-          if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-          gl.attachShader(program,shader); gl.deleteShader(shader);
-        }
-        attach(gl.VERTEX_SHADER,FACADE_VERTEX);
-        attach(gl.FRAGMENT_SHADER,FACADE_FRAGMENT);
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+        program=glProgram(gl,FACADE_VERTEX,FACADE_FRAGMENT);
         attrs=['pos','surface','paint'].map(function(k){return gl.getAttribLocation(program,k);});
         uniforms=['anchor','offsets','sheets','sunDir','sunColor','ambient','lit'].map(function(k){return gl.getUniformLocation(program,k);});
         buffer=gl.createBuffer();

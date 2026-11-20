@@ -55,18 +55,8 @@
       id: 'v3-models', type: 'custom', renderingMode: '3d',
       onAdd: function (owner, gl) {
         map = owner;
-        var ext = gl.drawArraysInstanced ? null : gl.getExtension('ANGLE_instanced_arrays');
-        if (!gl.drawArraysInstanced && !ext) throw Error('Instanced drawing is unavailable');
-        instanced = ext ? { divisor: function (a, n) { ext.vertexAttribDivisorANGLE(a, n); }, draw: function (count, n) { ext.drawArraysInstancedANGLE(gl.TRIANGLES, 0, count, n); } }
-          : { divisor: function (a, n) { gl.vertexAttribDivisor(a, n); }, draw: function (count, n) { gl.drawArraysInstanced(gl.TRIANGLES, 0, count, n); } };
-        program = gl.createProgram();
-        function shader(type, code) {
-          var s = gl.createShader(type);
-          gl.shaderSource(s, code); gl.compileShader(s);
-          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
-          gl.attachShader(program, s); gl.deleteShader(s);
-        }
-        shader(gl.VERTEX_SHADER, [
+        instanced = glInstancing(gl);
+        program = glProgram(gl, [
           'attribute vec3 pos, normal; attribute float tone; uniform mat4 matrix;',
           'attribute vec4 anchor, endHeadings, color; attribute vec2 heading; attribute float scale;',
           'uniform vec3 sunDir, sunColor, ambient; uniform float lamp, shadow; uniform vec2 reach; varying vec3 light, glow; varying float onGround; varying vec4 paint;',
@@ -87,10 +77,7 @@
           '  float glass = 1.0-step(0.03,abs(tone-0.455)), side = 1.0-step(0.6,abs(normal.y));',
           '  float lamps = step(0.3,pos.y)*step(pos.y,1.15)*step(0.45,abs(pos.x))*step(0.5,tone);',
           '  glow = lamp*(glass*side*vec3(0.95,0.78,0.5)*0.8 + lamps*(step(0.6,normal.z)*vec3(1.0,0.95,0.8)*1.2 + step(normal.z,-0.6)*vec3(1.0,0.1,0.08)*0.9)); }'
-        ].join('\n'));
-        shader(gl.FRAGMENT_SHADER, 'precision mediump float; uniform float strength; varying vec4 paint; varying vec3 light, glow; varying float onGround; void main(){ gl_FragColor=onGround>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4((paint.rgb*light+glow)*paint.a,paint.a); }');
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+        ].join('\n'), 'precision mediump float; uniform float strength; varying vec4 paint; varying vec3 light, glow; varying float onGround; void main(){ gl_FragColor=onGround>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4((paint.rgb*light+glow)*paint.a,paint.a); }');
         ['matrix','sunDir','sunColor','ambient','lamp','shadow','reach','strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program,k); });
         ['pos','normal','tone'].concat(VEHICLE_INSTANCE.map(function (a) { return a[0]; })).forEach(function (k) { loc[k] = gl.getAttribLocation(program,k); });
         rows = gl.createBuffer();

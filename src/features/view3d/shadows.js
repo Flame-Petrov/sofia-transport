@@ -23,15 +23,7 @@
       return [d[0] / flat * len, d[1] / flat * len];
     }
     function compile(gl) {
-      var program = gl.createProgram();
-      [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]].forEach(function (pair) {
-        var shader = gl.createShader(pair[0]);
-        gl.shaderSource(shader, pair[1]); gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-        gl.attachShader(program, shader); gl.deleteShader(shader);
-      });
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+      var program = glProgram(gl, VERTEX, FRAGMENT);
       var loc = { pos: gl.getAttribLocation(program, 'pos') };
       ['anchor', 'offsets', 'reach', 'strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
       return { program: program, loc: loc };

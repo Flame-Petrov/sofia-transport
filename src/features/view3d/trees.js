@@ -342,18 +342,8 @@
         id: (options && options.id) || 'v3-trees', type: 'custom', renderingMode: '3d',
         onAdd: function (owner, gl) {
           map = owner; changed = poke;
-          var ext = gl.drawArraysInstanced ? null : gl.getExtension('ANGLE_instanced_arrays');
-          if (!gl.drawArraysInstanced && !ext) throw Error('Instanced drawing is unavailable');
-          instanced = ext ? { divisor: function (a, n) { ext.vertexAttribDivisorANGLE(a, n); }, draw: function (count, n) { ext.drawArraysInstancedANGLE(gl.TRIANGLES, 0, count, n); } }
-            : { divisor: function (a, n) { gl.vertexAttribDivisor(a, n); }, draw: function (count, n) { gl.drawArraysInstanced(gl.TRIANGLES, 0, count, n); } };
-          program = gl.createProgram();
-          function shader(type, code) {
-            var s = gl.createShader(type);
-            gl.shaderSource(s, code); gl.compileShader(s);
-            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
-            gl.attachShader(program, s); gl.deleteShader(s);
-          }
-          shader(gl.VERTEX_SHADER, [
+          instanced = glInstancing(gl);
+          program = glProgram(gl, [
             'attribute vec3 pos, nrm; attribute float part; attribute vec4 place; attribute vec2 turnSeed;',
             'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, sunColor, ambient, leafA, leafB, leafC; uniform float shadow; uniform vec2 reach;',
             'varying vec3 tint; varying float onGround;',
@@ -372,10 +362,7 @@
             '  float lightAmount = foliage > 0.5 ? clamp(d * 0.55 + 0.45, 0.0, 1.0) : max(d, 0.0);',
             '  float inner = foliage > 0.5 ? 0.72 + 0.36 * clamp(nrm.z * 0.5 + 0.5, 0.0, 1.0) : 1.0;',
             '  tint = mix(bark, leaf * (0.92 + 0.16 * fract(s * 13.7)), foliage) * (ambient + sunColor * lightAmount) * inner; }'
-          ].join('\n'));
-          shader(gl.FRAGMENT_SHADER, 'precision mediump float; uniform float strength; varying vec3 tint; varying float onGround; void main(){ gl_FragColor = onGround > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(tint, 1.0); }');
-          gl.linkProgram(program);
-          if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+          ].join('\n'), 'precision mediump float; uniform float strength; varying vec3 tint; varying float onGround; void main(){ gl_FragColor = onGround > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(tint, 1.0); }');
           ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'leafA', 'leafB', 'leafC', 'shadow', 'reach', 'strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
           ['pos', 'nrm', 'part', 'place', 'turnSeed'].forEach(function (k) { loc[k] = gl.getAttribLocation(program, k); });
           rowBuffer = gl.createBuffer();
