@@ -12,7 +12,7 @@
     var top = t('Tracking'), bot = '→ ' + (titleCaseBg(v.d.headsign) || typeInfo(v.d.type).name + ' ' + (v.d.line || v.d.label));
     if (focusedStop) {
       var r = routeStops.filter(function (x) { return x.stop.id === focusedStop.id; })[0];
-      if (r && focusGuessEta) focusGuessEta = null;   // the stop is now on this bus's own run: its own time
+      if (r && focusGuessEta) setYourStop(focusedStop, null);   // the stop is now on this bus's own run: its own time
       top = '→ ' + (titleCaseBg(focusedStop.name) || t('your stop'));
       bot = r ? etaPhrase(r.eta)
         : focusGuessEta ? '≈ ' + deviceClock(guessArrival(v, focusedStop, focusGuessEta.g, focusGuessEta.predicted) || focusGuessEta.predicted || Date.now()) +
@@ -38,8 +38,7 @@
     var was = selected;
     selected = null;
     markVehicle(was, false);
-    focusedStop = null;
-    focusGuessEta = null;
+    setYourStop(null);
     drawFocusStop();
     clearPath();
     clearRouteStops();
@@ -54,11 +53,8 @@
     // v99: one of your way's vehicles, however it was picked (a tap on the map, the card): tracked to the stop
     // where you get on it, so the tracking bar and its card count down to that stop
     var rv = routeVeh[v.d.key];
-    if (rv && !pendingFocusStop && stops[rv.stopId]) { pendingFocusStop = stops[rv.stopId]; pendingGuessEta = rv.guess; }
-    focusedStop = pendingFocusStop;   // set only when picked from a stop's list (v99: or your way's vehicle)
-    focusGuessEta = pendingGuessEta;  // set only when that pick was a best guess
-    pendingFocusStop = null;
-    pendingGuessEta = null;
+    if (rv && !pendingFocusStop && stops[rv.stopId]) aimYourStop(stops[rv.stopId], rv.guess);
+    takeAimedStop();   // aimed only when picked from a stop's list (v99: or your way's vehicle); its guess only for a best guess
     drawFocusStop();
     showTracking(v);
     clearRouteStops();

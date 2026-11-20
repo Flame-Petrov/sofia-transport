@@ -86,12 +86,8 @@
     }
     var st = stops[tt.stopIds[route.phase === 'wait' ? lg.from : lg.to]];
     var keepCam = loc.follow;
-    pendingFocusStop = st;
-    pendingGuessEta = route.phase === 'wait' && lv.guess ? { predicted: tt.base + lv.dep * 1000, g: { sameWay: lv.guess.sameWay, stopOnNew: lv.guess.stopOnNew || 0, tripId: lg.tid } } : null;
-    if (selected === v) {
-      focusedStop = pendingFocusStop; focusGuessEta = pendingGuessEta; pendingFocusStop = null; pendingGuessEta = null;
-      drawFocusStop(); drawRouteStops(); if (shapes) drawPath(v);
-    } else select(v);
+    aimYourStop(st, route.phase === 'wait' && lv.guess ? { predicted: tt.base + lv.dep * 1000, g: { sameWay: lv.guess.sameWay, stopOnNew: lv.guess.stopOnNew || 0, tripId: lg.tid } } : null);
+    trackAimed(v);
     route.trackKey = v.d.key;
     if (keepCam) setLocFollow(true);   // tracking doesn't take the camera from you
   }

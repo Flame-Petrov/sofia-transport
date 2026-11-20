@@ -4216,12 +4216,12 @@
   function vpPickStop(stopId, eta, runTid) {
     var v = selected, st = stops[stopId];
     if (!v || !st) return;
-    focusedStop = st;
-    focusGuessEta = null;
+    var guess = null;
     if (runTid) {   // a stop of the next run: its time is a best guess until the bus starts that run
       var info = trips[runTid], m = info && info.shape_id && shapes && shapes[info.shape_id] ? tripShapeMeta(info) : null;
-      focusGuessEta = { predicted: eta, g: { sameWay: false, stopOnNew: m ? (stopAlong(m, st, 0) || 0) : 0, tripId: runTid } };
+      guess = { predicted: eta, g: { sameWay: false, stopOnNew: m ? (stopAlong(m, st, 0) || 0) : 0, tripId: runTid } };
     }
+    setYourStop(st, guess);
     v.allStops = false;
     drawFocusStop();
     drawRouteStops();
@@ -4949,7 +4949,7 @@
     var top = t('Tracking'), bot = '→ ' + (titleCaseBg(v.d.headsign) || typeInfo(v.d.type).name + ' ' + (v.d.line || v.d.label));
     if (focusedStop) {
       var r = routeStops.filter(function (x) { return x.stop.id === focusedStop.id; })[0];
-      if (r && focusGuessEta) focusGuessEta = null;   // the stop is now on this bus's own run: its own time
+      if (r && focusGuessEta) setYourStop(focusedStop, null);   // the stop is now on this bus's own run: its own time
       top = '→ ' + (titleCaseBg(focusedStop.name) || t('your stop'));
       bot = r ? etaPhrase(r.eta)
         : focusGuessEta ? '≈ ' + deviceClock(guessArrival(v, focusedStop, focusGuessEta.g, focusGuessEta.predicted) || focusGuessEta.predicted || Date.now()) +
@@ -4975,8 +4975,7 @@
     var was = selected;
     selected = null;
     markVehicle(was, false);
-    focusedStop = null;
-    focusGuessEta = null;
+    setYourStop(null);
     drawFocusStop();
     clearPath();
     clearRouteStops();
@@ -4991,11 +4990,8 @@
     // v99: one of your way's vehicles, however it was picked (a tap on the map, the card): tracked to the stop
     // where you get on it, so the tracking bar and its card count down to that stop
     var rv = routeVeh[v.d.key];
-    if (rv && !pendingFocusStop && stops[rv.stopId]) { pendingFocusStop = stops[rv.stopId]; pendingGuessEta = rv.guess; }
-    focusedStop = pendingFocusStop;   // set only when picked from a stop's list (v99: or your way's vehicle)
-    focusGuessEta = pendingGuessEta;  // set only when that pick was a best guess
-    pendingFocusStop = null;
-    pendingGuessEta = null;
+    if (rv && !pendingFocusStop && stops[rv.stopId]) aimYourStop(stops[rv.stopId], rv.guess);
+    takeAimedStop();   // aimed only when picked from a stop's list (v99: or your way's vehicle); its guess only for a best guess
     drawFocusStop();
     showTracking(v);
     clearRouteStops();
@@ -5333,6 +5329,18 @@
   // ---------- "Your stop": the stop a vehicle was picked from stays marked ----------
   var focusedStop = null, pendingFocusStop = null, focusMarker = null, focusGuessEta = null, pendingGuessEta = null;
   var focusLayer = L.layerGroup().addTo(map);
+  // Other features change "your stop" only through these four (the variables above are read freely):
+  // aimYourStop() names the stop the next selection is tracked to (a pick from a stop's list, your way's vehicle),
+  // takeAimedStop() makes it the current one, setYourStop() sets the current one directly (All stops), and
+  // trackAimed() selects a vehicle towards the aimed stop, or retargets it at once when it is already selected.
+  function aimYourStop(st, guess) { pendingFocusStop = st || null; pendingGuessEta = guess || null; }
+  function takeAimedStop() { focusedStop = pendingFocusStop; focusGuessEta = pendingGuessEta; pendingFocusStop = null; pendingGuessEta = null; }
+  function setYourStop(st, guess) { focusedStop = st || null; focusGuessEta = guess || null; }
+  function trackAimed(v) {
+    if (selected !== v) { select(v); return; }   // select() takes the aimed stop
+    takeAimedStop();
+    drawFocusStop(); drawRouteStops(); if (shapes) drawPath(v);
+  }
   function drawFocusStop() {
     focusLayer.clearLayers();
     focusMarker = null;
@@ -6683,12 +6691,11 @@
     if (!v) return;
     map.closePopup();
     closeSheet();
-    var st = pendingFocusStop = (stopId && stops[stopId]) || null;
-    pendingGuessEta = guessEta || null;
+    var st = (stopId && stops[stopId]) || null;
+    aimYourStop(st, guessEta);
     // Follow off first: the follow camera would pull straight back to the vehicle (and select() pans to it)
     if ((st || followArrival) && following) setFollow(false);
-    if (selected === v) { focusedStop = pendingFocusStop; focusGuessEta = pendingGuessEta; pendingFocusStop = null; pendingGuessEta = null; drawFocusStop(); drawRouteStops(); if (shapes) drawPath(v); }
-    else select(v);
+    trackAimed(v);
     if (followArrival) { setFollow(true); return; }
     var opened = isPhone() && !!st;
     function openIt() {
@@ -8876,12 +8883,8 @@
     }
     var st = stops[tt.stopIds[route.phase === 'wait' ? lg.from : lg.to]];
     var keepCam = loc.follow;
-    pendingFocusStop = st;
-    pendingGuessEta = route.phase === 'wait' && lv.guess ? { predicted: tt.base + lv.dep * 1000, g: { sameWay: lv.guess.sameWay, stopOnNew: lv.guess.stopOnNew || 0, tripId: lg.tid } } : null;
-    if (selected === v) {
-      focusedStop = pendingFocusStop; focusGuessEta = pendingGuessEta; pendingFocusStop = null; pendingGuessEta = null;
-      drawFocusStop(); drawRouteStops(); if (shapes) drawPath(v);
-    } else select(v);
+    aimYourStop(st, route.phase === 'wait' && lv.guess ? { predicted: tt.base + lv.dep * 1000, g: { sameWay: lv.guess.sameWay, stopOnNew: lv.guess.stopOnNew || 0, tripId: lg.tid } } : null);
+    trackAimed(v);
     route.trackKey = v.d.key;
     if (keepCam) setLocFollow(true);   // tracking doesn't take the camera from you
   }

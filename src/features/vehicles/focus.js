@@ -3,12 +3,11 @@
     if (!v) return;
     map.closePopup();
     closeSheet();
-    var st = pendingFocusStop = (stopId && stops[stopId]) || null;
-    pendingGuessEta = guessEta || null;
+    var st = (stopId && stops[stopId]) || null;
+    aimYourStop(st, guessEta);
     // Follow off first: the follow camera would pull straight back to the vehicle (and select() pans to it)
     if ((st || followArrival) && following) setFollow(false);
-    if (selected === v) { focusedStop = pendingFocusStop; focusGuessEta = pendingGuessEta; pendingFocusStop = null; pendingGuessEta = null; drawFocusStop(); drawRouteStops(); if (shapes) drawPath(v); }
-    else select(v);
+    trackAimed(v);
     if (followArrival) { setFollow(true); return; }
     var opened = isPhone() && !!st;
     function openIt() {

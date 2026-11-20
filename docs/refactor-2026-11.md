@@ -244,3 +244,18 @@ To check on a phone: with `crossorigin` a browser cannot reuse a copy of a libra
 ### Step E2b: the vehicle dots leave the offline areas file
 
 `features/offline/areas.js` ended with the flat map's vehicle dot canvas (`DotCanvas`: dot shapes per vehicle type and picking the dot closest to the pointer) and the dot and label layers (`canvas`, `dotLayer`, `pillLayer`). They moved unchanged to the new `features/vehicles/dot-canvas.js`, included right after it. The base map's start (`useVectorMap()`) stays at the end of `areas.js`, with a comment: it runs as soon as the offline areas exist, since its first tiles may come from them.
+
+### Step E1a: "your stop" is changed only by its owner
+
+The stop a tracked vehicle counts down to (`focusedStop`, its best-guess time `focusGuessEta`, and the pending pair set before a selection) is declared in `features/stops/your-stop.js` but was assigned in five files. The same five-statement block that retargets an already-selected vehicle was copied in `vehicles/focus.js` and `journeys/guidance.js`. `your-stop.js` now owns four functions and is the only file that assigns these variables (others still read them):
+
+| Function | Used by |
+| --- | --- |
+| `aimYourStop(st, guess)` | a pick from a stop's list (`focusVehicle`), your way's vehicle (`select`, guidance) |
+| `takeAimedStop()` | `select()` (`vehicles/tracking.js`) |
+| `setYourStop(st, guess)` | All stops (`vpPickStop`, `vehicles/popup.js`), dropping a guess once the stop is on the bus's own run, `deselect()` |
+| `trackAimed(v)` | `focusVehicle()` and guidance: selects the vehicle, or retargets it at once with the stop, route stops and path redrawn |
+
+A missing guess is now `null` rather than `undefined`; nothing tells the two apart.
+
+Tests: new `tests/your-stop.test.cjs` (a pick tracks to the stop; retargeting an already-tracked vehicle; clearing).

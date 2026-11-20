@@ -1,6 +1,18 @@
   // ---------- "Your stop": the stop a vehicle was picked from stays marked ----------
   var focusedStop = null, pendingFocusStop = null, focusMarker = null, focusGuessEta = null, pendingGuessEta = null;
   var focusLayer = L.layerGroup().addTo(map);
+  // Other features change "your stop" only through these four (the variables above are read freely):
+  // aimYourStop() names the stop the next selection is tracked to (a pick from a stop's list, your way's vehicle),
+  // takeAimedStop() makes it the current one, setYourStop() sets the current one directly (All stops), and
+  // trackAimed() selects a vehicle towards the aimed stop, or retargets it at once when it is already selected.
+  function aimYourStop(st, guess) { pendingFocusStop = st || null; pendingGuessEta = guess || null; }
+  function takeAimedStop() { focusedStop = pendingFocusStop; focusGuessEta = pendingGuessEta; pendingFocusStop = null; pendingGuessEta = null; }
+  function setYourStop(st, guess) { focusedStop = st || null; focusGuessEta = guess || null; }
+  function trackAimed(v) {
+    if (selected !== v) { select(v); return; }   // select() takes the aimed stop
+    takeAimedStop();
+    drawFocusStop(); drawRouteStops(); if (shapes) drawPath(v);
+  }
   function drawFocusStop() {
     focusLayer.clearLayers();
     focusMarker = null;

@@ -367,12 +367,12 @@
   function vpPickStop(stopId, eta, runTid) {
     var v = selected, st = stops[stopId];
     if (!v || !st) return;
-    focusedStop = st;
-    focusGuessEta = null;
+    var guess = null;
     if (runTid) {   // a stop of the next run: its time is a best guess until the bus starts that run
       var info = trips[runTid], m = info && info.shape_id && shapes && shapes[info.shape_id] ? tripShapeMeta(info) : null;
-      focusGuessEta = { predicted: eta, g: { sameWay: false, stopOnNew: m ? (stopAlong(m, st, 0) || 0) : 0, tripId: runTid } };
+      guess = { predicted: eta, g: { sameWay: false, stopOnNew: m ? (stopAlong(m, st, 0) || 0) : 0, tripId: runTid } };
     }
+    setYourStop(st, guess);
     v.allStops = false;
     drawFocusStop();
     drawRouteStops();
