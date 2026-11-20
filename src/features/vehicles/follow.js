@@ -32,7 +32,6 @@
   }
   // The open vehicle popup shrinks back into the vehicle (0.3 s), then closes for real
   function shrinkVehPopup(v, done) {
-    if (sheetVeh === v) { closeSheet(); done(); return; }   // phones: the sheet just closes
     if (view3d.on && view3d.popOf && view3d.popOf() === v) { view3d.closePop(); done(); return; }   // v101
     var mk = v.dot.isPopupOpen() ? v.dot : v.pill && v.pill.isPopupOpen() ? v.pill : null;
     if (!mk) { done(); return; }

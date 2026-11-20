@@ -2,15 +2,12 @@
   // One element per vehicle, rebuilt only when its content changed (no flicker, the All stops list keeps
   // its scroll position). The freshness ("Live · 3 s ago") is filled in separately, once a second.
   var VP_TYPE = { 3: 'Bus', 0: 'Tram', 11: 'Trolleybus', 1: 'Metro' };
-  var VP_SIGNAL = '<svg viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M1.8 4.6a6 6 0 0 1 8.4 0M3.7 6.7a3.3 3.3 0 0 1 4.6 0"/><circle cx="6" cy="9.2" r="1.3" fill="currentColor"/></svg>';
   var VP_CLOCK = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 3.4V6l1.8 1.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
-  var VP_TARGET = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/><path d="M8 1v2.2M8 12.8V15M1 8h2.2M12.8 8H15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
   // v100: the card's icons — Follow's navigation arrow (filled while following), All stops' list, the plain ×
   var VP_NAV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.5 10.6l7.4 2.5 2.5 7.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
   var VP_NAV_ON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.5 10.6l7.4 2.5 2.5 7.4z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
   var VP_LIST2 = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.7" fill="currentColor"/><circle cx="4.5" cy="12" r="1.7" fill="currentColor"/><circle cx="4.5" cy="18" r="1.7" fill="currentColor"/><path d="M9.5 6H21M9.5 12H21M9.5 18H21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
   var VP_DOT = '<i class="vp-dot" aria-hidden="true"></i>';
-  var VP_LIST = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="4" r="1.2" fill="currentColor"/><circle cx="3" cy="8" r="1.2" fill="currentColor"/><circle cx="3" cy="12" r="1.2" fill="currentColor"/><path d="M6.5 4H14M6.5 8H14M6.5 12H14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
   var VP_ARROW = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h11M10 5l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var VP_CLOSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="#6B6668" stroke-width="1.7" stroke-linecap="round" d="M2.5 2.5l11 11M13.5 2.5l-11 11"/></svg>';
   // v100: the card is 388 px wide (content 349 + 1 that Leaflet adds, 2 × 17 px margin, its edge), narrower only if the screen
@@ -81,14 +78,6 @@
     return '<div class="vp-mine"><div class="vp-mid"><span class="vp-lbl">' + label + ' · ' + (r.realtime ? '' : '~') + chipClock(r.eta) + '</span>' +
       '<span class="vp-mname">' + esc(titleCaseBg(r.stop.name) || t('Stop')) + '</span></div>' +
       '<span class="vp-mmin">' + vpMins(r.eta, !r.realtime) + '</span></div>';
-  }
-  function vpRow(kind, label, r, color) {
-    var mine = kind === 'mine';
-    return '<div class="vp-row"><span class="vp-mk' + (mine ? ' mine' : '') + '" style="border-color:' + color + '"></span>' +
-      '<span class="vp-mid"><span class="vp-lbl' + (mine ? ' mine' : '') + '">' + label + '</span>' +
-      '<span class="vp-name">' + esc(titleCaseBg(r.stop.name) || t('Stop')) + '</span></span>' +
-      '<span class="vp-when"><span class="vp-min">' + vpMins(r.eta, !r.realtime) + '</span>' +
-      (mine ? '<span class="vp-clock">' + chipClock(r.eta) + '</span>' : '') + '</span></div>';
   }
   // collapsed: the next stop, and "your stop" if it's on this run and not passed (only that row if it is the next stop)
   // A bus that reaches your stop only on its way back gets "Your stop · after turning at <terminus>"
@@ -359,7 +348,6 @@
   // refresh an open vehicle popup (on feed updates, route stops, follow changes); rebuilt only if changed
   function refreshVehPopup(v) {
     if (!v || !v.popEl) return;
-    if (sheetVeh === v) { patchVeh(v.popEl, v); return; }   // in the bottom sheet: keeps its own scroll
     if (view3d.on && view3d.popOf && view3d.popOf() === v) { patchVeh(v.popEl, v); return; }   // v101: on the 3D map
     var mk = v.dot.isPopupOpen() ? v.dot : (v.pill && v.pill.isPopupOpen() ? v.pill : null);
     if (!mk) return;

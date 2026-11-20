@@ -282,7 +282,7 @@
       if (view3d.on) { view3d.close('placing a flag'); toast(t('Placing a flag works in 2D.'), 3000); }
       placing = job;
       map.closePopup();
-      if (sheetStop || sheetVeh) closeSheet();
+      if (sheetStop) closeSheet();
       document.getElementById('map').classList.add('placing');
       document.getElementById('placeTxt').innerHTML = t('Tap the map to place {name}', { name: '<b>' + esc(job.p ? job.p.name : job.name) + '</b>' });
       document.getElementById('placeBar').hidden = false;

@@ -69,7 +69,7 @@
   map.on('click', function () {
     cancelFocusCard();
     if (savedPlaces && savedPlaces.isPlacing) return;   // this tap puts a flag down (My places)
-    if (sheetStop || sheetVeh || sheetRoute) { closeSheet(); return; }
+    if (sheetStop || sheetRoute) { closeSheet(); return; }
     if (Date.now() - popupClosedAt < 400) return;   // this tap just closed a popup
     if (selected) deselect();
   });

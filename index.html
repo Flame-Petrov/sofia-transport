@@ -280,10 +280,6 @@
   .leaflet-map-pane { will-change: transform; }
   .leaflet-path-pane { transition: opacity .15s ease; }
   .leaflet-path-pane.zfade { transition: opacity .06s linear; opacity: 0; }
-  .path-arrow div {
-    position: absolute; font-size: 13px; line-height: 13px; color: #fff;
-    text-shadow: 0 0 2px rgba(0,0,0,.8);
-  }
   /* vehicle popup (and its hover version): header, freshness / speed / fleet number, next stop & your stop, actions */
   .veh-pop .leaflet-popup-content { margin: 16px; }
   .veh-pop .leaflet-popup-content-wrapper { border-radius: 16px; }
@@ -303,7 +299,6 @@
   }
   .vp-badge.end { background: #fff; border: 2px dashed; }
   .vp-tt { flex: 1; min-width: 0; }
-  .vp-small { font-size: 12px; color: #666; }
   .vp-dest {
     font-size: 17px; font-weight: 600; line-height: 1.25; color: #1A1A1A; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -335,7 +330,6 @@
   .vp-mk.ph { border-color: #E3E3E3; }
   .vp-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .vp-lbl { font-size: 12px; color: #666; }
-  .vp-lbl.mine { color: #1F7A44; font-weight: 500; }
   .vp-name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .vp-name.strong { font-weight: 500; }
   .vp-when { flex: none; display: flex; flex-direction: column; align-items: flex-end; }
@@ -500,8 +494,6 @@
   #sheetBody { flex: 0 1 auto; }
   #sheet .sp-head { padding: 0 16px 12px; }
   #sheet .sp-body { -webkit-overflow-scrolling: touch; padding: 4px 16px calc(14px + env(safe-area-inset-bottom)); }
-  /* the vehicle card in the sheet (phones): same content as the popup, full width, scrolls as a whole */
-  #sheet.vsheet #sheetBody { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); }
   @media (max-width: 700px) {
     /* phone: full width minus 8 px each side, never more than 70 % of the screen height */
     #panel { top: 8px; left: 8px; right: 8px; width: auto; padding: 12px; max-height: min(70%, calc(100% - 32px)); }
@@ -3789,15 +3781,12 @@
   // One element per vehicle, rebuilt only when its content changed (no flicker, the All stops list keeps
   // its scroll position). The freshness ("Live · 3 s ago") is filled in separately, once a second.
   var VP_TYPE = { 3: 'Bus', 0: 'Tram', 11: 'Trolleybus', 1: 'Metro' };
-  var VP_SIGNAL = '<svg viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M1.8 4.6a6 6 0 0 1 8.4 0M3.7 6.7a3.3 3.3 0 0 1 4.6 0"/><circle cx="6" cy="9.2" r="1.3" fill="currentColor"/></svg>';
   var VP_CLOCK = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 3.4V6l1.8 1.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
-  var VP_TARGET = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/><path d="M8 1v2.2M8 12.8V15M1 8h2.2M12.8 8H15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
   // v100: the card's icons — Follow's navigation arrow (filled while following), All stops' list, the plain ×
   var VP_NAV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.5 10.6l7.4 2.5 2.5 7.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
   var VP_NAV_ON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.5 10.6l7.4 2.5 2.5 7.4z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
   var VP_LIST2 = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.7" fill="currentColor"/><circle cx="4.5" cy="12" r="1.7" fill="currentColor"/><circle cx="4.5" cy="18" r="1.7" fill="currentColor"/><path d="M9.5 6H21M9.5 12H21M9.5 18H21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
   var VP_DOT = '<i class="vp-dot" aria-hidden="true"></i>';
-  var VP_LIST = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="4" r="1.2" fill="currentColor"/><circle cx="3" cy="8" r="1.2" fill="currentColor"/><circle cx="3" cy="12" r="1.2" fill="currentColor"/><path d="M6.5 4H14M6.5 8H14M6.5 12H14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
   var VP_ARROW = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h11M10 5l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var VP_CLOSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="#6B6668" stroke-width="1.7" stroke-linecap="round" d="M2.5 2.5l11 11M13.5 2.5l-11 11"/></svg>';
   // v100: the card is 388 px wide (content 349 + 1 that Leaflet adds, 2 × 17 px margin, its edge), narrower only if the screen
@@ -3868,14 +3857,6 @@
     return '<div class="vp-mine"><div class="vp-mid"><span class="vp-lbl">' + label + ' · ' + (r.realtime ? '' : '~') + chipClock(r.eta) + '</span>' +
       '<span class="vp-mname">' + esc(titleCaseBg(r.stop.name) || t('Stop')) + '</span></div>' +
       '<span class="vp-mmin">' + vpMins(r.eta, !r.realtime) + '</span></div>';
-  }
-  function vpRow(kind, label, r, color) {
-    var mine = kind === 'mine';
-    return '<div class="vp-row"><span class="vp-mk' + (mine ? ' mine' : '') + '" style="border-color:' + color + '"></span>' +
-      '<span class="vp-mid"><span class="vp-lbl' + (mine ? ' mine' : '') + '">' + label + '</span>' +
-      '<span class="vp-name">' + esc(titleCaseBg(r.stop.name) || t('Stop')) + '</span></span>' +
-      '<span class="vp-when"><span class="vp-min">' + vpMins(r.eta, !r.realtime) + '</span>' +
-      (mine ? '<span class="vp-clock">' + chipClock(r.eta) + '</span>' : '') + '</span></div>';
   }
   // collapsed: the next stop, and "your stop" if it's on this run and not passed (only that row if it is the next stop)
   // A bus that reaches your stop only on its way back gets "Your stop · after turning at <terminus>"
@@ -4146,7 +4127,6 @@
   // refresh an open vehicle popup (on feed updates, route stops, follow changes); rebuilt only if changed
   function refreshVehPopup(v) {
     if (!v || !v.popEl) return;
-    if (sheetVeh === v) { patchVeh(v.popEl, v); return; }   // in the bottom sheet: keeps its own scroll
     if (view3d.on && view3d.popOf && view3d.popOf() === v) { patchVeh(v.popEl, v); return; }   // v101: on the 3D map
     var mk = v.dot.isPopupOpen() ? v.dot : (v.pill && v.pill.isPopupOpen() ? v.pill : null);
     if (!mk) return;
@@ -4274,7 +4254,7 @@
     requestAnimationFrame(function () { L.DomUtil.removeClass(map.getPane('pathPane'), 'zfade'); });
   });
   var pathLayer = L.layerGroup().addTo(map);
-  var shapes = null, shapesLoading = null, selected = null, switching = false;
+  var shapes = null, shapesLoading = null, selected = null;
 
   // Both the worker and the fallback use the same parser and keep GTFS point order.
   function parseShapeText(text) {
@@ -4937,7 +4917,6 @@
     bar.hidden = false;
   }
   function deselect() {
-    if (sheetVeh) closeSheet();   // phones: its card goes with it
     if (selected) selected.pathNote = '';
     var was = selected;
     selected = null;
@@ -5082,7 +5061,7 @@
   map.on('click', function () {
     cancelFocusCard();
     if (savedPlaces && savedPlaces.isPlacing) return;   // this tap puts a flag down (My places)
-    if (sheetStop || sheetVeh || sheetRoute) { closeSheet(); return; }
+    if (sheetStop || sheetRoute) { closeSheet(); return; }
     if (Date.now() - popupClosedAt < 400) return;   // this tap just closed a popup
     if (selected) deselect();
   });
@@ -5426,12 +5405,12 @@
     return mk;
   }
   // ---------- Stops of searched lines ----------
-  var searchStops = null, searchKey = '', searchLoading = false;   // stop_id -> line colour
+  var searchStops = null, searchKey = '';   // stop_id -> line colour
   var searchRoutes = null;   // route_id -> true for the searched line(s); null when not searching
   function routeColor(rid) { var r = routes[rid] || {}; return (TYPES[r.type] ? null : r.color) || typeInfo(r.type).color; }
   function updateSearchStops(toks, matched) {
     if (!toks.length) {
-      if (searchStops !== null) { searchStops = null; searchKey = ''; searchLoading = false; }
+      if (searchStops !== null) { searchStops = null; searchKey = ''; }
       searchRoutes = null;
       return;
     }
@@ -5458,7 +5437,6 @@
       var variant = t.route_id + '|' + (t.shape_id || t.headsign);
       if (!reps[variant]) { reps[variant] = tid; tids.push(tid); }
     }
-    searchLoading = true;
     loadTripsStops(tids.slice(0, 40)).then(function () {
       if (searchKey !== key) return;
       var out = {};
@@ -5467,7 +5445,6 @@
         (tripStopsCache[tid] || []).forEach(function (x) { if (stops[x.stopId] && !out[x.stopId]) out[x.stopId] = color; });
       });
       searchStops = out;
-      searchLoading = false;
       renderStops();
       render(false);
     });
@@ -6132,7 +6109,7 @@
 
   // ---------- Bottom sheet (phones) ----------
   var sheet = document.getElementById('sheet'), sheetBody = document.getElementById('sheetBody');
-  var sheetStop = null, sheetMarker = null, sheetVeh = null;
+  var sheetStop = null, sheetMarker = null;
   // its height, kept up to date without reading layout (the follow camera needs it every frame)
   var sheetH = 0;
   // (on screen, i.e. after --ui; offsetHeight and ResizeObserver give the size before the zoom)
@@ -6143,7 +6120,6 @@
   function openSheet(st, mk) {
     if (sheetMarker && sheetMarker !== mk) markSel(sheetMarker, false);
     map.closePopup();
-    leaveVehSheet();
     leaveRouteSheet();   // v93
     sheetStop = sheetMarker = null;
     expandedStop = null;
@@ -6166,43 +6142,7 @@
     if (sheetMarker) markSel(sheetMarker, false);
     sheetStop = sheetMarker = null;
     expandedStop = null;
-    leaveVehSheet();
     leaveRouteSheet();   // v93
-  }
-  // Phones: the vehicle card (the same element as the PC popup) in the bottom sheet. Tracks the vehicle
-  // and puts it in the middle of the map area left between the panel and the sheet.
-  function openVehSheet(v) {
-    map.closePopup();
-    if (sheetStop) { if (sheetMarker) markSel(sheetMarker, false); sheetStop = sheetMarker = null; expandedStop = null; }
-    if (sheetVeh && sheetVeh !== v) leaveVehSheet();
-    leaveRouteSheet();   // v93
-    if (selected !== v) select(v);
-    var el = vehPopupEl(v);
-    patchVeh(el, v);
-    if (el.parentNode !== sheetBody) {
-      sheetBody.innerHTML = '';
-      sheetBody._html = null;
-      sheetBody.className = '';
-      sheetBody.appendChild(el);
-    }
-    sheetVeh = v;
-    sheet.classList.add('vsheet');
-    sheet.hidden = false;
-    if (popupNoFocus) return;
-    requestAnimationFrame(function () {
-      if (sheetVeh !== v) return;
-      var top = document.getElementById('panel').getBoundingClientRect().bottom;
-      focusOn(v.pos || [v.d.lat, v.d.lon], null, (top + map.getSize().y - sheetHeight()) / 2);
-    });
-  }
-  // the sheet stops showing a vehicle (closed, or a stop takes its place)
-  function leaveVehSheet() {
-    if (!sheetVeh) return;
-    sheetVeh.allStops = false;
-    if (sheetVeh.popEl && sheetVeh.popEl.parentNode === sheetBody) sheetBody.removeChild(sheetVeh.popEl);
-    sheetVeh = null;
-    sheet.classList.remove('vsheet');
-    sheetBody.className = 'sp';
   }
 
   // Re-render the open stop details after a feed update. The DOM is rebuilt only when the content
@@ -6816,7 +6756,7 @@
     var vp = t.closest('[data-vp-close],[data-vp-follow],[data-vp-all],[data-vp-stop]');
     if (vp) {
       e.preventDefault(); e.stopPropagation();
-      if (vp.hasAttribute('data-vp-close')) { if (sheetVeh) closeSheet(); else map.closePopup(); }
+      if (vp.hasAttribute('data-vp-close')) map.closePopup();
       else if (vp.hasAttribute('data-vp-follow')) setFollow(!following);
       else if (vp.hasAttribute('data-vp-all')) { if (selected) { selected.allStops = !selected.allStops; refreshVehPopup(selected); vpKeepInView(); } }
       else vpPickStop(vp.getAttribute('data-vp-stop'), +vp.getAttribute('data-vp-eta') || null, vp.getAttribute('data-vp-run'));
@@ -6868,7 +6808,6 @@
   }
   // The open vehicle popup shrinks back into the vehicle (0.3 s), then closes for real
   function shrinkVehPopup(v, done) {
-    if (sheetVeh === v) { closeSheet(); done(); return; }   // phones: the sheet just closes
     if (view3d.on && view3d.popOf && view3d.popOf() === v) { view3d.closePop(); done(); return; }   // v101
     var mk = v.dot.isPopupOpen() ? v.dot : v.pill && v.pill.isPopupOpen() ? v.pill : null;
     if (!mk) { done(); return; }
@@ -7621,7 +7560,7 @@
       if (view3d.on) { view3d.close('placing a flag'); toast(t('Placing a flag works in 2D.'), 3000); }
       placing = job;
       map.closePopup();
-      if (sheetStop || sheetVeh) closeSheet();
+      if (sheetStop) closeSheet();
       document.getElementById('map').classList.add('placing');
       document.getElementById('placeTxt').innerHTML = t('Tap the map to place {name}', { name: '<b>' + esc(job.p ? job.p.name : job.name) + '</b>' });
       document.getElementById('placeBar').hidden = false;
@@ -7755,7 +7694,6 @@
     }
     return { t: t, kind: kind };
   }
-  function instTime(inst, i, ov) { var lv = ov[inst]; return lv ? lv.t[i] : tt.times[instRow(inst) + i]; }
 
   // One search. access / egress: [{ s: stop index, sec: walking seconds }]; dep: seconds from tt.base;
   // ban: { inst: true } first vehicles not to take ("the next one"). Returns every round's labels and the
@@ -8558,7 +8496,6 @@
   function openRouteSheet() {
     map.closePopup();
     if (sheetStop) { if (sheetMarker) markSel(sheetMarker, false); sheetStop = sheetMarker = null; expandedStop = null; }
-    leaveVehSheet();
     if (routeEl.parentNode !== sheetBody) { sheetBody.innerHTML = ''; sheetBody._html = null; sheetBody.className = ''; sheetBody.appendChild(routeEl); }
     sheetRoute = true;
     sheet.classList.add('rsheet');
@@ -10023,7 +9960,6 @@
   }
 
   function renderVehicleMarkers(keys, matched) {
-    switching = true;
     var cl = labelsBySearch ? null : buildClusters(matched);
     clusterHas = cl ? cl.has : null;
     drawClusters(cl);
@@ -10036,8 +9972,6 @@
       if (routeVeh[k]) { var rp = ensurePill(v); if (!v.pillInMap) { syncMarkerPosition(rp, v.pos); pillLayer.addLayer(rp); v.pillInMap = true; } return; }   // v99: yours stays
       if (v.pillInMap) { pillLayer.removeLayer(v.pill); v.pillInMap = false; }
     });
-
-    switching = false;
   }
 
   function renderChips(toks) {
@@ -17253,7 +17187,6 @@
       ['v3-veh-dot', 'v3-veh-far'].forEach(function (id) { m3.setPaintProperty(id, 'circle-opacity', f(0.45)); m3.setPaintProperty(id, 'circle-stroke-opacity', f(0.45)); });
       m3.setPaintProperty('v3-veh-dir', 'icon-opacity', k);
     }
-    view3d.routeTest = function () { return { lines: m3.getSource('v3-rt')._data.features.length, tags: Object.keys(rtMks).length }; };
 
     // ---- v101: the tracked vehicle's route (the same points as the 2D line) ----
     function lineFeat(lls, c) {
@@ -17785,7 +17718,7 @@
       if (v) { openVeh(v); return; }
       cancelFocusCard();
       if (pop) { closePop(); return; }                    // this tap only closes the open card
-      if (sheetStop || sheetVeh || sheetRoute) { closeSheet(); return; }
+      if (sheetStop || sheetRoute) { closeSheet(); return; }
       if (Date.now() - popClosedAt < 400) return;
       if (selected) deselect();
     }
@@ -17876,7 +17809,6 @@
     var terBox = document.getElementById('v3Terrain');
     terBox.checked = terrainOn;
     terBox.onchange = function () { terrainOn = this.checked; store('sofia_3d_terrain', terrainOn ? '1' : '0'); applyTerrain(); };
-    view3d.terrain = function () { return { on: terrainOn, set: !!(m3 && m3.getTerrain && m3.getTerrain()) }; };
 
     function applyBuildingTextures() {
       if (!m3 || !m3.getSource('v3-me-acc')) return;
@@ -17999,13 +17931,11 @@
     if (timeParam) daylight.preview(+timeParam[1] * 60 + +timeParam[2]);   // test aid: pin Sofia's clock
     daylight.subscribe(function () { if (m3) m3.triggerRepaint(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) daylight.refresh(); });
-    view3d.daylight = daylight;
 
     view3d.open = open;
     view3d.close = close;
     view3d.toggle = function () { if (view3d.on) close('2D button'); else if (canDraw() && memo()) showIssue(); else open(); };
     view3d.refresh = refresh;
-    view3d.map = function () { return m3; };
     refresh();
   })();
 

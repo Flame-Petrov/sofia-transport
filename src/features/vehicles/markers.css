@@ -30,7 +30,3 @@
   .leaflet-map-pane { will-change: transform; }
   .leaflet-path-pane { transition: opacity .15s ease; }
   .leaflet-path-pane.zfade { transition: opacity .06s linear; opacity: 0; }
-  .path-arrow div {
-    position: absolute; font-size: 13px; line-height: 13px; color: #fff;
-    text-shadow: 0 0 2px rgba(0,0,0,.8);
-  }

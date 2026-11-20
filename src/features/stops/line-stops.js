@@ -1,10 +1,10 @@
   // ---------- Stops of searched lines ----------
-  var searchStops = null, searchKey = '', searchLoading = false;   // stop_id -> line colour
+  var searchStops = null, searchKey = '';   // stop_id -> line colour
   var searchRoutes = null;   // route_id -> true for the searched line(s); null when not searching
   function routeColor(rid) { var r = routes[rid] || {}; return (TYPES[r.type] ? null : r.color) || typeInfo(r.type).color; }
   function updateSearchStops(toks, matched) {
     if (!toks.length) {
-      if (searchStops !== null) { searchStops = null; searchKey = ''; searchLoading = false; }
+      if (searchStops !== null) { searchStops = null; searchKey = ''; }
       searchRoutes = null;
       return;
     }
@@ -31,7 +31,6 @@
       var variant = t.route_id + '|' + (t.shape_id || t.headsign);
       if (!reps[variant]) { reps[variant] = tid; tids.push(tid); }
     }
-    searchLoading = true;
     loadTripsStops(tids.slice(0, 40)).then(function () {
       if (searchKey !== key) return;
       var out = {};
@@ -40,7 +39,6 @@
         (tripStopsCache[tid] || []).forEach(function (x) { if (stops[x.stopId] && !out[x.stopId]) out[x.stopId] = color; });
       });
       searchStops = out;
-      searchLoading = false;
       renderStops();
       render(false);
     });

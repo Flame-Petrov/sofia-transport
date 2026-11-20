@@ -31,6 +31,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 **2026-11-20 — [Refactor, release 111](docs/refactor-2026-11.md).** A behaviour-preserving clean-up on the `refactor-2026-11` branch, one commit per step, not pushed (the rider merges). Release 110 stays untouched as the comparison baseline. Order: step 0 (tests), A (cleanup), B (3D drawing duplication), D (performance), then C (failure-path fixes), then E (structure, one area at a time). Done so far:
 - Step 0: `tests/daylight.test.cjs` runs its preview tests on a fixed moonless day (it failed near a full moon); new `tests/scope.test.cjs` (no top-level name in two files; worker jobs ship their helpers) and `tests/geo.test.cjs`; `LOCAL_RELEASE` is 111. 92 Node tests and the build check pass.
+- A1: dead code removed: `instTime`, `vpRow` and three unused card icons, the vehicle-in-bottom-sheet path (`openVehSheet`/`sheetVeh`, unreachable since the release 100 card), write-only `switching`/`searchLoading`, four uncalled `view3d.*` hooks, unused CSS.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 

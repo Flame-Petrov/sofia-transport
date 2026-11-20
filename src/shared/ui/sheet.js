@@ -2,7 +2,7 @@
 
   // ---------- Bottom sheet (phones) ----------
   var sheet = document.getElementById('sheet'), sheetBody = document.getElementById('sheetBody');
-  var sheetStop = null, sheetMarker = null, sheetVeh = null;
+  var sheetStop = null, sheetMarker = null;
   // its height, kept up to date without reading layout (the follow camera needs it every frame)
   var sheetH = 0;
   // (on screen, i.e. after --ui; offsetHeight and ResizeObserver give the size before the zoom)
@@ -13,7 +13,6 @@
   function openSheet(st, mk) {
     if (sheetMarker && sheetMarker !== mk) markSel(sheetMarker, false);
     map.closePopup();
-    leaveVehSheet();
     leaveRouteSheet();   // v93
     sheetStop = sheetMarker = null;
     expandedStop = null;
@@ -36,43 +35,7 @@
     if (sheetMarker) markSel(sheetMarker, false);
     sheetStop = sheetMarker = null;
     expandedStop = null;
-    leaveVehSheet();
     leaveRouteSheet();   // v93
-  }
-  // Phones: the vehicle card (the same element as the PC popup) in the bottom sheet. Tracks the vehicle
-  // and puts it in the middle of the map area left between the panel and the sheet.
-  function openVehSheet(v) {
-    map.closePopup();
-    if (sheetStop) { if (sheetMarker) markSel(sheetMarker, false); sheetStop = sheetMarker = null; expandedStop = null; }
-    if (sheetVeh && sheetVeh !== v) leaveVehSheet();
-    leaveRouteSheet();   // v93
-    if (selected !== v) select(v);
-    var el = vehPopupEl(v);
-    patchVeh(el, v);
-    if (el.parentNode !== sheetBody) {
-      sheetBody.innerHTML = '';
-      sheetBody._html = null;
-      sheetBody.className = '';
-      sheetBody.appendChild(el);
-    }
-    sheetVeh = v;
-    sheet.classList.add('vsheet');
-    sheet.hidden = false;
-    if (popupNoFocus) return;
-    requestAnimationFrame(function () {
-      if (sheetVeh !== v) return;
-      var top = document.getElementById('panel').getBoundingClientRect().bottom;
-      focusOn(v.pos || [v.d.lat, v.d.lon], null, (top + map.getSize().y - sheetHeight()) / 2);
-    });
-  }
-  // the sheet stops showing a vehicle (closed, or a stop takes its place)
-  function leaveVehSheet() {
-    if (!sheetVeh) return;
-    sheetVeh.allStops = false;
-    if (sheetVeh.popEl && sheetVeh.popEl.parentNode === sheetBody) sheetBody.removeChild(sheetVeh.popEl);
-    sheetVeh = null;
-    sheet.classList.remove('vsheet');
-    sheetBody.className = 'sp';
   }
 
   // Re-render the open stop details after a feed update. The DOM is rebuilt only when the content

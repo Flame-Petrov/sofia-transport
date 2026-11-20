@@ -28,7 +28,6 @@
   function openRouteSheet() {
     map.closePopup();
     if (sheetStop) { if (sheetMarker) markSel(sheetMarker, false); sheetStop = sheetMarker = null; expandedStop = null; }
-    leaveVehSheet();
     if (routeEl.parentNode !== sheetBody) { sheetBody.innerHTML = ''; sheetBody._html = null; sheetBody.className = ''; sheetBody.appendChild(routeEl); }
     sheetRoute = true;
     sheet.classList.add('rsheet');

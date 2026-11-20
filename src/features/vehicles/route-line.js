@@ -39,7 +39,7 @@
     requestAnimationFrame(function () { L.DomUtil.removeClass(map.getPane('pathPane'), 'zfade'); });
   });
   var pathLayer = L.layerGroup().addTo(map);
-  var shapes = null, shapesLoading = null, selected = null, switching = false;
+  var shapes = null, shapesLoading = null, selected = null;
 
   // Both the worker and the fallback use the same parser and keep GTFS point order.
   function parseShapeText(text) {

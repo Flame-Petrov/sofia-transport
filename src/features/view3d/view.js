@@ -1144,7 +1144,6 @@
       ['v3-veh-dot', 'v3-veh-far'].forEach(function (id) { m3.setPaintProperty(id, 'circle-opacity', f(0.45)); m3.setPaintProperty(id, 'circle-stroke-opacity', f(0.45)); });
       m3.setPaintProperty('v3-veh-dir', 'icon-opacity', k);
     }
-    view3d.routeTest = function () { return { lines: m3.getSource('v3-rt')._data.features.length, tags: Object.keys(rtMks).length }; };
 
     // ---- v101: the tracked vehicle's route (the same points as the 2D line) ----
     function lineFeat(lls, c) {
@@ -1676,7 +1675,7 @@
       if (v) { openVeh(v); return; }
       cancelFocusCard();
       if (pop) { closePop(); return; }                    // this tap only closes the open card
-      if (sheetStop || sheetVeh || sheetRoute) { closeSheet(); return; }
+      if (sheetStop || sheetRoute) { closeSheet(); return; }
       if (Date.now() - popClosedAt < 400) return;
       if (selected) deselect();
     }
@@ -1767,7 +1766,6 @@
     var terBox = document.getElementById('v3Terrain');
     terBox.checked = terrainOn;
     terBox.onchange = function () { terrainOn = this.checked; store('sofia_3d_terrain', terrainOn ? '1' : '0'); applyTerrain(); };
-    view3d.terrain = function () { return { on: terrainOn, set: !!(m3 && m3.getTerrain && m3.getTerrain()) }; };
 
     function applyBuildingTextures() {
       if (!m3 || !m3.getSource('v3-me-acc')) return;
@@ -1890,13 +1888,11 @@
     if (timeParam) daylight.preview(+timeParam[1] * 60 + +timeParam[2]);   // test aid: pin Sofia's clock
     daylight.subscribe(function () { if (m3) m3.triggerRepaint(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) daylight.refresh(); });
-    view3d.daylight = daylight;
 
     view3d.open = open;
     view3d.close = close;
     view3d.toggle = function () { if (view3d.on) close('2D button'); else if (canDraw() && memo()) showIssue(); else open(); };
     view3d.refresh = refresh;
-    view3d.map = function () { return m3; };
     refresh();
   })();
 

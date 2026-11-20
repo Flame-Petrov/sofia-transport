@@ -40,8 +40,8 @@ base = 'http://127.0.0.1:' + str(server.server_port)
 html = RELEASE.read_text(encoding='utf-8')
 hooks = '''window.qa3 = {
       m3: function () { return m3; },
-      opened: function () { return popKind || (sheetStop ? 'stop' : sheetVeh ? 'veh' : ''); },
-      reset: function () { closePop(); if (sheetStop || sheetVeh || sheetRoute) closeSheet(); if (selected) deselect(); },
+      opened: function () { return popKind || (sheetStop ? 'stop' : ''); },
+      reset: function () { closePop(); if (sheetStop || sheetRoute) closeSheet(); if (selected) deselect(); },
       // stops whose icon a model's body covers (not its number label), with the screen points to tap
       covered: function () {
         var out = [], cv = m3.getCanvas().getBoundingClientRect();

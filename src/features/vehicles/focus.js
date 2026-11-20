@@ -131,7 +131,7 @@
     var vp = t.closest('[data-vp-close],[data-vp-follow],[data-vp-all],[data-vp-stop]');
     if (vp) {
       e.preventDefault(); e.stopPropagation();
-      if (vp.hasAttribute('data-vp-close')) { if (sheetVeh) closeSheet(); else map.closePopup(); }
+      if (vp.hasAttribute('data-vp-close')) map.closePopup();
       else if (vp.hasAttribute('data-vp-follow')) setFollow(!following);
       else if (vp.hasAttribute('data-vp-all')) { if (selected) { selected.allStops = !selected.allStops; refreshVehPopup(selected); vpKeepInView(); } }
       else vpPickStop(vp.getAttribute('data-vp-stop'), +vp.getAttribute('data-vp-eta') || null, vp.getAttribute('data-vp-run'));

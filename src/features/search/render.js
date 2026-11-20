@@ -281,7 +281,6 @@
   }
 
   function renderVehicleMarkers(keys, matched) {
-    switching = true;
     var cl = labelsBySearch ? null : buildClusters(matched);
     clusterHas = cl ? cl.has : null;
     drawClusters(cl);
@@ -294,8 +293,6 @@
       if (routeVeh[k]) { var rp = ensurePill(v); if (!v.pillInMap) { syncMarkerPosition(rp, v.pos); pillLayer.addLayer(rp); v.pillInMap = true; } return; }   // v99: yours stays
       if (v.pillInMap) { pillLayer.removeLayer(v.pill); v.pillInMap = false; }
     });
-
-    switching = false;
   }
 
   function renderChips(toks) {

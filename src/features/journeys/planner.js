@@ -72,7 +72,6 @@
     }
     return { t: t, kind: kind };
   }
-  function instTime(inst, i, ov) { var lv = ov[inst]; return lv ? lv.t[i] : tt.times[instRow(inst) + i]; }
 
   // One search. access / egress: [{ s: stop index, sec: walking seconds }]; dep: seconds from tt.base;
   // ban: { inst: true } first vehicles not to take ("the next one"). Returns every round's labels and the

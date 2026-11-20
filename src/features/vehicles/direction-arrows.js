@@ -234,7 +234,6 @@
     bar.hidden = false;
   }
   function deselect() {
-    if (sheetVeh) closeSheet();   // phones: its card goes with it
     if (selected) selected.pathNote = '';
     var was = selected;
     selected = null;

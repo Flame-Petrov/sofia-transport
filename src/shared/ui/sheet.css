@@ -11,8 +11,6 @@
   #sheetBody { flex: 0 1 auto; }
   #sheet .sp-head { padding: 0 16px 12px; }
   #sheet .sp-body { -webkit-overflow-scrolling: touch; padding: 4px 16px calc(14px + env(safe-area-inset-bottom)); }
-  /* the vehicle card in the sheet (phones): same content as the popup, full width, scrolls as a whole */
-  #sheet.vsheet #sheetBody { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); }
   @media (max-width: 700px) {
     /* phone: full width minus 8 px each side, never more than 70 % of the screen height */
     #panel { top: 8px; left: 8px; right: 8px; width: auto; padding: 12px; max-height: min(70%, calc(100% - 32px)); }
