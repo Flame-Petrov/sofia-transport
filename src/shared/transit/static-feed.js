@@ -169,16 +169,18 @@
         routes = tables.routes;
         trips = tables.trips;
         stops = tables.stops;
+        stopGrid = {};   // a second attempt (a broken saved copy, then a fresh download) indexes from scratch
         Object.values(stops).forEach(indexStop);
         buildStopTwins();
         staticState = Object.keys(routes).length ? 'ok' : 'empty';
         setProgress('lines', 1, 'Lines & stops');
         afterLoad(function () { loadShapes(); });   // routes ready before the first tap
         afterLoad(function () { setTimeout(ttEnsure, 1500); });   // v92: today's timetable, in the background
-        renderStops();
-        update(true);
       })
-      .catch(function (e) {
+      .then(function () {
+        try { renderStops(); } catch (e) { reportAppError('Drawing the stops of the new schedule', e); }
+        update(true);
+      }, function (e) {
         if (onBroken) { onBroken(); return; }
         console.warn('Static GTFS failed:', e);
         staticState = 'failed'; staticInfo = String(e && e.message || e);

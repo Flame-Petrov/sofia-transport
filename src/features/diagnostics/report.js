@@ -143,7 +143,8 @@
         kv('Checks', checksText()),
         kv('Moving on screen', fmtN(onScreenCount) + ' · ' + fmtN(parked) + ' at terminus'),
         kv('Trip updates', tuStats ? fmtN(tuStats.n) + ' stops · delay ' + fmtN(tuStats.delay) : '—'),
-        kv('Linked to vehicles', fmtN(tuCount))
+        kv('Linked to vehicles', fmtN(tuCount)),
+        kv('App errors', appErrors.count ? fmtN(appErrors.count) + ' · last: ' + appErrors.last : 'none')
       ]),
       section('Schedule', [
         kv('Status', staticState === 'ok' ? 'OK · ' + (staticSavedAt ? 'saved ' + deviceClock(staticSavedAt) : 'downloaded')

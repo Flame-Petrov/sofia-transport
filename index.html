@@ -2387,6 +2387,16 @@
     return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   }
   function angleDiff(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
+  // ---------- The app's own errors ----------
+  // A failure inside the app while showing data (drawing a feed update, a stop card, the new schedule's stops) is not
+  // a failure of the data: it is logged with where it happened and counted for Report a problem, and the feed keeps its
+  // live status (no backoff, no Reload prompt) and a good schedule is kept rather than downloaded again.
+  var appErrors = { count: 0, last: '' };
+  function reportAppError(where, e) {
+    appErrors.count++;
+    appErrors.last = where + ': ' + String(e && e.message || e);
+    console.error(where + ' failed:', e);
+  }
   // ---------- Storage (best effort) ----------
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
   var proxy = store('sofia_proxy') || '';
@@ -3671,16 +3681,18 @@
         routes = tables.routes;
         trips = tables.trips;
         stops = tables.stops;
+        stopGrid = {};   // a second attempt (a broken saved copy, then a fresh download) indexes from scratch
         Object.values(stops).forEach(indexStop);
         buildStopTwins();
         staticState = Object.keys(routes).length ? 'ok' : 'empty';
         setProgress('lines', 1, 'Lines & stops');
         afterLoad(function () { loadShapes(); });   // routes ready before the first tap
         afterLoad(function () { setTimeout(ttEnsure, 1500); });   // v92: today's timetable, in the background
-        renderStops();
-        update(true);
       })
-      .catch(function (e) {
+      .then(function () {
+        try { renderStops(); } catch (e) { reportAppError('Drawing the stops of the new schedule', e); }
+        update(true);
+      }, function (e) {
         if (onBroken) { onBroken(); return; }
         console.warn('Static GTFS failed:', e);
         staticState = 'failed'; staticInfo = String(e && e.message || e);
@@ -9612,13 +9624,15 @@
   }
   function refreshTripUpdates(sequence) {
     return fetchFeed(TU_URL, TU_TIMEOUT_MS).then(function (buf) {
-      if (sequence <= lastTripSequence || !applyTripUpdates(buf)) return;
+      if (sequence <= lastTripSequence || !applyTripUpdates(buf)) return false;
       lastTripSequence = sequence;
       ovCache = null;
+      return true;
+    }).then(function (fresh) {
       // Resolve missing trip IDs against the most recent positions, even when
       // requests complete out of order. Never replay an older GPS snapshot.
-      refreshFeedViews(enrichPositions());
-    }).catch(function (e) { console.warn('Trip updates unavailable:', e); });
+      try { if (fresh) refreshFeedViews(enrichPositions()); } catch (e) { reportAppError('Showing the trip updates', e); }
+    }, function (e) { console.warn('Trip updates unavailable:', e); });
   }
 
   // force = reprocess even if the feed hasn't changed (e.g. once line names have loaded)
@@ -9626,8 +9640,8 @@
     if (document.hidden || busy) return;
     busy = true;
     return fetchFeed(FEED_URL, FEED_TIMEOUT_MS)
-      .then(function (buf) {
-        var msg = decode(buf);
+      .then(function (buf) { return decode(buf); })
+      .then(function (msg) {
         var ts = (msg.header && msg.header.timestamp) || 0;
         lastFeedTime = Date.now();
         feedFailed = false;
@@ -9644,12 +9658,13 @@
         staleFeed = !!lastNewDataAt && arrived - lastNewDataAt > Math.max(STALE_FEED_MS, feedInterval * 3);
         if (staleFeed) staleUpdates++;
         lastNewDataAt = arrived;
-        applyPositions(msg, arrived);
-        staleFeed = false;
-        refreshFeedViews(true);
+        try {
+          applyPositions(msg, arrived);
+          refreshFeedViews(true);
+        } catch (e) { reportAppError('Showing the vehicle positions', e); }   // the data arrived: the feed is fine
+        finally { staleFeed = false; }
         maybeRefreshTripUpdates(force);
-      })
-      .catch(function (e) {
+      }, function (e) {
         console.warn('Feed failed:', e);
         feedFailed = true;
         feedFailures++;
@@ -9659,6 +9674,7 @@
         showReload(true);
         renderDiag();
       })
+      .catch(function (e) { reportAppError('Handling a feed check', e); })
       .then(function () { busy = false; });
   }
 
@@ -10191,7 +10207,8 @@
         kv('Checks', checksText()),
         kv('Moving on screen', fmtN(onScreenCount) + ' · ' + fmtN(parked) + ' at terminus'),
         kv('Trip updates', tuStats ? fmtN(tuStats.n) + ' stops · delay ' + fmtN(tuStats.delay) : '—'),
-        kv('Linked to vehicles', fmtN(tuCount))
+        kv('Linked to vehicles', fmtN(tuCount)),
+        kv('App errors', appErrors.count ? fmtN(appErrors.count) + ' · last: ' + appErrors.last : 'none')
       ]),
       section('Schedule', [
         kv('Status', staticState === 'ok' ? 'OK · ' + (staticSavedAt ? 'saved ' + deviceClock(staticSavedAt) : 'downloaded')

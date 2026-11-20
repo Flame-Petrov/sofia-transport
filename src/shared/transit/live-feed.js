@@ -144,13 +144,15 @@
   }
   function refreshTripUpdates(sequence) {
     return fetchFeed(TU_URL, TU_TIMEOUT_MS).then(function (buf) {
-      if (sequence <= lastTripSequence || !applyTripUpdates(buf)) return;
+      if (sequence <= lastTripSequence || !applyTripUpdates(buf)) return false;
       lastTripSequence = sequence;
       ovCache = null;
+      return true;
+    }).then(function (fresh) {
       // Resolve missing trip IDs against the most recent positions, even when
       // requests complete out of order. Never replay an older GPS snapshot.
-      refreshFeedViews(enrichPositions());
-    }).catch(function (e) { console.warn('Trip updates unavailable:', e); });
+      try { if (fresh) refreshFeedViews(enrichPositions()); } catch (e) { reportAppError('Showing the trip updates', e); }
+    }, function (e) { console.warn('Trip updates unavailable:', e); });
   }
 
   // force = reprocess even if the feed hasn't changed (e.g. once line names have loaded)
@@ -158,8 +160,8 @@
     if (document.hidden || busy) return;
     busy = true;
     return fetchFeed(FEED_URL, FEED_TIMEOUT_MS)
-      .then(function (buf) {
-        var msg = decode(buf);
+      .then(function (buf) { return decode(buf); })
+      .then(function (msg) {
         var ts = (msg.header && msg.header.timestamp) || 0;
         lastFeedTime = Date.now();
         feedFailed = false;
@@ -176,12 +178,13 @@
         staleFeed = !!lastNewDataAt && arrived - lastNewDataAt > Math.max(STALE_FEED_MS, feedInterval * 3);
         if (staleFeed) staleUpdates++;
         lastNewDataAt = arrived;
-        applyPositions(msg, arrived);
-        staleFeed = false;
-        refreshFeedViews(true);
+        try {
+          applyPositions(msg, arrived);
+          refreshFeedViews(true);
+        } catch (e) { reportAppError('Showing the vehicle positions', e); }   // the data arrived: the feed is fine
+        finally { staleFeed = false; }
         maybeRefreshTripUpdates(force);
-      })
-      .catch(function (e) {
+      }, function (e) {
         console.warn('Feed failed:', e);
         feedFailed = true;
         feedFailures++;
@@ -191,6 +194,7 @@
         showReload(true);
         renderDiag();
       })
+      .catch(function (e) { reportAppError('Handling a feed check', e); })
       .then(function () { busy = false; });
   }
 

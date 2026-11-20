@@ -119,3 +119,41 @@ test('checks slow down with Data Saver and while the feed fails, and stop while 
   assert.equal(timers.length, 1);
   assert.ok(timers[0].ms <= 1000 && timers[0].ms >= 250);
 });
+
+// Refactor step C1: an exception while showing an update is the app's own, not the feed's.
+test('a failure drawing a positions update keeps the feed live: no backoff, no reload prompt', async () => {
+  const logged = [], reloads = [];
+  const { a, clock } = feedApp({ console: { warn: noop, error: (...m) => logged.push(m.map(String).join(' ')) },
+    showReload: on => reloads.push(on) });
+  let header = 0;
+  a.fetchFeed = url => Promise.resolve(url === 'positions' ? { header: { timestamp: ++header } } : { entity: [] });
+  a.applyPositions = () => { throw new Error('marker broke'); };
+  a.refreshFeedViews = noop;
+  await a.update(true);
+  assert.equal(a.feedFailed, false);
+  assert.equal(a.pollDelay(), 1000);
+  assert.ok(!reloads.includes(true));
+  assert.equal(a.staleFeed, false);
+  assert.equal(a.appErrors.count, 1);
+  assert.match(a.appErrors.last, /marker broke/);
+  assert.ok(logged.some(l => /marker broke/.test(l)));
+  // the next check runs (the one-check-at-a-time guard was released) and succeeds
+  a.applyPositions = noop;
+  clock.now += 1000;
+  await a.update(false);
+  assert.equal(a.appErrors.count, 1);
+  assert.equal(a.feedFailed, false);
+});
+
+test('a failure drawing trip updates is logged as the app\'s; the updates still count as received', async () => {
+  const warned = [];
+  const { a } = feedApp({ console: { warn: (...m) => warned.push(m.map(String).join(' ')), error: noop } });
+  a.fetchFeed = () => Promise.resolve({ entity: [] });
+  a.applyTripUpdates = () => true;
+  a.enrichPositions = () => true;
+  a.refreshFeedViews = () => { throw new Error('stop card broke'); };
+  await a.refreshTripUpdates(1);
+  assert.equal(a.lastTripSequence, 1);
+  assert.equal(a.appErrors.count, 1);
+  assert.ok(!warned.some(w => /Trip updates unavailable/.test(w)));
+});

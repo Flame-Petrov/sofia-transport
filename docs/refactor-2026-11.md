@@ -150,3 +150,20 @@ Not done in group D, with the reason:
 - D4, reusing journey vehicle matches per feed update: `guessVehicle()` reads the clock and each vehicle's gliding position, both of which change between updates, so a cached match could differ from a fresh one. It only runs while a route is open; measure on a phone before changing it.
 - D5, layout reads mixed with writes: the toggled classes (`vp-under`, `lm-under`) change only opacity and pointer events, both loops write only on a change, and `showProgress()` reads no layout, so there is no forced layout to remove.
 - D6, the tram rail lookup: moved to E3, where the rail code gets its own file and Node tests first.
+
+## Group C: failure paths (approved behaviour changes)
+
+These steps change what happens when something fails. The rider approved them on 2026-11-20.
+
+### Step C1: the app's own errors are no longer the feed's
+
+Before, one `.catch` in `update()` (`shared/transit/live-feed.js`) covered both the download and the drawing of a positions update. An exception while drawing (a marker, a stop card) therefore marked the feed as failed: the status line turned red, checks backed off to 15 s, and the Reload prompt appeared, although the data was fine. Trip updates did the same and logged "Trip updates unavailable". In `processStatic()` (`shared/transit/static-feed.js`) an exception while drawing the new schedule's stops threw away a good archive and downloaded the 15 MB again, and `stopGrid` was never reset, so a second read indexed every stop twice.
+
+Now:
+
+- A failure to fetch or decode is the feed's (as before). A failure while showing the data goes to the new `reportAppError(where, e)` (`shared/ui/app-errors.js`): logged with where it happened and counted; the feed stays live and nothing backs off. `staleFeed` is reset in a `finally`, and an unexpected error anywhere in a check can no longer leave the one-check-at-a-time guard (`busy`) set.
+- Trip updates that arrived count as received even when showing them fails.
+- The schedule's stops are drawn after the archive is accepted; a drawing failure keeps the archive. `stopGrid` is cleared before indexing.
+- Report a problem shows **App errors** (count and the last one) under Live feed.
+
+Tests: two new cases in `tests/live-feed.test.cjs` and new `tests/static-feed.test.cjs` (a drawing failure keeps the archive; a second read indexes each stop once; a broken archive still falls back). The four new failure cases fail on the code before this step.
