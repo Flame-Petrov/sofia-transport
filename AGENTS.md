@@ -33,6 +33,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - Step 0: `tests/daylight.test.cjs` runs its preview tests on a fixed moonless day (it failed near a full moon); new `tests/scope.test.cjs` (no top-level name in two files; worker jobs ship their helpers) and `tests/geo.test.cjs`; `LOCAL_RELEASE` is 111. 92 Node tests and the build check pass.
 - A1: dead code removed: `instTime`, `vpRow` and three unused card icons, the vehicle-in-bottom-sheet path (`openVehSheet`/`sheetVeh`, unreachable since the release 100 card), write-only `switching`/`searchLoading`, four uncalled `view3d.*` hooks, unused CSS.
 - A2: `toRad`/`distM`/`bearingDeg`/`angleDiff` moved to new `src/shared/map/geo.js` with named Earth constants (`EARTH_RADIUS_M`, `M_PER_DEG`, `MERCATOR_EARTH_RADIUS_M`); `distM` keeps its literal because the timetable worker ships it alone.
+- A3: `build.py`'s three tile-table branches share `split_tile_table()`, `hosted_tile()` and `tile_table_js()`; outputs byte-identical.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 

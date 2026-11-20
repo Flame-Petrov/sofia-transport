@@ -15,10 +15,30 @@ LOCAL_RELEASE = "111_public-transport.html"
 INCLUDE = re.compile(r"^\{\{include ([\w./-]+)\}\}\n", re.MULTILINE)
 
 
+def split_tile_table(content, var):
+    """A prepared-tile source file: its head and its {"x/y": base64} table, whose keys are checked."""
+    head, table = content.split(f"  var {var} = ", 1)
+    entries = json.loads(table.strip().removesuffix(";"))
+    for key in entries:
+        if not re.fullmatch(r"\d+/\d+", key):
+            raise ValueError(f"Invalid tile key in {var}: {key}")
+    return head, entries
+
+
+def tile_table_js(head, var, manifest, compact):
+    separators = (",", ":") if compact else None   # the building table has always used json's default spacing
+    return head + f"  var {var} = " + json.dumps(manifest, separators=separators) + ";\n"
+
+
 def render(standalone):
     tiles = {}
     template = SOURCE / "page.html"
     used = {template}
+
+    def hosted_tile(relative, data):
+        """The hosted page fetches each prepared tile from its own file when it is first needed."""
+        tiles[SITE / relative] = data
+        return relative
 
     def include(match):
         path = (SOURCE / match[1]).resolve()
@@ -26,44 +46,27 @@ def render(standalone):
             raise ValueError(f"Invalid or repeated include: {match[1]}")
         used.add(path)
         content = path.read_text(encoding="utf-8")
-        if not standalone and path.name == "building-tiles.js":
-            credit, table = content.split("  var sofiaBuildingTiles = ", 1)
-            manifest = {}
-            for key, value in json.loads(table.strip().removesuffix(";")).items():
-                if not re.fullmatch(r"\d+/\d+", key):
-                    raise ValueError(f"Invalid building tile key: {key}")
-                relative = f"tiles/buildings/14/{key}.pbf"
-                tiles[SITE / relative] = gzip.decompress(base64.b64decode(value))
-                manifest[key] = relative
-            return credit + "  var sofiaBuildingTiles = " + json.dumps(manifest) + ";\n"
+        if path.name == "building-tiles.js" and not standalone:
+            head, entries = split_tile_table(content, "sofiaBuildingTiles")
+            manifest = {key: hosted_tile(f"tiles/buildings/14/{key}.pbf", gzip.decompress(base64.b64decode(value)))
+                        for key, value in entries.items()}
+            return tile_table_js(head, "sofiaBuildingTiles", manifest, compact=False)
         if path.name == "road-tiles.js":
             # A leading "-" marks a tile the standalone page leaves out: it keeps an empty entry there,
             # which the app reads as "not prepared here" and shows the flat street lines instead.
-            head, table = content.split("  var sofiaRoadTiles = ", 1)
-            manifest = {}
-            for key, value in json.loads(table.strip().removesuffix(";")).items():
-                if not re.fullmatch(r"\d+/\d+", key):
-                    raise ValueError(f"Invalid road tile key: {key}")
-                if standalone:
-                    manifest[key] = "" if value.startswith("-") else value
-                else:
-                    relative = f"tiles/roads/15/{key}.bin.gz"
-                    tiles[SITE / relative] = base64.b64decode(value.removeprefix("-"))
-                    manifest[key] = relative
-            return head + "  var sofiaRoadTiles = " + json.dumps(manifest, separators=(",", ":")) + ";\n"
-        if path.name == "tree-tiles.js":
-            # The standalone page embeds every tree tile; the hosted page fetches each when it is first in view.
-            head, table = content.split("  var sofiaTreeTiles = ", 1)
+            head, entries = split_tile_table(content, "sofiaRoadTiles")
             if standalone:
-                return content
-            manifest = {}
-            for key, value in json.loads(table.strip().removesuffix(";")).items():
-                if not re.fullmatch(r"\d+/\d+", key):
-                    raise ValueError(f"Invalid tree tile key: {key}")
-                relative = f"tiles/trees/14/{key}.bin.gz"
-                tiles[SITE / relative] = base64.b64decode(value)
-                manifest[key] = relative
-            return head + "  var sofiaTreeTiles = " + json.dumps(manifest, separators=(",", ":")) + ";\n"
+                manifest = {key: "" if value.startswith("-") else value for key, value in entries.items()}
+            else:
+                manifest = {key: hosted_tile(f"tiles/roads/15/{key}.bin.gz", base64.b64decode(value.removeprefix("-")))
+                            for key, value in entries.items()}
+            return tile_table_js(head, "sofiaRoadTiles", manifest, compact=True)
+        if path.name == "tree-tiles.js" and not standalone:
+            # The standalone page embeds every tree tile (the file as it is).
+            head, entries = split_tile_table(content, "sofiaTreeTiles")
+            manifest = {key: hosted_tile(f"tiles/trees/14/{key}.bin.gz", base64.b64decode(value))
+                        for key, value in entries.items()}
+            return tile_table_js(head, "sofiaTreeTiles", manifest, compact=True)
         return content
 
     page = INCLUDE.sub(include, template.read_text(encoding="utf-8"))

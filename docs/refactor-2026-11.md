@@ -50,3 +50,9 @@ Verify: 92 Node tests and the build check. `tests/stops-over-models-browser.py` 
 The Node harness (`tests/app.cjs`) loads `geo.js` for every fixture; `tests/vehicle-turns.test.cjs` takes `toRad` and `bearingDeg` from it.
 
 Verify: 92 Node tests, including the exact values in `tests/geo.test.cjs`, and the build check.
+
+## Step A3: builder tile tables
+
+`build.py` had three near-identical branches for the prepared building, road and tree tiles. They now share `split_tile_table()` (splits the source file and checks every `x/y` key), `hosted_tile()` (records a tile's own file for the hosted page) and `tile_table_js()` (writes the `{key: path}` table back; the building table keeps json's default spacing, roads and trees the compact form). What each page embeds is unchanged: the standalone page keeps building and tree tiles inline and leaves out road tiles marked with a leading `-`.
+
+Verify: `python build.py --check` passed against the outputs built before the change, so all 1,442 files are byte-identical.
