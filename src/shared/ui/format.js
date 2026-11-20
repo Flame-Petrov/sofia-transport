@@ -1,4 +1,6 @@
   // ---------- Helpers ----------
+  // Text of an element, written only when it changed (no needless layout or screen-reader announcement)
+  function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
   function setStatus(level, s) {
     var el = document.getElementById('status');
     if (el.className !== level) el.className = level;

@@ -53,6 +53,7 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 - C7: inputs checked where they come in: the feed's `route_color` (six hex digits, it goes into style attributes), the CORS proxy (https or localhost only), `sofia_course` (needs a numeric time), saved offline areas (ordered, ≤ 2,000 tiles; Sofia kept), the local server's `versions`. New `tests/boundaries.test.cjs`.
 - C8: `fetchWithin()` (`shared/storage/cache.js`) gives up map style, tile list, map tiles and road matching after 15 or 30 s without an answer; the schedule download stops when no data comes for 30 s.
 - C9: the seven CDN files (Leaflet, MapLibre, bridge, protobuf.js, JSZip) carry `integrity` hashes and `crossorigin`; new `tests/cdn-integrity-browser.py` (http, file:// and a broken-hash control). Phone check: the first start after the update must be online.
+- E2a: `direction-arrows.js` keeps only the arrows; the progress widget moved to new `features/stops/progress.js`, the tracking bar and `select()`/`deselect()` to new `features/vehicles/tracking.js`, `setText()` to `shared/ui/format.js`; the `refreshPopup()` wrapper is gone.
 
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 
@@ -184,8 +185,8 @@ Not verified: a physical PC mouse on a real GPU and a physical Android or iPhone
 | Work area | Start here in src/ | Follow into |
 |---|---|---|
 | App startup and refresh | `page.html`, `config.js`, `main.js` | `shared/transit/live-feed.js` (check pace: [live feed checks](docs/live-feed-polling.md)), `shared/ui/loading.js` |
-| Vehicle markers, cards, selection, movement | `features/vehicles/` | Distances and bearings: `shared/map/geo.js`. `popup.js` for rendering and refresh, `focus.js` for selection, `follow.js` for follow mode, `shared/map/follow-camera.js` for movement |
-| Stops and ETAs | `features/stops/popup.js`, `features/stops/your-stop.js` | `shared/transit/arrivals.js`, `shared/transit/timetable.js`, `shared/ui/sheet.js` |
+| Vehicle markers, cards, selection, movement | `features/vehicles/` | Distances and bearings: `shared/map/geo.js`. `popup.js` for rendering and refresh, `tracking.js` for `select()`/`deselect()` and the tracking bar, `focus.js` for framing a selection, `follow.js` for follow mode, `shared/map/follow-camera.js` for movement |
+| Stops and ETAs | `features/stops/popup.js`, `features/stops/your-stop.js`, `features/stops/progress.js` (progress to your stop) | `shared/transit/arrivals.js`, `shared/transit/timetable.js`, `shared/ui/sheet.js` |
 | Places, pin menus, and saved destination | `features/places/places.js` | The `savedPlaces` API, `shared/ui/name-dialog.js`, `shared/storage/preferences.js` |
 | Device location and compass | `features/location/location.js` | `shared/map/follow-camera.js` |
 | Journey planning and active guidance | `features/journeys/planner.js`, `features/journeys/guidance.js` | `walking.js` for street paths, `route-map.js` and `card.js` for presentation |

@@ -4614,7 +4614,7 @@
     if (hadTrip) { v.runNote = 'Started its next run → ' + (v.d.headsign || '?'); v.runNoteUntil = Date.now() + 30000; }
     clearRouteStops();
     if (shapes) drawPath(v);
-    refreshPopup(v);
+    refreshVehPopup(v);
     var tid = v.d.tripRef, info = trips[tid];
     if (tid) loadTripStops(tid).then(function () { if (selected === v) drawRouteStops(); });
     if (v.d.type !== 1 && info && info.shape_id && shapes && shapes[info.shape_id]) {
@@ -4629,7 +4629,7 @@
     if (on) { v.mo = null; forgetMotion(v); }
     v.dot.setStyle({ fillOpacity: on ? 0.45 : 1, dashArray: on ? '3 3' : null });
     if (v.pill) { v.k = iconKey(v.d); v.pill.setIcon(iconFor(v.d)); keepTop(v); }
-    refreshPopup(v);
+    refreshVehPopup(v);
   }
 
   var pathCase = null, pathLine = null, headCase = null, headLine = null, pathSyncAt = 0;
@@ -4830,14 +4830,7 @@
   }
   function clearPath() { pathLayer.clearLayers(); headCase = headLine = pathCase = pathLine = pathEnd = pathPreview = null; stopArrows(); if (view3d.on) view3d.pathChanged(); }
 
-  function refreshPopup(v) {
-    refreshVehPopup(v);
-  }
-  // Tracking bar: line badge, then the state (top line) and its detail (bottom line).
-  // "Your stop" wins (it's what the rider waits for), then a just-started run, waiting at the
-  // terminus, end of the line, and plain tracking.
-  function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
-
+  // ---------- Progress to your stop (#stopProg, right edge; markup in progress.html) ----------
   // Progress to "your stop" (right edge): shown only while a vehicle is tracked towards a stop picked
   // from a stop's list or from All stops. The bus starts at the bottom and climbs to the stop on top.
   // Distance is along the route (incl. the way back for a return-trip guess); straight line until the
@@ -4941,7 +4934,10 @@
     showProgress(selected);
     if (prog.passed && Date.now() - prog.passedAt > PASSED_STOP_MS) stopTracking();
   }, 500);
-
+  // ---------- Tracking a vehicle: the bar under the search, select and deselect ----------
+  // Tracking bar: line badge, then the state (top line) and its detail (bottom line).
+  // "Your stop" wins (it's what the rider waits for), then a just-started run, waiting at the
+  // terminus, end of the line, and plain tracking.
   function showTracking(v) {
     var bar = document.getElementById('tracking');
     showProgress(v);
@@ -5004,7 +5000,7 @@
     clearRouteStops();
     drawRouteStops();
     if (following) map.panTo(v.pos || [v.d.lat, v.d.lon]);
-    if (!shapes) { v.pathNote = 'Loading route…'; refreshPopup(v); }
+    if (!shapes) { v.pathNote = 'Loading route…'; refreshVehPopup(v); }
     var tTap = performance.now();
     // 1) the route line first…
     loadShapes().then(function () {
@@ -5012,7 +5008,7 @@
       planMotion(v, false);
       drawPath(v);
       timings.route = Math.round(performance.now() - tTap) + ' ms';
-      refreshPopup(v);
+      refreshVehPopup(v);
       // 2) …then, once it's on screen and the camera has landed, the stop timetable and the road snapping
       afterCamera(function () {
         if (selected !== v) return;
@@ -9650,7 +9646,7 @@
     if (selected) {
       if (vehicles[selected.d.key] === selected) {
         if (shapes && (!flow || flow.m !== routeMetaFor(selected.d) || atEndOfRun(selected))) {
-          drawPath(selected); refreshPopup(selected);
+          drawPath(selected); refreshVehPopup(selected);
         }
         drawRouteStops(true); // The shared refresh below updates stops after the fleet filter.
       } else deselect();
@@ -18004,6 +18000,8 @@
   })();
 
   // ---------- Helpers ----------
+  // Text of an element, written only when it changed (no needless layout or screen-reader announcement)
+  function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
   function setStatus(level, s) {
     var el = document.getElementById('status');
     if (el.className !== level) el.className = level;

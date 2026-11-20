@@ -122,7 +122,7 @@
     if (selected) {
       if (vehicles[selected.d.key] === selected) {
         if (shapes && (!flow || flow.m !== routeMetaFor(selected.d) || atEndOfRun(selected))) {
-          drawPath(selected); refreshPopup(selected);
+          drawPath(selected); refreshVehPopup(selected);
         }
         drawRouteStops(true); // The shared refresh below updates stops after the fleet filter.
       } else deselect();

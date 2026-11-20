@@ -227,3 +227,16 @@ Tests: two new cases in `tests/rendering-async.test.cjs` (a request with no answ
 New `tests/cdn-integrity-browser.py` opens the page over http and as a `file://` page: every library loaded, no integrity error; a deliberately broken hash blocks protobuf.js (control). Shots in the workspace under `debug images/2026-11-20-refactor-C9-cdn-integrity/`.
 
 To check on a phone: with `crossorigin` a browser cannot reuse a copy of a library it cached before without CORS. The first start after this update must therefore be online; a phone that opens the saved release offline before that would not load the libraries. After one online start it works offline as before. Updating a library version means new hashes (the check above names the file that fails).
+
+## Group E: structure (one area at a time, no behaviour change)
+
+### Step E2a: the tracking bar and the stop progress widget get their own files
+
+`features/vehicles/direction-arrows.js` held, after its 92 lines of sliding arrows, the "your stop" progress widget and the tracking bar with `select()` and `deselect()`. They moved, unchanged, to the files that own them, included right after it in `src/page.html` so the page runs the same statements in the same order:
+
+| New file | What it holds |
+| --- | --- |
+| `features/stops/progress.js` | `#stopProg` (markup `stops/progress.html`, styles `stops/progress.css`): `distToStop()`, `stopsBetween()`, `drawStopDots()`, `showProgress()`, its tap handler and the half-second tick that ends tracking after "passed" (`PASSED_STOP_MS`). |
+| `features/vehicles/tracking.js` | The bar under the search (`#tracking`, styles `vehicles/tracking.css`): `showTracking()`, `select()`, `deselect()` and `afterCamera()`. |
+
+`setText()` (write an element's text only when it changed), used by five files, moved to `shared/ui/format.js`. `refreshPopup()` only called `refreshVehPopup()`; its five callers (`tracking.js`, `runs.js`, `live-feed.js`) call that directly. `pointAt()` stays in `direction-arrows.js`, where `tests/vehicle-turns.test.cjs` reads it.

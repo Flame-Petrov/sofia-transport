@@ -70,7 +70,7 @@
     if (hadTrip) { v.runNote = 'Started its next run → ' + (v.d.headsign || '?'); v.runNoteUntil = Date.now() + 30000; }
     clearRouteStops();
     if (shapes) drawPath(v);
-    refreshPopup(v);
+    refreshVehPopup(v);
     var tid = v.d.tripRef, info = trips[tid];
     if (tid) loadTripStops(tid).then(function () { if (selected === v) drawRouteStops(); });
     if (v.d.type !== 1 && info && info.shape_id && shapes && shapes[info.shape_id]) {
@@ -85,7 +85,7 @@
     if (on) { v.mo = null; forgetMotion(v); }
     v.dot.setStyle({ fillOpacity: on ? 0.45 : 1, dashArray: on ? '3 3' : null });
     if (v.pill) { v.k = iconKey(v.d); v.pill.setIcon(iconFor(v.d)); keepTop(v); }
-    refreshPopup(v);
+    refreshVehPopup(v);
   }
 
   var pathCase = null, pathLine = null, headCase = null, headLine = null, pathSyncAt = 0;
