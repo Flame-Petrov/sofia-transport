@@ -172,7 +172,7 @@
     var frac = passed ? 1 : Math.max(0, Math.min(1, 1 - d.m / prog.total));
     var eta = r ? r.eta : focusGuessEta ? (guessArrival(v, focusedStop, focusGuessEta.g, focusGuessEta.predicted) || focusGuessEta.predicted) : null;
     var min = eta ? Math.round((eta - Date.now()) / 60000) : null;
-    setText(document.getElementById('pgEta'), passed ? t('passed') : min === null ? '' : (focusGuessEta ? '≈ ' : '') + (min <= 0 ? t('now') : t('{n} min', { n: min })));
+    setText(document.getElementById('pgEta'), passed ? t('passed') : min === null ? '' : (focusGuessEta ? '≈ ' : '') + minsText(min));
     var km = (d.m / 1000).toFixed(1);
     if (LANG === 'bg') km = km.replace('.', ',');   // Bulgarian decimal comma
     setText(document.getElementById('pgDist'), passed ? '' : (d.exact ? '' : '≈ ') + (d.m >= 1000 ? t('{n} km', { n: km }) : t('{n} m', { n: Math.round(d.m / 10) * 10 })));
@@ -215,7 +215,7 @@
       if (r && focusGuessEta) focusGuessEta = null;   // the stop is now on this bus's own run: its own time
       top = '→ ' + (titleCaseBg(focusedStop.name) || t('your stop'));
       bot = r ? etaPhrase(r.eta)
-        : focusGuessEta ? '≈ ' + clockOf(guessArrival(v, focusedStop, focusGuessEta.g, focusGuessEta.predicted) || focusGuessEta.predicted || Date.now()) +
+        : focusGuessEta ? '≈ ' + deviceClock(guessArrival(v, focusedStop, focusGuessEta.g, focusGuessEta.predicted) || focusGuessEta.predicted || Date.now()) +
             (focusGuessEta.g.sameWay ? '' : ' · ' + t('after turning at {stop}', { stop: lastStopText(v) })) + ' ' + t('(best guess)')
         : (routeStops.length ? t('already passed') : '…');
     } else if (v.runNote && Date.now() < v.runNoteUntil) {
@@ -226,7 +226,7 @@
     } else if (/end of the line/.test(v.pathNote || '')) {
       var nr = v.nextRun, ni = nr && trips[nr.tripId];
       top = t('End of the line');
-      bot = ni ? t('Next run → {dest} ≈ {time}', { dest: titleCaseBg(ni.headsign) || '?', time: clockOf(nr.t) }) + (nr.linked ? '' : ' ' + t('(best guess)'))
+      bot = ni ? t('Next run → {dest} ≈ {time}', { dest: titleCaseBg(ni.headsign) || '?', time: deviceClock(nr.t) }) + (nr.linked ? '' : ' ' + t('(best guess)'))
                : t('At {stop}', { stop: lastStopText(v) });
     }
     setText(document.getElementById('trackTop'), top);

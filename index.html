@@ -3842,7 +3842,7 @@
   }
   function vpMins(eta, timetable) {
     var min = Math.round((eta - Date.now()) / 60000);
-    return (timetable ? '~' : '') + (min <= 0 ? t('now') : t('{n} min', { n: min }));
+    return (timetable ? '~' : '') + minsText(min);
   }
 
   function vpHead(v, end, closeBtn) {
@@ -3873,7 +3873,7 @@
       '<div class="vp-eta">' + vpEta(r.eta, !r.realtime) + '</div></div>';
   }
   function vpMine(label, r) {
-    return '<div class="vp-mine"><div class="vp-mid"><span class="vp-lbl">' + label + ' · ' + (r.realtime ? '' : '~') + chipClock(r.eta) + '</span>' +
+    return '<div class="vp-mine"><div class="vp-mid"><span class="vp-lbl">' + label + ' · ' + (r.realtime ? '' : '~') + deviceClock(r.eta) + '</span>' +
       '<span class="vp-mname">' + esc(titleCaseBg(r.stop.name) || t('Stop')) + '</span></div>' +
       '<span class="vp-mmin">' + vpMins(r.eta, !r.realtime) + '</span></div>';
   }
@@ -3911,7 +3911,7 @@
         '<span class="vp-mk' + (mine ? ' mine' : '') + '" style="border-color:' + color + '"></span>' +
         '<span class="vp-mid"><span class="vp-name">' + esc(titleCaseBg(r.stop.name) || t('Stop')) + '</span></span>' +
         '<span class="vp-when"><span class="vp-min">' + vpMins(r.eta, !r.realtime) + '</span>' +
-        '<span class="vp-clock">' + (r.realtime ? '' : '~') + chipClock(r.eta) + '</span></span></button>';
+        '<span class="vp-clock">' + (r.realtime ? '' : '~') + deviceClock(r.eta) + '</span></span></button>';
     }).join('') + '</div>';
   }
   function vpNextRun(v) {
@@ -3919,7 +3919,7 @@
     return '<div class="vp-next">' + VP_ARROW +
       '<span class="vp-mid"><span class="vp-lbl">' + t(nr && !nr.linked ? 'Next run · best guess' : 'Next run') + '</span>' +
       '<span class="vp-name strong">→ ' + esc(ni ? (titleCaseBg(ni.headsign) || '?') : t('not known yet')) + '</span></span>' +
-      (nr ? '<span class="vp-min">' + (nr.linked ? '' : '~') + chipClock(nr.t) + '</span>' : '') + '</div>' +
+      (nr ? '<span class="vp-min">' + (nr.linked ? '' : '~') + deviceClock(nr.t) + '</span>' : '') + '</div>' +
       (v.parked ? '<div class="vp-help">' + t('The feed paused while the bus waits. It switches to the new run automatically.') + '</div>' : '');
   }
   function vehPopupHtml(v) {
@@ -4516,7 +4516,6 @@
   }
   // the last stop's name as riders see it ("the end of the line" when it isn't known)
   function lastStopText(v) { return titleCaseBg(lastStopName(v)) || t('the end of the line'); }
-  function clockOf(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
 
   // A best guess that reaches "your stop" only after turning round at the end of this run (picked
   // from a stop's list): the next run's route from its start up to that stop. Null otherwise.
@@ -4608,7 +4607,7 @@
       v.pathNote = 'At ' + lastStopName(v) + ' (end of the line)';
       if (nr) {
         var ni = trips[nr.tripId];
-        v.pathNote += ' · next run → ' + (ni.headsign || '?') + ' ≈ ' + clockOf(nr.t) + (nr.linked ? '' : ' (best guess)');
+        v.pathNote += ' · next run → ' + (ni.headsign || '?') + ' ≈ ' + deviceClock(nr.t) + (nr.linked ? '' : ' (best guess)');
         pathPreview = L.polyline(tripShapeMeta(ni).pts, {
           renderer: pathRenderer, color: d.color, weight: w.preview, opacity: 0.55,
           dashArray: '1 12', lineCap: 'round', lineJoin: 'round', interactive: false
@@ -4863,7 +4862,7 @@
     var frac = passed ? 1 : Math.max(0, Math.min(1, 1 - d.m / prog.total));
     var eta = r ? r.eta : focusGuessEta ? (guessArrival(v, focusedStop, focusGuessEta.g, focusGuessEta.predicted) || focusGuessEta.predicted) : null;
     var min = eta ? Math.round((eta - Date.now()) / 60000) : null;
-    setText(document.getElementById('pgEta'), passed ? t('passed') : min === null ? '' : (focusGuessEta ? '≈ ' : '') + (min <= 0 ? t('now') : t('{n} min', { n: min })));
+    setText(document.getElementById('pgEta'), passed ? t('passed') : min === null ? '' : (focusGuessEta ? '≈ ' : '') + minsText(min));
     var km = (d.m / 1000).toFixed(1);
     if (LANG === 'bg') km = km.replace('.', ',');   // Bulgarian decimal comma
     setText(document.getElementById('pgDist'), passed ? '' : (d.exact ? '' : '≈ ') + (d.m >= 1000 ? t('{n} km', { n: km }) : t('{n} m', { n: Math.round(d.m / 10) * 10 })));
@@ -4906,7 +4905,7 @@
       if (r && focusGuessEta) focusGuessEta = null;   // the stop is now on this bus's own run: its own time
       top = '→ ' + (titleCaseBg(focusedStop.name) || t('your stop'));
       bot = r ? etaPhrase(r.eta)
-        : focusGuessEta ? '≈ ' + clockOf(guessArrival(v, focusedStop, focusGuessEta.g, focusGuessEta.predicted) || focusGuessEta.predicted || Date.now()) +
+        : focusGuessEta ? '≈ ' + deviceClock(guessArrival(v, focusedStop, focusGuessEta.g, focusGuessEta.predicted) || focusGuessEta.predicted || Date.now()) +
             (focusGuessEta.g.sameWay ? '' : ' · ' + t('after turning at {stop}', { stop: lastStopText(v) })) + ' ' + t('(best guess)')
         : (routeStops.length ? t('already passed') : '…');
     } else if (v.runNote && Date.now() < v.runNoteUntil) {
@@ -4917,7 +4916,7 @@
     } else if (/end of the line/.test(v.pathNote || '')) {
       var nr = v.nextRun, ni = nr && trips[nr.tripId];
       top = t('End of the line');
-      bot = ni ? t('Next run → {dest} ≈ {time}', { dest: titleCaseBg(ni.headsign) || '?', time: clockOf(nr.t) }) + (nr.linked ? '' : ' ' + t('(best guess)'))
+      bot = ni ? t('Next run → {dest} ≈ {time}', { dest: titleCaseBg(ni.headsign) || '?', time: deviceClock(nr.t) }) + (nr.linked ? '' : ' ' + t('(best guess)'))
                : t('At {stop}', { stop: lastStopText(v) });
     }
     setText(document.getElementById('trackTop'), top);
@@ -5099,7 +5098,7 @@
 
   function etaPhrase(ms) {
     var min = Math.round((ms - Date.now()) / 60000);
-    var clock = new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    var clock = deviceClock(ms);
     return (min <= 0 ? t('now') : t('in {n} min', { n: min })) + ' · ' + clock;
   }
   function gtfsSec(x) {
@@ -6510,19 +6509,18 @@
   }
 
   // Chip text: the first chip of a card carries the unit; ≥ 60 min shows the (24-hour) clock time
-  function chipClock(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
   var metroClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Sofia', hour: '2-digit', minute: '2-digit' });
   function chipTime(a, first) {
     if (!a.t) return t('on the way');
     var min = Math.round((a.t - Date.now()) / 60000), pre = a.kind === 'est' ? '~' : '';
     if (min <= 0) return t('now');
-    if (min >= 60) return pre + chipClock(a.t);
+    if (min >= 60) return pre + deviceClock(a.t);
     return first ? t('{n} min', { n: pre + min }) : pre + min;
   }
   function timeWords(a) {
     if (!a.t) return t('on the way');
     var min = Math.round((a.t - Date.now()) / 60000);
-    return (min <= 0 ? t('now') : t('{n} min', { n: min })) + ', ' + chipClock(a.t);
+    return minsText(min) + ', ' + deviceClock(a.t);
   }
 
   function stopPopupHtml(st) {
@@ -7668,7 +7666,7 @@
   function ttStop(s) { return stops[tt.stopIds[s]] || null; }
   function served(s) { return tt.stopPatOff[s + 1] > tt.stopPatOff[s]; }
   function instRow(inst) { var p = ttInstPat[inst], L = tt.patStopOff[p + 1] - tt.patStopOff[p]; return tt.patTimeOff[p] + (inst - tt.patInstOff[p]) * L; }
-  function relClock(sec) { return clockOf(tt.base + sec * 1000); }
+  function relClock(sec) { return deviceClock(tt.base + sec * 1000); }
 
   // Live times for every trip the feed predicts, per stop of its run (seconds from tt.base): the feed's own time,
   // else the timetable + the latest delay before it, else the timetable (the same rule as computeRouteStops).
@@ -8654,7 +8652,7 @@
         return '<button type="button" class="rt-way alt" data-rt-pick="' + esc(w.sig) + '" aria-label="' + esc(t('Use this way')) + '">' + sumHtml(w, nowS) + seqHtml(w) + firstLine(w, nowS) + '</button>';
       }).join('');
     }
-    return out + '<div class="rt-foot">' + t('Updated {time} · times live where the feed has them, ≈ estimated, or from the timetable', { time: clockOf(route.at) }) + '</div>';
+    return out + '<div class="rt-foot">' + t('Updated {time} · times live where the feed has them, ≈ estimated, or from the timetable', { time: deviceClock(route.at) }) + '</div>';
   }
   function routeBarHtml() {   // phones with the route sheet collapsed
     if (route.go && route.ways.length) return courseBannerHtml(false);   // v95: the next step
@@ -9825,7 +9823,7 @@
           if (next) {
             var mins = Math.round((next.eta - Date.now()) / 60000);
             bits.push(esc(t('next: {stop}', { stop: titleCaseBg(next.stop.name) })) + ' ' +
-              esc((next.realtime ? '' : '~') + (mins <= 0 ? t('now') : t('{n} min', { n: mins }))));
+              esc((next.realtime ? '' : '~') + minsText(mins)));
           }
           var late = delayText(delay);
           if (late) bits.push(late);
@@ -10037,7 +10035,6 @@
   var WARN_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.6H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.4M8 11.6v.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
   function fmtN(n) { return Number(n).toLocaleString('en-US'); }
   function fmtMs(t) { return String(t || '').replace(/(\d{4,})/g, function (n) { return fmtN(+n); }); }
-  function clockHM(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
   function drawOnce(id, html) {
     if (diagDrawn[id] === html) return;   // only touch the page when something changed
     diagDrawn[id] = html;
@@ -10073,7 +10070,7 @@
       ['Main way', w ? w.legs.map(function (l) { return l.kind === 'walk' ? 'walk' + (l.street ? '' : ' ≈') : ((routes[tt.patRoute[l.p]] || {}).short || '?') + (l.live && l.live.key && vehicles[l.live.key] ? ' (' + vehicles[l.live.key].d.label + ')' : ''); }).join(' › ') : '—'],
       ['Current trip', lg && lg.kind === 'ride' ? lg.tid : '—'],
       ['Screen kept on', route.go ? wakeInfo || '…' : '—'],
-      ['Last search', routeInfo.at ? clockHM(routeInfo.at) + ' · ' + fmtN(routeInfo.ms) + ' ms' : '—']
+      ['Last search', routeInfo.at ? deviceClock(routeInfo.at) + ' · ' + fmtN(routeInfo.ms) + ' ms' : '—']
     ];
   }
   // v92: today's timetable index, in one line
@@ -10178,7 +10175,7 @@
         kv('Linked to vehicles', fmtN(tuCount))
       ]),
       section('Schedule', [
-        kv('Status', staticState === 'ok' ? 'OK · ' + (staticSavedAt ? 'saved ' + clockHM(staticSavedAt) : 'downloaded')
+        kv('Status', staticState === 'ok' ? 'OK · ' + (staticSavedAt ? 'saved ' + deviceClock(staticSavedAt) : 'downloaded')
           : staticState === 'loading' ? 'Loading…' : staticState === 'empty' ? 'Empty' : 'Failed'),
         kv('Lines · trips', fmtN(Object.keys(routes).length) + ' · ' + fmtN(Object.keys(trips).length)),
         kv('Stops · shapes', fmtN(Object.keys(stops).length) + ' · ' + (shapes ? fmtN(Object.keys(shapes).length) : '…')),
@@ -16182,7 +16179,7 @@
       if (!m) return;
       setText(document.getElementById('v3IssueWhat'), issueText(m));
       setText(document.getElementById('v3IssueWhen'), t('It happened at {time}. 3D comes back by itself at {back} tomorrow, or try again now.',
-        { time: clockHM(m.t), back: clockHM(m.t + VIEW3D_RETRY_MS) }));
+        { time: deviceClock(m.t), back: deviceClock(m.t + VIEW3D_RETRY_MS) }));
       if (!issueDlg.open) issueDlg.showModal();
     }
     function retry3d() {
@@ -16222,7 +16219,7 @@
       var m = memo(), bx = document.getElementById('v3Box');
       bx.hidden = !m || !vector;
       if (m) setText(document.getElementById('v3Note'), issueText(m) + ' ' + t('It happened at {time}. 3D comes back by itself at {back} tomorrow, or try again now.',
-        { time: clockHM(m.t), back: clockHM(m.t + VIEW3D_RETRY_MS) }));
+        { time: deviceClock(m.t), back: deviceClock(m.t + VIEW3D_RETRY_MS) }));
       if (relayout) layoutRightEdge();
     }
     document.getElementById('v3Retry').onclick = retry3d;
@@ -17772,7 +17769,7 @@
       var m = memo(), rows = [];
       var st = view3d.on ? (m3 ? 'On · pitch ' + Math.round(m3.getPitch()) + '° · bearing ' + Math.round((m3.getBearing() + 360) % 360) + '°' : 'On')
         : /^image/.test(mapMode) ? 'Hidden: image map'
-        : m ? 'Paused (red dot): stopped ' + clockHM(m.t) + ' (' + m.why + (m.err ? ': ' + m.err : '') + '), back at ' + clockHM(m.t + VIEW3D_RETRY_MS) + ' tomorrow'
+        : m ? 'Paused (red dot): stopped ' + deviceClock(m.t) + ' (' + m.why + (m.err ? ': ' + m.err : '') + '), back at ' + deviceClock(m.t + VIEW3D_RETRY_MS) + ' tomorrow'
         : !/^vector/.test(mapMode) ? 'Waiting for the map' : 'Off';
       rows.push(['Status', st]);
       if (view3d.on && m3) {
@@ -17954,6 +17951,11 @@
     setText(document.getElementById('statusTxt'), s);
   }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+
+  // A clock time (HH:MM) as the rider's own device shows it: its time zone and language, 24-hour.
+  function deviceClock(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
+  // Whole minutes until something: "now" once it is due.
+  function minsText(min) { return min <= 0 ? t('now') : t('{n} min', { n: min }); }
 
   function fmtM(m) {
     if (m < 1000) return t('{n} m', { n: Math.round(m / 10) * 10 });

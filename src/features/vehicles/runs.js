@@ -22,7 +22,6 @@
   }
   // the last stop's name as riders see it ("the end of the line" when it isn't known)
   function lastStopText(v) { return titleCaseBg(lastStopName(v)) || t('the end of the line'); }
-  function clockOf(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
 
   // A best guess that reaches "your stop" only after turning round at the end of this run (picked
   // from a stop's list): the next run's route from its start up to that stop. Null otherwise.
@@ -114,7 +113,7 @@
       v.pathNote = 'At ' + lastStopName(v) + ' (end of the line)';
       if (nr) {
         var ni = trips[nr.tripId];
-        v.pathNote += ' · next run → ' + (ni.headsign || '?') + ' ≈ ' + clockOf(nr.t) + (nr.linked ? '' : ' (best guess)');
+        v.pathNote += ' · next run → ' + (ni.headsign || '?') + ' ≈ ' + deviceClock(nr.t) + (nr.linked ? '' : ' (best guess)');
         pathPreview = L.polyline(tripShapeMeta(ni).pts, {
           renderer: pathRenderer, color: d.color, weight: w.preview, opacity: 0.55,
           dashArray: '1 12', lineCap: 'round', lineJoin: 'round', interactive: false

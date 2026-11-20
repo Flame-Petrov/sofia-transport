@@ -20,6 +20,7 @@ node --test --test-reporter=tap --test-reporter-destination=tests/YYYY-MM-DD.tap
 | `tests/live-feed.test.cjs` | Checks positions every second while trip updates follow every 15 s without overlapping, learns the glide length from each vehicle's own reports, and slows checks for Data Saver, a failing feed and a hidden page. See [live feed checks](live-feed-polling.md). |
 | `tests/scope.test.cjs` | Guards the page's single shared scope: no top-level name is declared in two source files, and every worker job ships the app helpers it uses. See [the November 2026 refactor](refactor-2026-11.md). |
 | `tests/geo.test.cjs` | Pins the exact outputs of the shared distance, bearing and angle helpers. |
+| `tests/format.test.cjs` | Pins the device-time clock, the "now" / "{n} min" text and distance formatting. |
 | `tests/daylight.test.cjs` | Sun and moon positions, light levels and shadow lengths. The preview tests run on a fixed moonless day so a full moon cannot fail them. |
 
 `tests/app.cjs` loads whole production scripts into a fresh Node VM for each fixture. The tests supply the clock, decoded feed messages, storage and device interfaces. Map geometry, timetable compilation, routing, arrivals and persistence decisions run from the application source. The mesh test reads the three GLBs in `models/`.

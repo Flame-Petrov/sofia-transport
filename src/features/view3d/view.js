@@ -131,7 +131,7 @@
       if (!m) return;
       setText(document.getElementById('v3IssueWhat'), issueText(m));
       setText(document.getElementById('v3IssueWhen'), t('It happened at {time}. 3D comes back by itself at {back} tomorrow, or try again now.',
-        { time: clockHM(m.t), back: clockHM(m.t + VIEW3D_RETRY_MS) }));
+        { time: deviceClock(m.t), back: deviceClock(m.t + VIEW3D_RETRY_MS) }));
       if (!issueDlg.open) issueDlg.showModal();
     }
     function retry3d() {
@@ -171,7 +171,7 @@
       var m = memo(), bx = document.getElementById('v3Box');
       bx.hidden = !m || !vector;
       if (m) setText(document.getElementById('v3Note'), issueText(m) + ' ' + t('It happened at {time}. 3D comes back by itself at {back} tomorrow, or try again now.',
-        { time: clockHM(m.t), back: clockHM(m.t + VIEW3D_RETRY_MS) }));
+        { time: deviceClock(m.t), back: deviceClock(m.t + VIEW3D_RETRY_MS) }));
       if (relayout) layoutRightEdge();
     }
     document.getElementById('v3Retry').onclick = retry3d;
@@ -1721,7 +1721,7 @@
       var m = memo(), rows = [];
       var st = view3d.on ? (m3 ? 'On · pitch ' + Math.round(m3.getPitch()) + '° · bearing ' + Math.round((m3.getBearing() + 360) % 360) + '°' : 'On')
         : /^image/.test(mapMode) ? 'Hidden: image map'
-        : m ? 'Paused (red dot): stopped ' + clockHM(m.t) + ' (' + m.why + (m.err ? ': ' + m.err : '') + '), back at ' + clockHM(m.t + VIEW3D_RETRY_MS) + ' tomorrow'
+        : m ? 'Paused (red dot): stopped ' + deviceClock(m.t) + ' (' + m.why + (m.err ? ': ' + m.err : '') + '), back at ' + deviceClock(m.t + VIEW3D_RETRY_MS) + ' tomorrow'
         : !/^vector/.test(mapMode) ? 'Waiting for the map' : 'Off';
       rows.push(['Status', st]);
       if (view3d.on && m3) {

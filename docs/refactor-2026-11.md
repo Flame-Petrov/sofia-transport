@@ -71,3 +71,14 @@ Verify: `python build.py --check` passed against the outputs built before the ch
 Page-error collection stays in each script, because some share one error list across several pages. The untracked `tests/location-browser.py` was left alone. `.gitignore` now ignores the `__pycache__/` that importing the helper creates.
 
 Verify: every migrated script compiles and the 18 argparse scripts answer `--help`; `3d-hover`, `floating-parts` and `house-walls` (positional arguments) ran on the new set-up and wrote their shots (workspace `debug images/2026-11-20-refactor-A4-browser-support/3d-hover-partial-run/`). The full browser runs are part of the group A check.
+
+## Step A5: one clock and one "minutes" text
+
+`shared/ui/format.js` gains two helpers:
+
+- `deviceClock(t)`: a 24-hour HH:MM in the device's own time zone and language. It replaces four identical copies: `chipClock` (stops/popup.js), `clockOf` (vehicles/runs.js), `clockHM` (diagnostics/report.js, also used by the 3D pause note in view3d/view.js) and the inline clock in `etaPhrase` (stops/stops.js). Clocks keep the device's time zone on purpose: a rider travelling across zones sees their own clock. The metro station board and the timetable keep their Sofia-time formatters.
+- `minsText(min)`: "now" once due, else "{n} min". It replaces the same expression in the vehicle card (`vpMins`), the stop card's chip text, the progress widget's ETA (direction-arrows.js) and the search results' next stop. The stop card's wait column (`mins > 0 ? … : now`) keeps its own form, because it reads "now" for a missing value where the shared one would not.
+
+New `tests/format.test.cjs` pins `deviceClock`, `minsText` and `fmtM` (including the existing "1000 m" for 999 m).
+
+Verify: 95 Node tests and the build check.

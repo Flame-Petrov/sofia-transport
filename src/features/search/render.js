@@ -138,7 +138,7 @@
           if (next) {
             var mins = Math.round((next.eta - Date.now()) / 60000);
             bits.push(esc(t('next: {stop}', { stop: titleCaseBg(next.stop.name) })) + ' ' +
-              esc((next.realtime ? '' : '~') + (mins <= 0 ? t('now') : t('{n} min', { n: mins }))));
+              esc((next.realtime ? '' : '~') + minsText(mins)));
           }
           var late = delayText(delay);
           if (late) bits.push(late);

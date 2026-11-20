@@ -44,7 +44,7 @@
   }
   function vpMins(eta, timetable) {
     var min = Math.round((eta - Date.now()) / 60000);
-    return (timetable ? '~' : '') + (min <= 0 ? t('now') : t('{n} min', { n: min }));
+    return (timetable ? '~' : '') + minsText(min);
   }
 
   function vpHead(v, end, closeBtn) {
@@ -75,7 +75,7 @@
       '<div class="vp-eta">' + vpEta(r.eta, !r.realtime) + '</div></div>';
   }
   function vpMine(label, r) {
-    return '<div class="vp-mine"><div class="vp-mid"><span class="vp-lbl">' + label + ' · ' + (r.realtime ? '' : '~') + chipClock(r.eta) + '</span>' +
+    return '<div class="vp-mine"><div class="vp-mid"><span class="vp-lbl">' + label + ' · ' + (r.realtime ? '' : '~') + deviceClock(r.eta) + '</span>' +
       '<span class="vp-mname">' + esc(titleCaseBg(r.stop.name) || t('Stop')) + '</span></div>' +
       '<span class="vp-mmin">' + vpMins(r.eta, !r.realtime) + '</span></div>';
   }
@@ -113,7 +113,7 @@
         '<span class="vp-mk' + (mine ? ' mine' : '') + '" style="border-color:' + color + '"></span>' +
         '<span class="vp-mid"><span class="vp-name">' + esc(titleCaseBg(r.stop.name) || t('Stop')) + '</span></span>' +
         '<span class="vp-when"><span class="vp-min">' + vpMins(r.eta, !r.realtime) + '</span>' +
-        '<span class="vp-clock">' + (r.realtime ? '' : '~') + chipClock(r.eta) + '</span></span></button>';
+        '<span class="vp-clock">' + (r.realtime ? '' : '~') + deviceClock(r.eta) + '</span></span></button>';
     }).join('') + '</div>';
   }
   function vpNextRun(v) {
@@ -121,7 +121,7 @@
     return '<div class="vp-next">' + VP_ARROW +
       '<span class="vp-mid"><span class="vp-lbl">' + t(nr && !nr.linked ? 'Next run · best guess' : 'Next run') + '</span>' +
       '<span class="vp-name strong">→ ' + esc(ni ? (titleCaseBg(ni.headsign) || '?') : t('not known yet')) + '</span></span>' +
-      (nr ? '<span class="vp-min">' + (nr.linked ? '' : '~') + chipClock(nr.t) + '</span>' : '') + '</div>' +
+      (nr ? '<span class="vp-min">' + (nr.linked ? '' : '~') + deviceClock(nr.t) + '</span>' : '') + '</div>' +
       (v.parked ? '<div class="vp-help">' + t('The feed paused while the bus waits. It switches to the new run automatically.') + '</div>' : '');
   }
   function vehPopupHtml(v) {

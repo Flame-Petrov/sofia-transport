@@ -178,7 +178,7 @@
         return '<button type="button" class="rt-way alt" data-rt-pick="' + esc(w.sig) + '" aria-label="' + esc(t('Use this way')) + '">' + sumHtml(w, nowS) + seqHtml(w) + firstLine(w, nowS) + '</button>';
       }).join('');
     }
-    return out + '<div class="rt-foot">' + t('Updated {time} · times live where the feed has them, ≈ estimated, or from the timetable', { time: clockOf(route.at) }) + '</div>';
+    return out + '<div class="rt-foot">' + t('Updated {time} · times live where the feed has them, ≈ estimated, or from the timetable', { time: deviceClock(route.at) }) + '</div>';
   }
   function routeBarHtml() {   // phones with the route sheet collapsed
     if (route.go && route.ways.length) return courseBannerHtml(false);   // v95: the next step

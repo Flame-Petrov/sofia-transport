@@ -6,7 +6,6 @@
   var WARN_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.6H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.4M8 11.6v.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
   function fmtN(n) { return Number(n).toLocaleString('en-US'); }
   function fmtMs(t) { return String(t || '').replace(/(\d{4,})/g, function (n) { return fmtN(+n); }); }
-  function clockHM(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
   function drawOnce(id, html) {
     if (diagDrawn[id] === html) return;   // only touch the page when something changed
     diagDrawn[id] = html;
@@ -42,7 +41,7 @@
       ['Main way', w ? w.legs.map(function (l) { return l.kind === 'walk' ? 'walk' + (l.street ? '' : ' ≈') : ((routes[tt.patRoute[l.p]] || {}).short || '?') + (l.live && l.live.key && vehicles[l.live.key] ? ' (' + vehicles[l.live.key].d.label + ')' : ''); }).join(' › ') : '—'],
       ['Current trip', lg && lg.kind === 'ride' ? lg.tid : '—'],
       ['Screen kept on', route.go ? wakeInfo || '…' : '—'],
-      ['Last search', routeInfo.at ? clockHM(routeInfo.at) + ' · ' + fmtN(routeInfo.ms) + ' ms' : '—']
+      ['Last search', routeInfo.at ? deviceClock(routeInfo.at) + ' · ' + fmtN(routeInfo.ms) + ' ms' : '—']
     ];
   }
   // v92: today's timetable index, in one line
@@ -147,7 +146,7 @@
         kv('Linked to vehicles', fmtN(tuCount))
       ]),
       section('Schedule', [
-        kv('Status', staticState === 'ok' ? 'OK · ' + (staticSavedAt ? 'saved ' + clockHM(staticSavedAt) : 'downloaded')
+        kv('Status', staticState === 'ok' ? 'OK · ' + (staticSavedAt ? 'saved ' + deviceClock(staticSavedAt) : 'downloaded')
           : staticState === 'loading' ? 'Loading…' : staticState === 'empty' ? 'Empty' : 'Failed'),
         kv('Lines · trips', fmtN(Object.keys(routes).length) + ' · ' + fmtN(Object.keys(trips).length)),
         kv('Stops · shapes', fmtN(Object.keys(stops).length) + ' · ' + (shapes ? fmtN(Object.keys(shapes).length) : '…')),

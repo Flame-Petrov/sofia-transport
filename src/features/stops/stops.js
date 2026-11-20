@@ -14,7 +14,7 @@
 
   function etaPhrase(ms) {
     var min = Math.round((ms - Date.now()) / 60000);
-    var clock = new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    var clock = deviceClock(ms);
     return (min <= 0 ? t('now') : t('in {n} min', { n: min })) + ' · ' + clock;
   }
   function gtfsSec(x) {

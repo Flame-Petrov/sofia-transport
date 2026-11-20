@@ -48,19 +48,18 @@
   }
 
   // Chip text: the first chip of a card carries the unit; ≥ 60 min shows the (24-hour) clock time
-  function chipClock(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
   var metroClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Sofia', hour: '2-digit', minute: '2-digit' });
   function chipTime(a, first) {
     if (!a.t) return t('on the way');
     var min = Math.round((a.t - Date.now()) / 60000), pre = a.kind === 'est' ? '~' : '';
     if (min <= 0) return t('now');
-    if (min >= 60) return pre + chipClock(a.t);
+    if (min >= 60) return pre + deviceClock(a.t);
     return first ? t('{n} min', { n: pre + min }) : pre + min;
   }
   function timeWords(a) {
     if (!a.t) return t('on the way');
     var min = Math.round((a.t - Date.now()) / 60000);
-    return (min <= 0 ? t('now') : t('{n} min', { n: min })) + ', ' + chipClock(a.t);
+    return minsText(min) + ', ' + deviceClock(a.t);
   }
 
   function stopPopupHtml(st) {

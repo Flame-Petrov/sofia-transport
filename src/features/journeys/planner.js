@@ -38,7 +38,7 @@
   function ttStop(s) { return stops[tt.stopIds[s]] || null; }
   function served(s) { return tt.stopPatOff[s + 1] > tt.stopPatOff[s]; }
   function instRow(inst) { var p = ttInstPat[inst], L = tt.patStopOff[p + 1] - tt.patStopOff[p]; return tt.patTimeOff[p] + (inst - tt.patInstOff[p]) * L; }
-  function relClock(sec) { return clockOf(tt.base + sec * 1000); }
+  function relClock(sec) { return deviceClock(tt.base + sec * 1000); }
 
   // Live times for every trip the feed predicts, per stop of its run (seconds from tt.base): the feed's own time,
   // else the timetable + the latest delay before it, else the timetable (the same rule as computeRouteStops).
