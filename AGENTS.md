@@ -29,6 +29,9 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 ## Current roadmap and handoff
 
+**2026-11-20 — [Refactor, release 111](docs/refactor-2026-11.md).** A behaviour-preserving clean-up on the `refactor-2026-11` branch, one commit per step, not pushed (the rider merges). Release 110 stays untouched as the comparison baseline. Order: step 0 (tests), A (cleanup), B (3D drawing duplication), D (performance), then C (failure-path fixes), then E (structure, one area at a time). Done so far:
+- Step 0: `tests/daylight.test.cjs` runs its preview tests on a fixed moonless day (it failed near a full moon); new `tests/scope.test.cjs` (no top-level name in two files; worker jobs ship their helpers) and `tests/geo.test.cjs`; `LOCAL_RELEASE` is 111. 92 Node tests and the build check pass.
+
 **2026-11-19 — [The vehicle list and the menu close each other](docs/ux-review-109.md#hiding-the-results-list-2026-11-19).**
 
 The rider asked: “when the list of vehicles is open the searchbar dropdown should not be able to open – when we open one dropdown menu it should close the other one … vice versa”.
@@ -170,7 +173,7 @@ Not verified: a physical PC mouse on a real GPU and a physical Android or iPhone
 | Language and texts | `shared/ui/i18n.js`, `features/language/` | each feature's `strings-bg.js`; [language guide](docs/language.md) |
 | Diagnostics and performance | `features/diagnostics/report.js`, `features/diagnostics/performance.js` | The feature producing the reported value |
 
-**Release workflow.** The workspace launcher serves the numbered release (110) at `/`. The hosted artifact is `index.html`. Both are built from the same source. For phone or CDN-dependent checks, report which interactions actually ran.
+**Release workflow.** The workspace launcher serves the numbered release (111) at `/`. The hosted artifact is `index.html`. Both are built from the same source. For phone or CDN-dependent checks, report which interactions actually ran.
 
 **Next work.** Existing vehicle, stop, and journey files still share some application-scope state. When a task touches one of these boundaries, migrate the affected operation behind its owner's API, update callers together, and verify a live refresh. Keep unrelated migrations separate.
 

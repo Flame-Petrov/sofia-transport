@@ -1,6 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { app } = require('./app.cjs');
+const { app, fixedDate } = require('./app.cjs');
+
+// The preview tests below run on a fixed day: preview() keeps today's date, and on a night with a high,
+// bright moon (around a full moon) the moon's own shadows pass the "dark" threshold.
+const MOONLESS_DAY = { clearInterval() {}, Date: fixedDate('2026-11-11T10:00:00Z') };
 
 const { daylight } = app(['shared/map/daylight'], { clearInterval() {} });
 const at = iso => daylight.at(Date.parse(iso));
@@ -95,7 +99,7 @@ test('dusk dims the scene around sunset and is absent at noon and deep night', (
 });
 
 test('a low sun stretches shadows to at most three heights', () => {
-  const { daylight: clock, shadows } = app(['shared/map/daylight', 'features/view3d/shadows'], { clearInterval() {} });
+  const { daylight: clock, shadows } = app(['shared/map/daylight', 'features/view3d/shadows'], MOONLESS_DAY);
   clock.setEnabled(true);
   clock.preview(12 * 60);
   const s = clock.state(), noon = Math.hypot(...shadows.reach()), real = 1 / Math.tan(s.sunAlt * Math.PI / 180);
@@ -108,7 +112,7 @@ test('a low sun stretches shadows to at most three heights', () => {
 });
 
 test('ground shadows exist only with the cycle on, in direct light and on flat ground', () => {
-  const { daylight: clock, shadows } = app(['shared/map/daylight', 'features/view3d/shadows'], { clearInterval() {} });
+  const { daylight: clock, shadows } = app(['shared/map/daylight', 'features/view3d/shadows'], MOONLESS_DAY);
   assert.equal(shadows.strength(null), 0);
   clock.setEnabled(true);
   clock.preview(12 * 60);
