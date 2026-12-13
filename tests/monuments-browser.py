@@ -38,7 +38,7 @@ with sync_playwright() as pw:
     browser = launch(pw)
     size = {'width': 390, 'height': 844} if args.phone else {'width': 1100, 'height': 760}
     html = (RELEASE if args.standalone else root / 'index.html').read_text(encoding='utf-8')
-    html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
+    html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
     start = '  // ---------- Start ----------'
     html = html.replace(start, 'window.qaMode=()=>mapMode; window.qaFlat=map; window.qaTrees=trees;\n' + start)
     report = {}

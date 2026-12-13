@@ -39,7 +39,7 @@
     var src = vectorSource(style);
     if (!src) return Promise.resolve();
     var b = map.getBounds(), urls = [];
-    var zFrom = sourceZoom(src, map.getZoom()), zTo = src.maxzoom ?? 14;   // style zoom = Leaflet − 1
+    var zFrom = sourceZoom(src, map.getZoom()), zTo = src.maxzoom ?? 14;   // style zoom = UI − 1
     var tpl = 'https://' + src.tiles[0].replace(/^ofm:\/\//, '');
     for (var z = zFrom; z <= zTo; z++) {
       var n = Math.pow(2, z) - 1;

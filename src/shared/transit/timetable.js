@@ -314,7 +314,7 @@
   function buildTimetable(T, id) {
     var base = noonMinus12(T), yesterday = ymd(base - 12 * 3600e3);
     var days = [T, id, base, yesterday, (noonMinus12(yesterday) - base) / 1000];
-    // Stop objects can have Leaflet markers attached by the time a build starts.
+    // Stop objects can have map markers attached by the time a build starts.
     var locations = {};
     Object.values(stops).forEach(function (s) { locations[s.id] = { id: s.id, lat: s.lat, lon: s.lon }; });
     return runArchiveJob([zipEntry, zipLines, inSlices, csvHead, hmsSec, ttMark, ttBuild, ttFootpaths,

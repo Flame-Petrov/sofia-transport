@@ -40,7 +40,7 @@
 
     var stopZ = searchStops !== null ? 11 : STOP_ZOOM;
     var vector = /^vector/.test(mapMode), image = /^image/.test(mapMode);
-    // the vector map is drawn one zoom level below Leaflet's (512 px tiles), so style zoom N shows at Leaflet zoom N + 1
+    // the vector map is drawn one zoom level below the UI (512 px tiles), so style zoom N shows at UI zoom N + 1
     var bldZ = vector && buildingMinZoom !== null ? buildingMinZoom + 1 : null;
     if (view3d.on) bldZ = VIEW3D_BUILDING_ZOOM;   // v100: the 3D map's own buildings
     perfSet(pf.pfZoom, (phone ? 'z ' : 'zoom ') + z.toFixed(2) + cam3);

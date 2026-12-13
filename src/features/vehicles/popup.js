@@ -10,7 +10,7 @@
   var VP_DOT = '<i class="vp-dot" aria-hidden="true"></i>';
   var VP_ARROW = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h11M10 5l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var VP_CLOSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="#6B6668" stroke-width="1.7" stroke-linecap="round" d="M2.5 2.5l11 11M13.5 2.5l-11 11"/></svg>';
-  // v100: the card is 388 px wide (content 349 + 1 that Leaflet adds, 2 × 17 px margin, its edge), narrower only if the screen
+  // v100: the card is 388 px wide (content 350, 2 × 17 px margin, its edge), narrower only if the screen
   // can't hold that (it is --ui times that on screen). Its pointer's tip is VP_GAP below the vehicle's spot:
   // the round marker's radius + 4 px.
   function vpW() { return Math.max(240, Math.min(349, Math.floor((window.innerWidth - 16) / ui) - 39)); }
@@ -170,8 +170,6 @@
     }, { closeButton: false, className: 'veh-pop vp-below', minWidth: VP_W, maxWidth: VP_W });
     placeBelow(marker.getPopup());
     marker.on('popupclose', function () { v.allStops = false; });
-    shrinkOnClose(marker.getPopup());
-    marker.on('popupopen', function () { resetShrink(marker.getPopup().getElement()); });
     // v101 (3D view): while the 3D map is open, the card opens there
     var openPopup = marker.openPopup;
     marker.openPopup = function () {
@@ -179,20 +177,13 @@
       return openPopup.apply(this, arguments);
     };
   }
-  // Leaflet's popups sit above their spot, placed by their bottom edge. This one is placed by its top edge,
-  // VP_GAP below the spot, and "keep it on the screen" checks the card below the spot with the marker above.
   function placeBelow(popup) {
     popup._updatePosition = function () {
-      if (!this._map) return;
-      // at the exact (fractional) spot, like the tracked vehicle's marker (v90): rounded, the card shook by up to
-      // half a pixel against the gliding follow camera
-      var pos = this._map.project(this._latlng)._subtract(this._map.getPixelOrigin()), offset = L.point(0, Math.round(VP_GAP * ui)), anchor = this._getAnchor();
-      if (this._zoomAnimated) L.DomUtil.setPosition(this._container, pos.add(anchor));
-      else offset = offset.add(pos).add(anchor);
-      this._containerTop = offset.y;
-      this._containerLeft = -Math.round(this._containerWidth / 2) + offset.x;
-      var s = this._container.style;
-      s.top = offset.y + 'px'; s.bottom = 'auto'; s.left = this._containerLeft + 'px';
+      L.DomUtil.setPosition(this._container, map.latLngToLayerPoint(this._latlng));
+      this._containerTop = Math.round(VP_GAP * ui);
+      this._containerLeft = -Math.round(this._containerWidth / 2);
+      this._container.style.top=this._containerTop+'px';
+      this._container.style.left=this._containerLeft+'px';
     };
     popup._adjustPan = function () {
       if (!this.options.autoPan || !this._map || !this._container) return;
@@ -280,21 +271,9 @@
     var was = vpCard.options.autoPan;
     vpCard.options.autoPan = true; vpCard._adjustPan(); vpCard.options.autoPan = was;
   }
-  // However a vehicle popup closes (tap outside, its close button, Stop, Follow from a stop…) it shrinks
-  // back into its vehicle in 0.3 s instead of Leaflet's fade-out. Leaflet's onRemove still runs (events,
-  // 'popupclose'); only the removal of the element waits for the animation.
+  // The overlay removes the card after its close animation.
   var SHRINK_MS = 300, reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  // v90: with the system's "reduce motion" setting, camera moves jump instead of flying or gliding (WCAG 2.3.3;
-  // MapLibre does this by itself, Leaflet doesn't). Covers every flight, pan and coast after a drag.
-  if (reduceMotion) {
-    map.flyTo = function (c, z) { return this.setView(c, z, { animate: false }); };
-    map.flyToBounds = function (b, o) { return this.fitBounds(b, L.extend({}, o, { animate: false })); };
-    var plainPanBy = map.panBy;
-    map.panBy = function (off, o) { return plainPanBy.call(this, off, L.extend({}, o, { animate: false })); };
-  }
-  // v90: how long a flight takes, from how far it goes: Leaflet's own natural length (0.8 s per "screenful" of
-  // its zoom-out-and-in path, van Wijk & Nuij), kept to 0.5–1.0 s. Before, every flight took a fixed 0.6–0.8 s:
-  // fine for short hops, a lurch for long ones.
+  // Scale duration with the distance travelled and zoom, between 0.5 and 1 s.
   function flyDur(center, zoom) {
     var z0 = map.getZoom(), size = map.getSize(), w0 = Math.max(size.x, size.y), w1 = w0 * map.getZoomScale(z0, zoom);
     var u1 = map.project(L.latLng(center), z0).distanceTo(map.project(map.getCenter(), z0));
@@ -309,30 +288,6 @@
     }
     return isFinite(S) ? Math.max(0.5, Math.min(1.0, 0.8 * S)) : 0.6;
   }
-  function shrinkOnClose(popup) {
-    var onRemove = popup.onRemove;
-    popup.onRemove = function (map) {
-      var el = this._container, ll = this._latlng;
-      onRemove.call(this, map);
-      if (reduceMotion || !map._fadeAnimated || !el || !el.parentNode || !ll) return;   // Leaflet's own removal
-      clearTimeout(this._removeTimeout);
-      L.DomUtil.setOpacity(el, 1);
-      var at = map.latLngToContainerPoint(ll), mr = map.getContainer().getBoundingClientRect();
-      ['.leaflet-popup-content-wrapper', '.leaflet-popup-tip-container'].forEach(function (sel) {
-        var part = el.querySelector(sel);
-        if (!part) return;
-        var r = part.getBoundingClientRect();
-        part.style.transformOrigin = (mr.left + at.x - r.left) + 'px ' + (mr.top + at.y - r.top) + 'px';
-      });
-      L.DomUtil.addClass(el, 'vp-into');
-      this._removeTimeout = setTimeout(function () { L.DomUtil.remove(el); resetShrink(el); }, SHRINK_MS);
-    };
-  }
-  function resetShrink(el) {
-    if (!el || !L.DomUtil.hasClass(el, 'vp-into')) return;
-    L.DomUtil.removeClass(el, 'vp-into');
-    el.querySelectorAll('.leaflet-popup-content-wrapper, .leaflet-popup-tip-container').forEach(function (part) { part.style.transformOrigin = ''; });
-  }
   // refresh an open vehicle popup (on feed updates, route stops, follow changes); rebuilt only if changed
   function refreshVehPopup(v) {
     if (!v || !v.popEl) return;
@@ -341,7 +296,7 @@
     if (!mk) return;
     var list = v.popEl.querySelector('.vp-list'), top = list ? list.scrollTop : 0;
     if (patchVeh(v.popEl, v)) {
-      mk.getPopup().update();   // new size; Leaflet re-attaches the element, so keep the list where it was
+      mk.getPopup().update();   // keep the list in place when the content changes
       list = v.popEl.querySelector('.vp-list');
       if (list && top) list.scrollTop = top;
     }
@@ -370,14 +325,7 @@
     if (!v.pill) {
       v.k = iconKey(v.d);
       v.pill = L.marker(v.pos || [v.d.lat, v.d.lon], { icon: iconFor(v.d), keyboard: false });
-      // the tracked vehicle's label is placed at its exact position (others on whole pixels), so with the
-      // follow camera gliding by fractions of a pixel it stays perfectly still and sharp on screen
-      v.pill.update = function () {
-        if (this._icon && this._map) {
-          this._setPos(v === selected ? exactLayerPoint(this._latlng) : this._map.latLngToLayerPoint(this._latlng));
-        }
-        return this;
-      };
+      v.pill.vehicle = v;
       bindVehPopup(v, v.pill);
       if (isSel(v.d)) v.pill.setZIndexOffset(3000);
       else if (routeVeh[v.d.key]) v.pill.setZIndexOffset(2000);   // v99
@@ -392,9 +340,10 @@
     if (!v) {
       v = vehicles[d.key] = { d: d, dotInMap: false, pillInMap: false };
       v.dot = L.circleMarker([d.lat, d.lon], {
-        renderer: canvas, radius: 5, weight: 1.5, color: '#fff', fillColor: d.color, fillOpacity: 1,
+        radius: 5, weight: 1.5, color: '#fff', fillColor: d.color, fillOpacity: 1,
         bubblingMouseEvents: false
       });
+      v.dot.vehicle = v;
       bindVehPopup(v, v.dot);
       hookSelect(v, v.dot);
       hookHover(v, v.dot);

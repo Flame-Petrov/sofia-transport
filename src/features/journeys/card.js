@@ -220,7 +220,7 @@
       keepTop(v);
     }
     document.getElementById('map').classList.toggle('rt-dim', Object.keys(next).length > 0);
-    if (canvas._container) L.DomUtil.addClass(canvas._container, 'veh-dots');
+    flatFleet.changed();
     if (changed) render(false);
   }
   function renderRoute() {
@@ -241,7 +241,7 @@
       card.hidden = false;
     }
   }
-  // the card's buttons (capture: Leaflet stops clicks inside popups from bubbling)
+  // the card's buttons (capture clicks inside popups)
   document.addEventListener('click', function (e) {
     var t = e.target && e.target.closest && e.target.closest('[data-rt-close],[data-rt-pick],[data-rt-open],[data-rt-go],[data-rt-me]');
     if (!t) return;

@@ -26,7 +26,7 @@ start = '  // ---------- Start ----------'
 fit = '  function fitStopCard(el) {'
 assert start in html and fit in html
 html = html.replace(fit, fit + ' if (window.NOFIT) return;')
-html = html.replace(start, 'window.qa={map:map};\n' + start)
+html = html.replace(start, 'window.qa={map:map, fleet:()=>Object.keys(vehicles).length};\n' + start)
 
 GAP = 12
 report, errors, n = {'release': RELEASE.name, 'runs': []}, [], [0]
@@ -52,7 +52,7 @@ def run(browser, w, h, nofit):
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(tag + ': ' + str(e)))
     page.goto(base + '/')
-    page.wait_for_function('window.qa && document.querySelectorAll(".leaflet-marker-icon").length > 20', timeout=90000)
+    page.wait_for_function('window.qa && qa.fleet() > 20', timeout=90000)
     page.wait_for_timeout(3000)
     if nofit: page.evaluate('window.NOFIT = true')
     # Cherni vrah at Lyubotran (the rider's screenshot), then NDK: stops with many lines

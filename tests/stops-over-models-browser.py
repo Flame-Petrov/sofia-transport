@@ -72,7 +72,7 @@ anchor = '    view3d.counts = function () {'
 assert html.count(anchor) == 1, 'view3d.counts not found'
 html = html.replace(anchor, hooks, 1)
 start = '  // ---------- Start ----------'
-html = html.replace(start, 'window.qa = {map: map};\n' + start)
+html = html.replace(start, 'window.qa = {map: map, fleet:()=>Object.keys(vehicles).length};\n' + start)
 
 # busy stops on tram and bus lines (lat, lon, bearing)
 SPOTS = [(42.6967, 23.3212, 150), (42.6852, 23.3190, 200), (42.6936, 23.3343, 30), (42.6992, 23.3214, 0),
@@ -98,7 +98,7 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda e: report['errors'].append(str(e)))
     page.set_default_timeout(30000)
     page.goto(base + '/')
-    page.wait_for_function('window.qa && document.querySelectorAll(".leaflet-marker-icon").length > 20', timeout=90000)
+    page.wait_for_function('window.qa && qa.fleet() > 20', timeout=90000)
     page.wait_for_function('!document.getElementById("loader") || getComputedStyle(document.getElementById("loader")).display === "none"', timeout=60000)
     page.evaluate('qa.map.setView([42.6967, 23.3212], 17, {animate: false})')
     page.wait_for_timeout(1500)

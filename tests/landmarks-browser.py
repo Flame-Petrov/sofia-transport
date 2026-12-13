@@ -45,7 +45,7 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' and 'api/v1' not in m.text and '503' not in m.text else None)
     html = (RELEASE if args.standalone else root / 'index.html').read_text(encoding='utf-8')
-    html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
+    html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
     start = '  // ---------- Start ----------'
     html = html.replace(start, 'window.qaMode=()=>mapMode; window.qaFlat=map; window.qaDay=daylight; window.qaShadows=shadows;\n' + start)
     page.route(base + '/', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))

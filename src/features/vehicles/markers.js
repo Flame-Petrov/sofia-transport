@@ -33,23 +33,9 @@
   function iconKey(d) { return d.shown + '|' + d.color + '|' + (typeof d.bearing === 'number' ? Math.round(d.bearing / 10) : '-') + (isSel(d) ? '|sel' : '') + (isParked(d) ? '|p' : '') + (routeVeh[d.key] ? '|m' + routeVeh[d.key].tag : ''); }
   function isParked(d) { var v = vehicles[d.key]; return !!(v && v.parked); }
   function isSel(d) { return !!(selected && selected.d.key === d.key); }
-  // The tracked vehicle is drawn bigger (label 1.6×, dot larger) and on top of the others
-  // v90: the tracked vehicle is placed at its exact (fractional) position. Leaflet rounds markers to whole
-  // pixels, so while the follow camera held the vehicle's exact point still, its drawn icon crept and then
-  // jumped 1 px (3.5 device px on a phone) every few frames. Only this vehicle: rounding keeps the rest crisp.
-  function exactProject() { this._point = this._map.project(this._latlng)._subtract(this._map.getPixelOrigin()); this._updateBounds(); }
-  function exactUpdate() {
-    if (this._icon && this._map) this._setPos(this._map.project(this._latlng)._subtract(this._map.getPixelOrigin()));
-    return this;
-  }
+  // The selected vehicle always uses a full label, even at overview zoom.
   function markVehicle(v, on) {
     if (!v) return;
-    if (on) { v.dot._project = exactProject; if (v.pill) v.pill.update = exactUpdate; }
-    else { delete v.dot._project; if (v.pill) delete v.pill.update; }
-    cancelAnimationFrame(v.dot._tween);   // a hover animation must not undo this
-    v.dot.setRadius(v.dot._hovered ? (on ? 12 : 9) : (on ? 9 : 5));
-    v.dot.setStyle({ weight: on ? 3 : 1.5 });
-    if (on && v.dotInMap) v.dot.bringToFront();
     if (v.pill) {
       v.k = iconKey(v.d);
       v.pill.setIcon(iconFor(v.d));

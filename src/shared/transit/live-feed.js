@@ -49,7 +49,7 @@
   // `arrived` is when this file came in. A vehicle's `seenAt` is when its last new report came in.
   function applyPositions(msg, arrived) {
     unresolvedPositions = [];
-    var seen = {}, gaps = [];
+    var seen = {}, gaps = [], membership = false, changed = [];
     tripToVeh = {}; vehByLabel = {};
     (msg.entity || []).forEach(function (ent) {
       if (ent.is_deleted || !ent.vehicle || !ent.vehicle.position) return;
@@ -61,6 +61,17 @@
       if (d.via !== 'position' || !trips[d.tripRef]) unresolvedPositions.push(ent);
       var old = vehicles[d.key], fresh = !!(old && d.ts && old.d.ts && d.ts > old.d.ts);
       if (fresh && old.seenAt && arrived) gaps.push(arrived - old.seenAt);
+      var before = old && old.d;
+      if (!before || staleFeed || old.parked || before.line !== d.line || before.type !== d.type ||
+          before.label !== d.label || before.plate !== d.plate || before.color !== d.color || before.tripRef !== d.tripRef) {
+        membership = true;
+      } else {
+        // A new file usually contains the same report for most vehicles.
+        var same = true;
+        for (var field in d) if (before[field] !== d[field]) { same = false; break; }
+        if (same) return;
+        changed.push(old);
+      }
       upsert(d);
       if (fresh && arrived) old.seenAt = arrived;
     });
@@ -69,13 +80,16 @@
       var v = vehicles[k];
       if (v.d.metroPlan) return;
       if (seen[k]) { if (v.parked) setParked(v, false); return; }
+      if (!v.parked) membership = true;
       if (v.parked ? Date.now() - v.parkedSince < PARK_MAX_MS : nearEndOfRun(v)) { setParked(v, true); return; }
       dotLayer.removeLayer(v.dot);
       v.dotInMap = false;
       if (v.pill) { pillLayer.removeLayer(v.pill); v.pillInMap = false; }
       forgetMotion(v);
       delete vehicles[k];
+      membership = true;
     });
+    return {membership:membership, changed:changed};
   }
 
   // Moves are planned to last until the vehicle's next report arrives (motion.js). That is the time
@@ -118,7 +132,7 @@
     });
     return changed;
   }
-  function refreshFeedViews(fleetChanged) {
+  function refreshFeedViews(fleetChanged, changes) {
     if (selected) {
       if (vehicles[selected.d.key] === selected) {
         if (shapes && (!flow || flow.m !== routeMetaFor(selected.d) || atEndOfRun(selected))) {
@@ -128,7 +142,17 @@
       } else deselect();
     }
     if (fleetChanged) render(false);
-    else renderStops();
+    else {
+      if (changes && changes.length) {
+        if (view3d.on) view3d.vehicleSceneChanged();
+        else {
+          var view = flatMarkerView();
+          changes.forEach(function (v) { if (v.filterMatch) updateFlatVehicle(v, view); });
+        }
+      }
+      renderStops();
+      renderFeedStatus();
+    }
     refreshStopViews();
     renderDiag();
     if (route) renderRoute();
@@ -179,8 +203,11 @@
         if (staleFeed) staleUpdates++;
         lastNewDataAt = arrived;
         try {
-          applyPositions(msg, arrived);
-          refreshFeedViews(true);
+          var delta = applyPositions(msg, arrived);
+          // Search results and clustered cells also depend on current positions.
+          var full = force || !delta || delta.membership || !!q.value || !!clusterHas ||
+            (!view3d.on && map.getZoom() < CLUSTER_ZOOM);
+          refreshFeedViews(full, delta && delta.changed);
         } catch (e) { reportAppError('Showing the vehicle positions', e); }   // the data arrived: the feed is fine
         finally { staleFeed = false; }
         maybeRefreshTripUpdates(force);

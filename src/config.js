@@ -33,7 +33,7 @@
   var LABEL_MAX  = 80;   // …or at any zoom when a search leaves this few vehicles
   var BUILDING_3D_ZOOM = 17;   // vector map: 3D buildings from this zoom, flat buildings below it
   // v100: the 3D view (a second, tilted MapLibre map opened with the 3D button; see "3D view" further down).
-  // Zoom levels are Leaflet's, as everywhere else (the MapLibre map itself runs one level lower).
+  // Zoom levels use 256 px tiles (the MapLibre map itself runs one level lower).
   var VIEW3D_PITCH = 55;              // tilt when 3D opens (degrees)
   var VIEW3D_MAX_PITCH = 60;          // most tilt allowed (MapLibre calls more than 60° experimental)
   var MAP_DPR_MAX = 2;                // WebGL drawing-buffer cap (phone layouts use 1.5)
@@ -42,7 +42,6 @@
   var VIEW3D_BUILDING_OPACITY = 0.75; // a little see-through, so vehicles and lines behind buildings still show
   var VIEW3D_RETRY_MS = 864e5;        // after the 3D map ran out of memory on this device, its button is hidden this long
   var VIEW3D_VEH_HZ = 15;             // Fleet membership and near labels. Moving meshes update every frame.
-  var VIEW3D_FREE_2D = false;         // v101: free the 2D vector map while 3D is open (less graphics memory, ~1 s to redraw on return)
   var VIEW3D_TERRAIN = false;         // v103: the terrain switch's default (hills and Vitosha from Mapterhorn's free elevation tiles)
   var VIEW3D_TURN_DEG_S = 90;         // v102: heading-up cameras turn at most this fast (degrees a second), so corners never swing
   var view3d = { on: false };         // filled in by the 3D section; the 2D code asks view3d.on

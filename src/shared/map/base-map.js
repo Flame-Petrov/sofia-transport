@@ -1,57 +1,44 @@
   // ---------- Map ----------
   var sofiaCenter = [42.6977, 23.3219], overviewZoom = 13;
-  var map = L.map('map', {
-    zoomControl: false, preferCanvas: true, maxZoom: 19,
-    zoomSnap: L.Browser.touch ? 0 : 1   // keep the scale where the rider lifts their fingers
-  }).setView(sofiaCenter, overviewZoom);
-  // release 109: on touch screens (pinch zooms) the + / − buttons are hidden by CSS (.leaflet-control-zoom in theme.css)
-  L.control.zoom({ position: 'bottomright', zoomInTitle: t('Zoom in'), zoomOutTitle: t('Zoom out') }).addTo(map);
-  // Your location (v75): added after the zoom buttons, so Leaflet stacks it right above them.
-  // What the taps do is in the "Your location" section further down (locButton).
+  var map = createViewport(document.getElementById('map'),sofiaCenter,overviewZoom);
+  var vectorMap = null;
+  var zoomBox = map.addControl(L.DomUtil.create('div','leaflet-control leaflet-bar leaflet-control-zoom'));
+  ['in','out'].forEach(function (key,i) {
+    var a=L.DomUtil.create('a','leaflet-control-zoom-'+key,zoomBox);
+    a.href='#';a.setAttribute('role','button');a.textContent=i?'\u2212':'+';
+    a.title=t(i?'Zoom out':'Zoom in');a.setAttribute('aria-label',a.title);
+    a.onclick=function(e){e.preventDefault();if(i)map.zoomOut();else map.zoomIn();};
+  });
   var locBox = (function () {
-    var C = L.Control.extend({
-      options: { position: 'bottomright' },
-      onAdd: function () {
-        var box = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-locate');
-        var a = L.DomUtil.create('a', '', box);
-        a.href = '#'; a.setAttribute('role', 'button');
-        a.title = t('Show my location'); a.setAttribute('aria-label', t('Show my location'));
-        a.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/>' +
-          '<path d="M12 1.5V5M12 19v3.5M1.5 12H5M19 12h3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
-          '<circle class="lc-in" cx="12" cy="12" r="3.2" fill="currentColor"/></svg>';
-        L.DomEvent.disableClickPropagation(box);
-        L.DomEvent.on(a, 'click', function (e) { L.DomEvent.preventDefault(e); locButton(); });
-        return box;
-      }
-    });
-    return new C().addTo(map).getContainer();
+    var box = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-locate');
+    var a = L.DomUtil.create('a', '', box);
+    a.href = '#'; a.setAttribute('role', 'button');
+    a.title = t('Show my location'); a.setAttribute('aria-label', t('Show my location'));
+    a.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/>' +
+      '<path d="M12 1.5V5M12 19v3.5M1.5 12H5M19 12h3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+      '<circle class="lc-in" cx="12" cy="12" r="3.2" fill="currentColor"/></svg>';
+    a.addEventListener('click', function (e) { e.preventDefault(); locButton(); });
+    return map.addControl(box);
   })();
   // v100: above it, the compass needle (only while 3D is open: tap = north up) and the 3D / 2D button (only on
-  // the vector map). Leaflet stacks each new bottom-right control on top of the previous ones.
+  // the vector map). New controls stack above the previous ones.
   function roundButton(cls, title, html, onTap) {
-    var C = L.Control.extend({
-      options: { position: 'bottomright' },
-      onAdd: function () {
-        var box = L.DomUtil.create('div', 'leaflet-control ' + cls);
-        var bar = box;
-        if (cls === 'leaflet-control-north') {
-          box.inert = true;
-          bar = L.DomUtil.create('div', 'leaflet-bar', box);
-        } else {
-          box.classList.add('leaflet-bar');
-          box.hidden = cls === 'leaflet-control-3d';
-        }
-        var a = L.DomUtil.create('a', '', bar);
-        a.href = '#'; a.setAttribute('role', 'button'); a.title = t(title); a.setAttribute('aria-label', t(title));
-        a.innerHTML = html;
-        L.DomEvent.disableClickPropagation(box);
-        L.DomEvent.on(a, 'click', function (e) { L.DomEvent.preventDefault(e); onTap(); });
-        return box;
-      }
-    });
-    return new C().addTo(map).getContainer();
+    var box = L.DomUtil.create('div', 'leaflet-control ' + cls);
+    var bar = box;
+    if (cls === 'leaflet-control-north') {
+      box.inert = true;
+      bar = L.DomUtil.create('div', 'leaflet-bar', box);
+    } else {
+      box.classList.add('leaflet-bar');
+      box.hidden = cls === 'leaflet-control-3d';
+    }
+    var a = L.DomUtil.create('a', '', bar);
+    a.href = '#'; a.setAttribute('role', 'button'); a.title = t(title); a.setAttribute('aria-label', t(title));
+    a.innerHTML = html;
+    a.addEventListener('click', function (e) { e.preventDefault(); onTap(); });
+    return map.addControl(box);
   }
-  roundButton('leaflet-control-recenter', 'Recenter map on Sofia',
+  var recenterBox = roundButton('leaflet-control-recenter', 'Recenter map on Sofia',
     '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><circle cx="12" cy="12" r="2"/></svg>',
     function () {
       if (following) setFollow(false);
@@ -66,15 +53,11 @@
   // release 109: on phones the map credits fold behind an (i) button next to them, so their small links need no precise
   // tapping and they don't cover the map; a tap shows them, another tap (or a tap on the map) hides them again.
   (function () {
-    var C = L.Control.extend({
-      options: { position: 'bottomright' },
-      onAdd: function () {
         var box = L.DomUtil.create('div', 'leaflet-control leaflet-control-credits');
         var b = L.DomUtil.create('button', '', box);
         b.type = 'button'; b.textContent = 'i';
         b.title = t('Map credits'); b.setAttribute('aria-label', t('Map credits')); b.setAttribute('aria-expanded', 'false');
-        L.DomEvent.disableClickPropagation(box);
-        L.DomEvent.on(b, 'click', function () {
+        b.addEventListener('click', function () {
           var on = !map.getContainer().classList.contains('credits-open');
           map.getContainer().classList.toggle('credits-open', on);
           b.setAttribute('aria-expanded', on ? 'true' : 'false');
@@ -84,17 +67,11 @@
           if (!map.getContainer().classList.contains('credits-open')) return;
           map.getContainer().classList.remove('credits-open'); b.setAttribute('aria-expanded', 'false'); layoutRightEdge();
         });
-        return box;
-      }
-    });
-    map.addControl(new C());
+        map.addControl(box);
     // the credits control sits first in the bottom-right corner, under the buttons: keep it the last child (lowest)
     var corner = map.getContainer().querySelector('.leaflet-bottom.leaflet-right'), cr = corner && corner.querySelector('.leaflet-control-credits');
     if (cr) corner.appendChild(cr);
   })();
-  // While a zoom (pinch or buttons) is running, Leaflet stretches the current picture and only
-  // redraws at the end. Redrawing in the middle puts lines and dots in the wrong place, so all
-  // animation pauses until the zoom finishes.
   var zooming = false;
   map.on('zoomstart', function () { zooming = true; });
   map.on('zoomend', function () { zooming = false; });
@@ -111,34 +88,16 @@
     if (el.parentNode !== target) target.appendChild(el);
   }
   map.on('popupclose', function (e) { e.popup.options.autoPan = true; });
-  // Base map. Esri's street map works from a local file on any device (OpenStreetMap's own servers
-  // refuse pages opened from disk on PC). detectRetina loads one zoom finer so it stays sharp on phones.
-  // If the first provider keeps failing, switch to the next one automatically.
+  var vectorCredits = '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> &copy; OpenStreetMap contributors &middot; Data: Sofia Traffic GTFS';
   var ESRI = { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
                attribution: 'Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors' };
   // OpenStreetMap's own tile servers block pages opened from a local file (the "Access blocked"
   // tiles), and their volunteer-run servers aren't meant for this kind of use, so the image map is Esri's.
-  var TILE_PROVIDERS = [ESRI];
-  var tileLayer = null;
-  // Image tiles also go through local storage: read from the phone when saved, otherwise
-  // downloaded and saved. If the server doesn't allow that kind of download, the tile simply
-  // loads the normal way (no saving).
-  var CachedTileLayer = L.TileLayer.extend({
-    _pxBoundsToTileRange: function (bounds) {
-      // 2 extra tiles on every side. No clamping here: Leaflet already skips tiles outside the world,
-      // and on high-density phones (detectRetina, 128 px tiles) the world is twice as many tiles wide
-      // as 2^zoom, so a 2^zoom limit cut Sofia off and left the map with no tiles at all.
-      var range = L.TileLayer.prototype._pxBoundsToTileRange.call(this, bounds);
-      range.min.x -= 2; range.min.y -= 2;
-      range.max.x += 2; range.max.y += 2;
-      return range;
-    },
-    createTile: function (coords, done) {
-      var img = document.createElement('img'), url = this.getTileUrl(coords);
-      img.alt = '';
-      img.setAttribute('role', 'presentation');
-      L.DomEvent.on(img, 'load', L.Util.bind(this._tileOnLoad, this, done, img));
-      L.DomEvent.on(img, 'error', L.Util.bind(this._tileOnError, this, done, img));
+  function tileImage(url) {
+      var img = document.createElement('img');
+      img.alt='';
+      img.onload=function(){setProgress('map',1,'Map');};
+      img.onerror=function(){img.style.visibility='hidden';setProgress('map',1,'Map unavailable');};
       // Whatever happens first wins: the saved/downloaded copy, or (on any failure or after 8 s)
       // the plain image address, so a tile can never stay blank waiting on storage or a download.
       var set = false;
@@ -149,7 +108,9 @@
         if (set) return;
         set = true;
         var u = URL.createObjectURL(new Blob([buf]));
-        img.addEventListener('load', function () { URL.revokeObjectURL(u); }, { once: true });
+        function release(){ URL.revokeObjectURL(u); }
+        img.addEventListener('load',release,{once:true});
+        img.addEventListener('error',release,{once:true});
         img.src = u;
       }
       idb.get('tiles', url).then(function (hit) {
@@ -160,57 +121,91 @@
         });
       }).catch(direct);
       return img;
-    }
-  });
-  // "Map ready" = every tile in view has loaded and is decoded, then a moment for the fade-in
-  function confirmDrawn(layer) {
-    if (LOAD.map.f >= 1 || layer !== tileLayer) return;
-    var tiles = layer._tiles || {}, keys = Object.keys(tiles);
-    var drawn = keys.length > 0 && keys.every(function (k) {
-      var t = tiles[k];
-      return t.loaded && t.el && t.el.complete;
-    });
-    if (!drawn) { setTimeout(function () { confirmDrawn(layer); }, 150); return; }
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
-        setTimeout(function () { if (layer === tileLayer) setProgress('map', 1, 'Map'); }, 350);
-      });
-    });
   }
-  function useTiles(i) {
-    if (tileLayer) map.removeLayer(tileLayer);
-    var prov = TILE_PROVIDERS[i], errors = 0, loaded = 0;
-    tileLayer = new CachedTileLayer(prov.url, {
-      maxZoom: 20, maxNativeZoom: 18, detectRetina: true, keepBuffer: 6,
-      // v86: load tiles while the map is being dragged. Leaflet's default on phones (updateWhenIdle) waits
-      // until the finger stops, so the side you drag towards stayed empty (measured with an Android browser
-      // at 3.5× pixels: up to 20 % of the screen blank during drags → 0 %, saved tiles or not).
-      updateWhenIdle: false, updateInterval: 100,
-      attribution: prov.attribution + ' · Data: Sofia Traffic GTFS'
+  // With WebGL unavailable the same viewport projects image tiles, paths and
+  // markers. No second mapping library, WebGL context or background vector map.
+  function useTiles() {
+    var surface=map.surface, tiles=new Map(), pointers=new Map(), start, gap, moved;
+    renderBudget.attach(null);
+    setTimeout(function(){flatFleet.attach(null);},0);
+    surface.replaceChildren();
+    surface.className='map-surface images';
+    map.attributionControl.removeAttribution(vectorCredits);
+    map.attributionControl.addAttribution(ESRI.attribution+' &middot; Data: Sofia Traffic GTFS');
+    var grid=L.DomUtil.create('div','leaflet-tile-pane',surface), anchor, lastZ, lastSize;
+    map.useImages(function(){
+      var z=Math.min(18,Math.floor(map.getZoom())), span=256*2**(map.getZoom()-z);
+      var origin=map.project(map.getCenter()).subtract(map.getSize().divideBy(2));
+      if(anchor && lastZ===map.getZoom() && lastSize===map.getSize() && origin.distanceTo(anchor)<128){
+        L.DomUtil.setPosition(grid,anchor.subtract(origin));
+        return;
+      }
+      var keep=new Set();
+      anchor=origin;lastZ=map.getZoom();lastSize=map.getSize();
+      L.DomUtil.setPosition(grid,L.point(0,0));
+      for(var y=Math.floor(origin.y/span)-1;y<=(origin.y+map.getSize().y)/span+1;y++){
+        for(var x=Math.floor(origin.x/span)-1;x<=(origin.x+map.getSize().x)/span+1;x++){
+          var key=z+'/'+y+'/'+x,img=tiles.get(key);
+          if(!img) {
+            img=tileImage(ESRI.url.replace('{z}',z).replace('{x}',x).replace('{y}',y));
+            tiles.set(key,img);grid.appendChild(img);
+          }
+          keep.add(key);
+          img.width=img.height=Math.ceil(span);
+          L.DomUtil.setPosition(img,L.point(span*x-origin.x,span*y-origin.y));
+        }
+      }
+      tiles.forEach(function(img,key){if(!keep.has(key)){img.remove();tiles.delete(key);}});
     });
-    tileLayer.on('tileload', function () { loaded++; setProgress('map', Math.min(0.9, loaded / 12), 'Map'); });
-    tileLayer.on('load', function () { confirmDrawn(tileLayer); });
-    tileLayer.on('tileerror', function () {
-      errors++;
-      if (errors >= 6 && loaded === 0 && i + 1 < TILE_PROVIDERS.length) useTiles(i + 1);
-      else if (errors >= 6 && loaded === 0) setProgress('map', 1, 'Map unavailable');
-    });
-    tileLayer.addTo(map);
+    function point(e){return L.point(e.clientX,e.clientY);}
+    function pinch(){var p=Array.from(pointers.values());return p[0].distanceTo(p[1]);}
+    surface.tabIndex=0;
+    surface.onkeydown=function(e){
+      if(e.altKey || e.ctrlKey || e.metaKey)return;
+      const delta={ArrowLeft:[-80,0],ArrowRight:[80,0],ArrowUp:[0,-80],ArrowDown:[0,80]}[e.key];
+      if(delta)map.panBy(delta);
+      else if(e.key==='+' || e.key==='=')map.zoomIn();
+      else if(e.key==='-')map.zoomOut();
+      else return;
+      e.preventDefault();
+    };
+    surface.onpointerdown=function(e){
+      if(e.button!==0)return;
+      surface.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId,point(e));
+      if(pointers.size===1){start=point(e);moved=false;}
+      if(pointers.size===2)gap=pinch();
+    };
+    surface.onpointermove=function(e){
+      var last=pointers.get(e.pointerId), p=point(e);
+      if(!last){map.input('mousemove',p,e);return;}
+      if(!moved && p.distanceTo(start)<3)return;
+      if(!moved)map.fire('movestart').fire('dragstart');
+      moved=true;pointers.set(e.pointerId,p);
+      if(pointers.size===2){
+        var next=pinch();
+        if(gap && next)map.setZoomAround(map.getSize().divideBy(2),map.getZoom()+Math.log2(next/gap));
+        gap=next;
+      } else {
+        map._rawPanBy(last.subtract(p));map.fire('move').fire('drag');
+      }
+    };
+    surface.onpointerup=surface.onpointercancel=function(e){
+      if(!pointers.delete(e.pointerId) || pointers.size)return;
+      if(moved)map.fire('dragend').fire('moveend');
+      else if(e.type==='pointerup')map.input('click',point(e),e);
+    };
+    surface.oncontextmenu=function(e){e.preventDefault();map.input('contextmenu',point(e),e);};
+    surface.onwheel=function(e){e.preventDefault();map.setZoomAround(point(e),map.getZoom()-Math.sign(e.deltaY));};
+    surface.ondblclick=function(e){map.setZoomAround(point(e),map.getZoom()+1);};
   }
-  // Preferred base map: OpenFreeMap — OpenStreetMap roads (the same map Sofia's route shapes are traced on),
-  // drawn as vector graphics so it's sharp at every zoom, free, no key, and allowed from a file opened from disk.
-  // Falls back to the image tiles above if WebGL or OpenFreeMap isn't available.
-  // Cap the two WebGL drawing buffers on high-density phones. UI text and
-  // Leaflet overlays still use the screen's native resolution.
   function mapPixelRatio() {
     return Math.min(window.devicePixelRatio || 1, isPhone() ? 1.5 : MAP_DPR_MAX);
   }
   var OFM_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
   var OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';   // the style's vector source
-  var tileReq = 0, tileDone = 0, tileHits = 0, tileOk = 0, mapIdle = false, mapMode = '', glLayer = null, builtStyle = null;   // glLayer: the vector map layer
+  var tileReq = 0, tileDone = 0, tileHits = 0, tileOk = 0, mapIdle = false, mapMode = '', builtStyle = null;
   function ofm(u) { return u.replace(/^https:\/\//, 'ofm://'); }
-  // v101: hooks on the vector map's MapLibre map, which VIEW3D_FREE_2D can replace (the plugin makes a new one when re-added)
-  function hookGlMap(g) { g.on('move', function () { glMoved = true; }); }   // v89: see camStep
 
   // Map tiles and fonts go through "ofm://": served from the phone's storage when saved,
   // otherwise downloaded and saved. Tile addresses carry a version, so saved tiles never go stale.
@@ -378,7 +373,7 @@
     return cachedJSON('ofm-style', OFM_STYLE, 7 * 864e5).then(function (style) {
       style = JSON.parse(JSON.stringify(style));
       // 3D buildings only from BUILDING_3D_ZOOM; below it the flat building layer carries on, so there is
-      // no zoom without buildings. The vector map runs one zoom level below Leaflet's (512 px tiles).
+      // no zoom without buildings. The vector map runs one zoom level below the UI (512 px tiles).
       var z3d = BUILDING_3D_ZOOM - 1;
       (style.layers || []).forEach(function (l) {
         if (l.type === 'fill-extrusion') l.minzoom = Math.max(l.minzoom || 0, z3d);
@@ -411,18 +406,22 @@
   // Preferred base map: OpenFreeMap — OpenStreetMap roads (the same map Sofia's route shapes are traced on),
   // drawn as vector graphics so it's sharp at every zoom, free, no key, and allowed from a file opened from disk.
   // Falls back to the image tiles above if WebGL or OpenFreeMap isn't available.
+  function flatInteractions(g) {
+    g.dragRotate.disable();g.touchPitch.disable();g.touchZoomRotate.disableRotation();
+    g.keyboard.disableRotation();g.setMaxZoom(18);
+  }
   function useVectorMap() {
     var ok = false;
-    try { ok = !!(window.maplibregl && L.maplibreGL && document.createElement('canvas').getContext('webgl')); } catch (e) {}
+    try { ok = !!(window.maplibregl && window.WebGLRenderingContext); } catch (e) {}
     // this device couldn't show the vector map recently: go straight to the image map (faster),
-    // and try the vector map again after a week
+    // and try the vector map again after a day
     var memo = null;
     try { memo = JSON.parse(store('sofia_map_mode') || 'null'); } catch (e) {}
     if (memo && memo.mode === 'image' && Date.now() - memo.t < 864e5) { ok = false; mapMode = 'image map (vector failed: ' + (memo.why || '?') + ')'; }
-    if (!ok) { mapMode = mapMode || 'image map'; useTiles(0); return; }
-    var settled = false, gl;
-    function fallback(why) {
-      if (settled) return;
+    if (!ok) { mapMode = mapMode || 'image map'; useTiles(); return; }
+    var settled = false;
+    function fallback(why, lostMap) {
+      if (settled && (!lostMap || vectorMap!==lostMap)) return;
       settled = true;
       console.warn('Vector map unavailable, using image tiles:', why);
       store('sofia_map_mode', JSON.stringify({ mode: 'image', t: Date.now(), why: String(why) }));
@@ -430,9 +429,8 @@
       if (view3d.on) { view3d.close('image map', true); toast('3D view closed: the map switched to the image map.', 5000); }   // v100
       if (view3d.refresh) view3d.refresh();
       setTimeout(function () { offline.render(); }, 0);
-      try { if (gl) map.removeLayer(gl); } catch (e) {}
-      glLayer = null;
-      useTiles(0);
+      if (vectorMap) { vectorMap.remove(); vectorMap=null; }
+      useTiles();
     }
     function works() {
       if (settled) return;
@@ -449,40 +447,29 @@
       if (settled) return;
       builtStyle = style;
       setProgress('map', 0.15, 'Map');
-      gl = L.maplibreGL({
-        style: style, pixelRatio: mapPixelRatio(),
-        // map pieces appear at once instead of fading in, and stay in memory for every zoom level
-        // between the starting view and street level, so zooming back and forth doesn't rebuild them
-        // labels that the map adds or drops while it moves fade in 0.12 s instead of blinking on/off
-        fadeDuration: 120, maxTileCacheZoomLevels: 10,
-        // no extra margin drawn around the screen: 0.35 (v69) made every frame draw ~3× the pixels and halved
-        // the frame rate while panning; tiles around the view are still fetched ahead (prefetchViewportTiles).
-        // Cost: a fast drag into a never-visited area can show a thin blank edge for a moment (measured:
-        // 1 of 16 drags, 25 px, gone within 0.4 s).
-        padding: 0,
-        attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> &copy; OpenStreetMap contributors · Data: Sofia Traffic GTFS'
-      }).addTo(map);
-      glLayer = gl;
-      // The plugin puts the map canvas on whole pixels but centres the map on Leaflet's exact centre, so
-      // when Leaflet's layers sit at a fraction of a pixel (follow camera, pan animations) the base map
-      // would be off by that fraction. Centre it on the point under the canvas's real middle instead.
-      gl._transformGL = function (glMap) {
-        var m = this._map, tl = m.containerPointToLayerPoint([0, 0]).subtract(m.getSize().multiplyBy(this.options.padding));
-        var c = m.layerPointToLatLng(L.point(Math.round(tl.x), Math.round(tl.y)).add(this.getSize().divideBy(2)));
-        glMap.jumpTo({ center: [c.lng, c.lat], zoom: m.getZoom() - 1 });
-      };
-      var glMap = gl.getMaplibreMap();
-      hookGlMap(glMap);
-      // (v90 tried drawing the vector map inside Leaflet's frame on every re-centre: 0.4 px instead of ~2 px off the
-      // vehicles, but a quarter fewer frames per second while following — not kept; see the documentation, §5.11)
-      // v86: no label fade while the map is dragged. The 120 ms fade made MapLibre redraw the whole map on
-      // every frame of a drag (~75 redraws/s, measured) instead of only when it moved (the plugin syncs
-      // every 32 ms): ~220 → ~60 redraws over the same test drags. Labels appearing at the edge during a
-      // drag pop in; the fade is back as soon as the map stops (moveend, after the glide).
-      if (typeof glMap._fadeDuration === 'number') {
-        map.on('dragstart', function () { var g = glLayer && glLayer._glMap; if (g) g._fadeDuration = 0; });
-        map.on('moveend', function () { var g = glLayer && glLayer._glMap; if (g) g._fadeDuration = 120; });
-      }
+      var c=map.getCenter();
+      var glMap=vectorMap=new maplibregl.Map({
+        container:map.surface,style:style,center:[c.lng,c.lat],zoom:map.getZoom()-1,
+        minZoom:8,maxZoom:18,maxPitch:VIEW3D_MAX_PITCH,renderWorldCopies:false,
+        pixelRatio:mapPixelRatio(),fadeDuration:0,maxTileCacheZoomLevels:4,attributionControl:false
+      });
+      // Give a suspended tab time to restore its context before dropping to tiles.
+      var lostTimer;
+      glMap.on('webglcontextlost', function () {
+        clearTimeout(lostTimer);
+        function check() {
+          if (glMap!==vectorMap) return;
+          if (document.hidden) { lostTimer=setTimeout(check,5000); return; }
+          fallback('graphics context lost',glMap);
+        }
+        lostTimer=setTimeout(check,10000);
+      });
+      glMap.on('webglcontextrestored', function () { clearTimeout(lostTimer); });
+      map.attach(glMap);
+      renderBudget.attach(glMap);
+      flatInteractions(glMap);
+      map.attributionControl.addAttribution(vectorCredits);
+      flatFleet.attach(renderBudget.software ? null : glMap);
       // the style alone loading isn't enough: wait for real tiles, or switch to the image map
       var watch = setInterval(function () {
         if (settled) { clearInterval(watch); return; }
@@ -499,7 +486,7 @@
       glMap.on('idle', mapReady);
       var poll = setInterval(function () {
         try {
-          if (mapIdle) { clearInterval(poll); return; }
+          if (mapIdle || glMap!==vectorMap) { clearInterval(poll); return; }
           if (glMap.isStyleLoaded() && glMap.areTilesLoaded()) { clearInterval(poll); mapReady(); }
         } catch (e) {}
       }, 300);

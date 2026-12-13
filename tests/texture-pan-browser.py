@@ -48,7 +48,7 @@ with sync_playwright() as pw:
             html = subprocess.check_output(['git', '-C', str(root), 'show', args.baseline + ':index.html']).decode()
         else:
             html = ((root / 'index.html' if mode == 'after' else workspace_page('102_public-transport.html'))).read_text(encoding='utf-8')
-        html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
+        html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
         n = html.count('gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);')
         sync = 'gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, data);'
         html = html.replace('gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);',

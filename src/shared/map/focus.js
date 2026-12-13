@@ -26,12 +26,12 @@
     }
     if (arrived) {
       map.stop();
-      if (map.getZoom() === tz && map.project(map.getCenter(), tz).distanceTo(map.project(center, tz)) <= 1) {
+      if (Math.abs(map.getZoom() - tz) < 1e-6 && map.project(map.getCenter(), tz).distanceTo(map.project(center, tz)) <= 1) {
         arrived();
         return;
       }
       map.once('moveend', function () {
-        if (request === focusRequest && map.getZoom() === tz &&
+        if (request === focusRequest && Math.abs(map.getZoom() - tz) < 1e-6 &&
             map.project(map.getCenter(), tz).distanceTo(map.project(center, tz)) <= 2) arrived();
       });
     }
@@ -42,7 +42,6 @@
 
   var popupNoFocus = false;   // set while a popup is opened by code that has already placed the camera
   function hookSelect(v, marker) {
-    marker.off('click', marker._openPopup, marker);
     marker.on('click', function () {
       if (marker.isPopupOpen()) { marker.closePopup(); return; }
       map.closePopup();
@@ -62,7 +61,7 @@
     });
   }
   // A tap on empty map first closes whatever popup/sheet is open; only the next tap stops tracking.
-  // (Leaflet closes popups just before 'click' fires, so remember when that happened.)
+  // (The viewport closes popups just before 'click' fires, so remember when that happened.)
   var popupClosedAt = 0;
   map.on('popupclose', function () { popupClosedAt = Date.now(); });
   map.on('dragstart', cancelFocusCard);

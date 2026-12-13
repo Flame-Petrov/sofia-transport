@@ -222,7 +222,7 @@
       event.target.closest('.ticket-color').querySelector('button').disabled = false;
       redrawPins();
     }, true);
-    // buttons in the list and in a flag's popup (capture: Leaflet stops clicks inside popups from bubbling)
+    // buttons in the list and in a flag's popup (capture clicks inside popups)
     document.addEventListener('click', function (e) {
       var b = e.target && e.target.closest && e.target.closest('[data-pin-act]');
       if (!b) return;

@@ -2,21 +2,15 @@
   var following = false;
   function setFollow(on) {
     following = on;
+    map.followZoom(on);
     if (on) setLocFollow(false);   // one camera at a time: following a vehicle ends following you
-    map.options.touchZoom = on ? 'center' : true;   // a pinch keeps the middle in place while following
     lookFor = null; lookAt = 0;   // the look-ahead lean starts again from the centre
     followCam.off = null;
     document.getElementById('follow').classList.toggle('on', on);
     refreshVehPopup(selected);   // the popup's Follow button shows the same state
     if (view3d.on && view3d.followChanged) view3d.followChanged(on);   // v102: the 3D camera follows (heading-up)
     if (!on) {
-      // the follow camera leaves the map at a fraction of a pixel: settle it on whole pixels
-      var pp = map._getMapPanePos(), frac = L.point(pp.x - Math.round(pp.x), pp.y - Math.round(pp.y));
-      if (frac.x || frac.y) {
-        map._rawPanBy(frac);
-        map.fire('move');
-        if (glLayer && glLayer._glMap) { try { glLayer._update(); } catch (e) {} }
-      }
+      if (map.flush) map.flush();
       map.fire('moveend');   // let the layers settle where the camera stopped
     }
     // Close the card before panning to the vehicle at the current zoom.
@@ -79,26 +73,7 @@
     dragFrom = null;
   });
 
-  // While following, zooming (mouse wheel, double-click, the +/- buttons) happens around the followed
-  // vehicle, not around the mouse or the middle of the map: the vehicle stays exactly where it is on
-  // screen and only the map scales around it, in Leaflet's normal animated zoom. Before, the zoom went
-  // around the mouse, the vehicle was thrown off its spot and the camera then had to glide back.
+  // Keep the tracked vehicle in place during button and image-tile zooms.
   function followPoint() {
     return following && selected && selected.pos ? exactLayerPoint(selected.pos).add(map._getMapPanePos()) : null;
   }
-  var zoomAround = map.setZoomAround;
-  map.setZoomAround = function (at, zoom, options) {
-    var fp = followPoint();
-    return zoomAround.call(this, fp || at, zoom, options);
-  };
-  ['zoomIn', 'zoomOut'].forEach(function (name) {
-    var orig = map[name];
-    map[name] = function (delta, options) {
-      if (view3d.on && view3d.zoomBy) { view3d.zoomBy(name === 'zoomIn' ? 1 : -1); return this; }   // v100: the buttons zoom the 3D map
-      var fp = followPoint();
-      if (!fp || !this._loaded) return orig.call(this, delta, options);
-      delta = delta || (this.options.zoomDelta || 1);
-      return this.setZoomAround(fp, this.getZoom() + (name === 'zoomIn' ? delta : -delta), options);
-    };
-  });
-

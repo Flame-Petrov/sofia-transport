@@ -81,7 +81,7 @@ def open_page(browser, without_gunzip=False):
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' and 'api/v1' not in m.text and '503' not in m.text else None)
     if without_gunzip: page.add_init_script('delete window.DecompressionStream;')
     html = (RELEASE if args.standalone else root / 'index.html').read_text(encoding='utf-8')
-    html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
+    html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
     start = '  // ---------- Start ----------'
     assert start in html
     html = html.replace(start, 'window.qaMode=()=>mapMode; window.qaFlat=map; window.qaDay=daylight; window.qaStore=roadStore; window.qaRoads=()=>view3d.roads();\n' + start)

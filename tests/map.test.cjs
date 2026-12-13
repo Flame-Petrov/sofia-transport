@@ -20,19 +20,19 @@ test('following a vehicle hands the camera to 3D and releases it when toggled of
   const calls = [];
   const selected = { pos: [42.7, 23.3], dot: { isPopupOpen: () => false } };
   const a = app(['features/vehicles/follow'], {
-    selected, followCam: {}, glLayer: null,
+    selected, followCam: {},
     setLocFollow: on => calls.push(['location', on]), refreshVehPopup: noop,
     view3d: { on: true, followChanged: on => calls.push(['follow', on]),
       flyFollow: vehicle => calls.push(['fly', vehicle]) },
-    map: { options: {}, on: noop, _getMapPanePos: () => ({ x: 0, y: 0 }), fire: noop }
+    map: { followZoom(on) { this.centerZoom = on; }, on: noop, _getMapPanePos: () => ({ x: 0, y: 0 }), fire: noop }
   });
   const button = a.document.getElementById('follow');
   button.onclick();
-  assert.equal(a.map.options.touchZoom, 'center');
+  assert.equal(a.map.centerZoom, true);
   assert.equal(a.following, true);
   button.onclick();
   assert.equal(a.following, false);
-  assert.equal(a.map.options.touchZoom, true);
+  assert.equal(a.map.centerZoom, false);
   assert.deepEqual(calls, [['location', false], ['follow', true], ['fly', selected], ['follow', false]]);
 });
 

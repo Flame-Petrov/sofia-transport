@@ -191,7 +191,7 @@ def page_html(variant):
             ['git', '-C', str(root), 'show', args.baseline + ':index.html']).decode('utf-8')
     else:
         html = (root / 'index.html').read_text(encoding='utf-8')
-    html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
+    html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
     start = '  // ---------- Start ----------'
     assert start in html
     return html.replace(start, 'window.qaMode=()=>mapMode; window.qaFlat=map; window.qaTrees=trees; window.qaRoads=roadStore; window.qaDay=daylight;'

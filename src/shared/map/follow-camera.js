@@ -1,9 +1,5 @@
-  var followEndAt = 0, glMoved = false, camPanned = 0;
+  var followEndAt = 0, camPanned = 0;
   var MOVEEND_SHARE = 0.05, MOVEEND_MAX_MS = 2000;   // v90: see camStep
-  // One camera step of a following camera (vehicle Follow, your location): the map slides by fractions of a
-  // pixel. v89: the vector map is drawn right away only when the plugin actually re-centred it in this step
-  // (about every other frame); in between, its canvas just slides along with the map, nothing to redraw.
-  // Before, it was redrawn every frame (~2× the drawing for the same picture).
   // v90: the "offset decay" lock (feed-forward, from the research report): each frame the camera moves by
   // exactly the subject's own motion, and only the gap left over from a start, a switch, a zoom, a drag or a
   // flight (st.off) shrinks, by exp(−dt/τ) — the same feel at 30, 60 or 120 frames a second. No lag behind
@@ -24,25 +20,17 @@
   function camStep(step) {
     map._rawPanBy(step);
     map.fire('move');
-    // 'moveend' re-centres the drawing layers (the canvas is reallocated and every route and dot redrawn) and
-    // refreshes labels and stops in view. v90: once the map has slid 5 % of the screen (the canvas has 10 %
-    // to spare on each side), or every 2 s while it moves — before, every 0.5 s even when it had moved 1 px.
+    // Reconcile visible labels and stops after a significant pan or two seconds.
     camPanned += Math.abs(step.x) + Math.abs(step.y);
     var now = Date.now(), size = map.getSize();
     if (camPanned >= MOVEEND_SHARE * Math.min(size.x, size.y) || now - followEndAt > MOVEEND_MAX_MS) {
       followEndAt = now; camPanned = 0; map.fire('moveend');
     }
-    // after both: either can re-centre the vector map, and it must be drawn in this same frame
-    if (glMoved && glLayer && glLayer._glMap) {
-      glMoved = false;
-      try { glLayer._glMap.redraw(); } catch (e) {}
-    }
   }
-  // Leaflet's latLngToLayerPoint rounds to whole pixels; the follow camera needs the exact position
   function exactLayerPoint(ll) { return map.project(ll).subtract(map.getPixelOrigin()); }
   function followFrame() {
     if (view3d.on) { followCam.off = null; return; }   // v100: the 3D map has its own camera
-    if (!following || followHold || (map._panAnim && map._panAnim._inProgress) || !selected || !selected.pos || zooming || map._animatingZoom ||
+    if (!following || followHold || (map._panAnim && map._panAnim._inProgress) || !selected || !selected.pos || zooming ||
         (map.dragging && map.dragging.moving())) { followCam.off = null; return; }
     var frame = followTarget(selected);
     // ease the lean towards the look-ahead direction (starts centred for a newly followed vehicle)
@@ -72,7 +60,7 @@
       }
     }
     if (view3d.on) { locCam.off = null; locCam.at = 0; return; }   // v100: the glide above feeds the 3D dot; its camera is the 3D map's
-    if (!loc.follow || following || loc.camHold || zooming || map._animatingZoom || (map.dragging && map.dragging.moving())) {
+    if (!loc.follow || following || loc.camHold || zooming || (map.dragging && map.dragging.moving())) {
       locCam.off = null; locCam.at = 0; return;
     }
     var dt = locCam.at ? Math.min(100, now - locCam.at) : 16;

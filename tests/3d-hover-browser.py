@@ -11,7 +11,7 @@ out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
 
 server, base = serve(root)
 html = (root / 'index.html').read_text(encoding='utf-8')
-html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
+html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
 hook = 'var hov = hoverFresh();'
 assert hook in html
 html = html.replace(hook, hook + '\n    window.qaHov3 = function () { return { hov: hov, stops: stopsDrawn, drawn: drawn, far: farDrawn, poses: numberPoses }; };')

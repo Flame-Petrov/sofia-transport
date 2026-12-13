@@ -184,6 +184,8 @@
 
   function motionFrame(ts) {
     requestAnimationFrame(motionFrame);
+    if (typeof renderBudget !== 'undefined') renderBudget.sample(ts);
+    if (typeof flatFleet !== 'undefined') flatFleet.frame(ts);
     if (zooming) { lastFull = 0; invalidatePathSync(); return; }   // catch up in full right after the zoom
     var now = Date.now();
     var full = now - lastFull > 500;
@@ -229,11 +231,7 @@
   var lastPassCheck = 0;
   requestAnimationFrame(motionFrame);
 
-  // Follow mode: the camera moves with the tracked vehicle every frame. (It used to start a 1-second
-  // pan every second, aimed at where the vehicle was then: always a step behind, with a lurch each
-  // second.) The map is shifted by exactly as many whole pixels as the icon moved, so the icon stays
-  // still on screen and the map slides under it; the vector base map is redrawn in the same frame so
-  // it never trails the icons. When follow starts, the view glides to the vehicle first.
+  // Follow shares the buffered camera in shared/map/follow-camera.js.
   // Smart camera (look-ahead): the camera aims at a point on the vehicle's route a little ahead of it,
   // so the vehicle sits behind the middle of the view and most of the screen shows the road it is
   // about to drive. The point is taken along the route, so the view already leans into an upcoming

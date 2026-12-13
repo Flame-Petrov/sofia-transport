@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
-from browser_support import workspace_page, launch, route_fixture_tiles, serve
+from browser_support import newest_release, launch, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--baseline', help='Git revision containing the previous index.html')
@@ -34,9 +34,10 @@ with sync_playwright() as pw:
         if mode == 'before':
             html = subprocess.check_output(['git', '-C', str(root), 'show', args.baseline + ':index.html']).decode()
         else:
-            artifact = (root / 'index.html' if mode == 'after' else workspace_page('102_public-transport.html'))
+            artifact = (root / 'index.html' if mode == 'after' else newest_release())
             html = artifact.read_text(encoding='utf-8')
-        html=html.replace('m3 = new maplibregl.Map','m3 = window.qaMap = new maplibregl.Map')
+        if mode=='before': html=html.replace('m3 = new maplibregl.Map','m3 = window.qaMap = new maplibregl.Map')
+        html=html.replace('m3=vectorMap;','m3=window.qaMap=vectorMap;')
         html=html.replace('gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);','window.qaHouseBytes+=data.byteLength; gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);')
         # Houses now write only the changed buildings into their buffer.
         sync = 'gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, data);'
@@ -76,7 +77,7 @@ with sync_playwright() as pw:
             return count;
           };
           window.qaState = () => ({
-            mode: mapMode, active: view3d.on, count: Object.keys(vehicles).length,
+            mode: mapMode, active: view3d.on, flatBus: !!vehicles.QA?.pillInMap, count: Object.keys(vehicles).length,
             model: !!view3d.drawn?.().some(v => v.k === "QA" && v.model)
           });
         """
@@ -150,7 +151,7 @@ with sync_playwright() as pw:
                 assert not page.evaluate('qaLocation().flat')
             page.evaluate('document.querySelector(".leaflet-control-3d a").click()')
             page.wait_for_function('!qaState().active',timeout=5000)
-            assert page.evaluate('!!document.querySelector(".veh")')
+            assert page.evaluate('qaState().flatBus && !!document.querySelector(".veh-dots")') if mode != 'before' else page.evaluate('!!document.querySelector(".veh")')
             if mode != 'before':
                 page.wait_for_function("qaLocation().flat && qaStopState().flat")
             models = sorted({item for item in requests if item.startswith('/models/')})

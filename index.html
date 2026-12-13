@@ -11,7 +11,6 @@
 <meta name="theme-color" content="#1D4E9E">
 <!-- Libraries from CDNs are pinned to their exact bytes (integrity; docs/refactor-2026-11.md, step C9). Google Fonts
      answers each browser differently, so its stylesheet cannot be pinned. -->
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
 <style>
   /* v76 "liquid glass": one light design for every screen. Vivid type colours, chosen so white line
@@ -23,7 +22,7 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font-family: var(--font); background: var(--bg); color: var(--fg); }
-  /* Keep pinches on the map while touch handling switches between Leaflet and the 3D canvas. */
+  /* Keep pinches on the map in both views. */
   #map { position: fixed; inset: 0; touch-action: none; }
 
 
@@ -37,6 +36,27 @@
   .seg button[hidden] { display: none; }
   .seg button[aria-checked="true"] { background: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.14); }
   .seg button:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+  /* Existing card and control selectors remain stable across renderers. */
+  #map { overflow:hidden; background:#eeeae4; }
+  .map-surface { position:absolute; inset:-8px; z-index:0; }
+  .map-surface.images { inset:0; cursor:grab; touch-action:none; }
+  .map-surface.images img { position:absolute; top:0; left:0; pointer-events:none; }
+  .leaflet-map-pane,.leaflet-pane,.leaflet-control-container { position:absolute; top:0; left:0; pointer-events:none; }
+  .leaflet-map-pane { z-index:1; }
+  .leaflet-pane>svg { position:absolute; width:1px;height:1px; overflow:visible; stroke-linecap:round; stroke-linejoin:round; }
+  .leaflet-marker-icon,.leaflet-tooltip,.leaflet-pane>canvas { position:absolute; top:0; left:0; }
+  .leaflet-marker-icon { cursor:pointer; pointer-events:auto; user-select:none; }
+  .leaflet-tooltip { white-space:nowrap; padding:6px; background:white; box-shadow:0 2px 6px #0003; translate:-50% -100%; }
+  .leaflet-bottom { position:absolute; right:0; bottom:0; z-index:1000; pointer-events:none; display:flex; flex-direction:column; align-items:flex-end; }
+  .leaflet-control { position:relative; pointer-events:auto; }
+  .leaflet-bar a { display:block; text-align:center; text-decoration:none; cursor:pointer; }
+  .leaflet-popup { position:absolute; pointer-events:auto; width:max-content; }
+  .leaflet-popup-content-wrapper { background:white; box-shadow:0 3px 14px #0004; padding:1px; }
+  .leaflet-popup-content { margin:13px 15px; }
+  .leaflet-popup-tip-container { position:absolute; left:50%; margin-left:-20px; width:40px; height:20px; overflow:hidden; pointer-events:none; }
+  .leaflet-popup-tip { width:17px; height:17px; background:white; margin:-9px auto 0; transform:rotate(45deg); }
+  #map.v3on .map-surface { inset:0; }
+  #map.v3on .leaflet-map-pane { visibility:hidden; }
   /* ---------- control panel (top left; always dark) ---------- */
   #panel {
     --bg: #1C1C1E; --surface: #2A2A2D; --surface-2: #242427; --line: #2E2E32; --border: #3A3A3E;
@@ -353,7 +373,7 @@
   .vp-btn:focus-visible, .vp-x:focus-visible { outline: 2px solid #1e6fd9; outline-offset: 2px; }
   @media (max-width: 700px) { .vp-list { max-height: calc(40vh / var(--ui)); } }   /* vh shrinks with zoom: undo it */
   .leaflet-tooltip.hover-tip { width: calc(320px * var(--ui)); padding: calc(16px * var(--ui)); border-radius: calc(16px * var(--ui)); white-space: normal; }
-  .hover-tip .vp-hover { zoom: var(--ui); }   /* Leaflet places the tooltip box itself: only its content is zoomed */
+  .hover-tip .vp-hover { zoom: var(--ui); }   /* The viewport places the tooltip box itself: only its content is zoomed */
   #follow {
     position: fixed; z-index: 1000; top: 12px; right: 12px;
     display: flex; flex-direction: column; align-items: center; gap: 1px;
@@ -514,7 +534,7 @@
      are written in %, and the JS that places or measures these elements accounts for --ui. */
   :root { --ui: 1; }
   #panel, #sheet, #follow, #stopProg, #perf, .leaflet-bottom { zoom: var(--ui); }
-  /* popups: the parts inside Leaflet's box, which Leaflet measures and places itself */
+  /* popups: the parts inside the overlay box, which measures and positions its content */
   .leaflet-popup-content-wrapper, .leaflet-popup-tip-container { zoom: var(--ui); }
   /* map markers: vehicle labels and stop icons (centred on their spot, so they shrink around it) */
   .veh .pill, .stop-ic, .stop-post { zoom: var(--ui); }
@@ -1302,15 +1322,7 @@
   .rt-bt span .rt-badge { height: 18px; min-width: 24px; font-size: 12px; }
   @media (prefers-reduced-motion: reduce) { .rt-spin { animation-duration: 2s; } }
 
-  /* ---------- v100: 3D view ----------
-     A second, native MapLibre map (#map3d) inside #map, above Leaflet's map pane (400) and under its controls
-     (800+). It fades in once it has drawn; then the Leaflet pane is hidden (visibility, so Leaflet keeps its size). */
-  #map3d { position: absolute; inset: 0; z-index: 450; opacity: 0; transition: opacity .25s ease; }
-  #map3d:not(.ready) { pointer-events: none; }
-  #map3d.ready { opacity: 1; }
   #map3d .v3-sky { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-  #map3d.leaving { opacity: 0; pointer-events: none; }
-  #map.v3on .leaflet-map-pane { visibility: hidden; }
   .leaflet-container .leaflet-control-3d, .leaflet-control-north .leaflet-bar { border-radius: 50%; }
   .leaflet-control-3d[hidden] { display: none; }
   /* Expand the compass slot so the mode toggle moves with it. */
@@ -1771,9 +1783,7 @@
   <div id="statusMore" hidden></div>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js" integrity="sha384-tXYNKOHx4T02jMP7YYCtBxPIv1B5gaA5mcVPBzqMp6d7VzWzxJgI2aWF/nJLrQdS" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js" integrity="sha384-N6/IbrGcVGxeDavKs7t3aMNadp5sUPWtGF2BMZf9/554yatfJRVfjlwmJER0Vmww" crossorigin="anonymous"></script>
 <script id="zipLibrary" src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
 <script>
@@ -2346,7 +2356,7 @@
   var LABEL_MAX  = 80;   // …or at any zoom when a search leaves this few vehicles
   var BUILDING_3D_ZOOM = 17;   // vector map: 3D buildings from this zoom, flat buildings below it
   // v100: the 3D view (a second, tilted MapLibre map opened with the 3D button; see "3D view" further down).
-  // Zoom levels are Leaflet's, as everywhere else (the MapLibre map itself runs one level lower).
+  // Zoom levels use 256 px tiles (the MapLibre map itself runs one level lower).
   var VIEW3D_PITCH = 55;              // tilt when 3D opens (degrees)
   var VIEW3D_MAX_PITCH = 60;          // most tilt allowed (MapLibre calls more than 60° experimental)
   var MAP_DPR_MAX = 2;                // WebGL drawing-buffer cap (phone layouts use 1.5)
@@ -2355,7 +2365,6 @@
   var VIEW3D_BUILDING_OPACITY = 0.75; // a little see-through, so vehicles and lines behind buildings still show
   var VIEW3D_RETRY_MS = 864e5;        // after the 3D map ran out of memory on this device, its button is hidden this long
   var VIEW3D_VEH_HZ = 15;             // Fleet membership and near labels. Moving meshes update every frame.
-  var VIEW3D_FREE_2D = false;         // v101: free the 2D vector map while 3D is open (less graphics memory, ~1 s to redraw on return)
   var VIEW3D_TERRAIN = false;         // v103: the terrain switch's default (hills and Vitosha from Mapterhorn's free elevation tiles)
   var VIEW3D_TURN_DEG_S = 90;         // v102: heading-up cameras turn at most this fast (degrees a second), so corners never swing
   var view3d = { on: false };         // filled in by the 3D section; the 2D code asks view3d.on
@@ -2736,60 +2745,511 @@
     });
   }
 
+  // Overlay coordinates use [latitude, longitude] and 256px zoom units.
+  // MapLibre converts to [longitude, latitude] and 512px zoom at the camera boundary.
+  var L = (function () {
+    class Point {
+      constructor(x,y) { this.x=x; this.y=y; }
+      add(p) { p=point(p); return point(this.x+p.x,this.y+p.y); }
+      subtract(p) { p=point(p); return point(this.x-p.x,this.y-p.y); }
+      multiplyBy(n) { return point(this.x*n,this.y*n); }
+      divideBy(n) { return this.multiplyBy(1/n); }
+      distanceTo(p) { p=point(p); return Math.hypot(this.x-p.x,this.y-p.y); }
+    }
+    function point(x,y) { return x instanceof Point ? x : Array.isArray(x) ? new Point(...x) : new Point(x,y); }
+    class Coordinate {
+      constructor(lat,lng) { this.lat=lat; this.lng=lng; }
+      equals(other) { other=latLng(other); return this.lat===other.lat && this.lng===other.lng; }
+      distanceTo(other) { other=latLng(other); return distM([this.lat,this.lng],[other.lat,other.lng]); }
+    }
+    function latLng(a,b) {
+      if (a instanceof Coordinate) return a;
+      return Array.isArray(a) ? new Coordinate(...a) : typeof a==='object' ? new Coordinate(a.lat,a.lng) : new Coordinate(a,b);
+    }
+    function bounds(a,b) {
+      const min=point(Infinity,Infinity), max=point(-Infinity,-Infinity);
+      function extend(p) {
+        min.x=Math.min(min.x,p.x); min.y=Math.min(min.y,p.y);
+        max.x=Math.max(max.x,p.x); max.y=Math.max(max.y,p.y);
+      }
+      extend(a); extend(b);
+      return {min,max,extend};
+    }
+    function latLngBounds(a,b) {
+      if (a.getWest) return a;
+      let s=Infinity,w=Infinity,n=-Infinity,e=-Infinity;
+      for (let ll of (b ? [a,b] : a)) {
+        ll=latLng(ll);
+        s=Math.min(s,ll.lat); n=Math.max(n,ll.lat); w=Math.min(w,ll.lng); e=Math.max(e,ll.lng);
+      }
+      return {getWest:()=>w,getEast:()=>e,getNorth:()=>n,getSouth:()=>s,
+        getNorthWest:()=>latLng(n,w),getSouthEast:()=>latLng(s,e),getCenter:()=>latLng((n+s)/2,(w+e)/2),
+        isValid:()=>Number.isFinite(s+w+n+e),
+        contains:q=>q.getWest ? q.getWest()>=w && q.getEast()<=e && q.getNorth()<=n && q.getSouth()>=s :
+          latLng(q).lat>=s && latLng(q).lat<=n && latLng(q).lng>=w && latLng(q).lng<=e,
+        pad:k=>latLngBounds([s-k*(n-s),w-k*(e-w)],[n+k*(n-s),e+k*(e-w)])};
+    }
+    function project(ll,z) {
+      ll=latLng(ll);
+      const size=256*Math.pow(2,z), lat=Math.max(-85.051129,Math.min(85.051129,ll.lat));
+      return point((ll.lng/360+.5)*size,(.5-Math.asinh(Math.tan(toRad(lat)))/(2*Math.PI))*size);
+    }
+    function unproject(p,z) {
+      p=point(p);
+      const size=256*Math.pow(2,z);
+      return latLng(Math.atan(Math.sinh(Math.PI*(1-2*p.y/size)))*180/Math.PI,(p.x/size-.5)*360);
+    }
+    class Events {
+      on(names,fn) {
+        if (!this.events) this.events=new Map();
+        for (const name of names.split(' ')) {
+          if (!this.events.has(name)) this.events.set(name,new Set());
+          this.events.get(name).add(fn);
+        }
+        return this;
+      }
+      off(name,fn) { this.events?.get(name)?.delete(fn); return this; }
+      once(name,fn) {
+        const run=e=>{this.off(name,run);fn.call(this,e);};
+        return this.on(name,run);
+      }
+      fire(name,data) {
+        const listeners=this.events?.get(name);
+        if (listeners?.size) for(const fn of [...listeners]) fn.call(this,{type:name,target:this,...data});
+        return this;
+      }
+    }
+    const DomUtil={
+      create(tag,cls,parent) {
+        const el=document.createElement(tag); el.className=cls;
+        if(parent) parent.appendChild(el);
+        return el;
+      },
+      setPosition(el,p) {
+        if(el.screenPoint?.x===p.x && el.screenPoint.y===p.y) return;
+        el.screenPoint=p;
+        el.style.transform='translate3d('+p.x+'px,'+p.y+'px,0)';
+      },
+      getPosition:el=>el.screenPoint, getStyle:(el,k)=>getComputedStyle(el)[k]
+    };
+    let id=0;
+    return {point,latLng,bounds,latLngBounds,project,unproject,Events,DomUtil,extend:Object.assign,
+      stamp:o=>o.overlayId || (o.overlayId=++id),divIcon:options=>({options}),svg:options=>options};
+  })();
+  // One camera for both projections. While following, translate the last picture
+  // with the overlays until the buffer margin needs replenishing.
+  function createViewport(root, initial, initialZoom) {
+    const m=new L.Events(), create=L.DomUtil.create, panes={}, items=new Set();
+    root.classList.add('leaflet-container');
+    const surface=create('div','map-surface',root), overlays=create('div','leaflet-map-pane',root);
+    surface.id='map3d';
+    const controls=create('div','leaflet-bottom leaflet-right',root);
+    const credits=create('div','leaflet-control leaflet-control-attribution',controls), sources=new Set();
+    function attribution() { credits.innerHTML=[...sources].join(' &middot; '); }
+    let size=L.point(root.clientWidth,root.clientHeight), z=initialZoom, center=L.latLng(initial);
+    let origin,shift=L.point(0,0), base, pending=false, syncing=false, dragging=false, animating=false;
+    let gl=null, imageDraw=null;
+    function topLeft() { return L.project(center,z).subtract(size.divideBy(2)); }
+    function layout(reset) {
+      const current=topLeft();
+      if(reset) origin=current;
+      shift=origin.subtract(current);
+      L.DomUtil.setPosition(overlays,shift);
+      if(reset) for(const item of items) item.update();
+      if(imageDraw) imageDraw();
+    }
+    function sync(force) {
+      if(!gl || view3d.on || !pending) return;
+      const delta=base.subtract(topLeft());
+      if(!force && Math.max(Math.abs(delta.x),Math.abs(delta.y))<6) {
+        L.DomUtil.setPosition(surface,delta);
+        return;
+      }
+      pending=false;
+      syncing=true;
+      try {
+        L.DomUtil.setPosition(surface,L.point(0,0));
+        gl.jumpTo({center:[center.lng,center.lat],zoom:z-1});
+        base=topLeft();
+      } finally { syncing=false; }
+    }
+    function attach(g) {
+      gl=g; base=topLeft();m.followZoom(following);
+      function listen(name,fn) {
+        g.on(name,e=>{if(g===gl && !view3d.on && !syncing) fn(e);});
+      }
+      listen('movestart',()=>{animating=true;m.fire('movestart');});
+      listen('zoomstart',()=>m.fire('zoomstart'));
+      listen('move',()=>{
+        const next=g.getZoom()+1, zoom=next!==z;
+        center=L.latLng(g.getCenter()); z=next; base=topLeft(); pending=false;
+        L.DomUtil.setPosition(surface,L.point(0,0));
+        layout(zoom);
+        if(zoom) m.fire('zoom');
+        m.fire('move');
+      });
+      listen('zoomend',()=>m.fire('zoomend'));
+      listen('moveend',()=>{animating=false;layout(true);m.fire('moveend');});
+      for(const name of ['dragstart','drag','dragend']) listen(name,e=>{
+        m.fire(name,e);
+      });
+      for(const name of ['click','contextmenu','mousemove','mouseout']) listen(name,e=>{
+        const ev=e.originalEvent;
+        m.input(name,ev ? L.point(ev.clientX,ev.clientY) : size.divideBy(2),ev);
+      });
+      surface.addEventListener('pointerdown',()=>sync(true),true);
+      surface.addEventListener('wheel',()=>sync(true),{capture:true,passive:true});
+    }
+    function move(c,level,options={},fly=false) {
+      c=L.latLng(c); level=Math.max(9,Math.min(19,level ?? z));
+      if(gl) {
+        sync(true);
+        const camera={center:[c.lng,c.lat],zoom:level-1,duration:(options.duration || .45)*1000};
+        if(reduceMotion || options.animate===false || (!fly && !options.animate)) gl.jumpTo(camera);
+        else if(fly) gl.flyTo(camera);
+        else gl.easeTo(camera);
+      } else {
+        const zoom=z!==level;
+        m.fire('movestart');
+        if(zoom) m.fire('zoomstart');
+        center=c; z=level; layout(true);
+        if(zoom) m.fire('zoom').fire('zoomend');
+        m.fire('move').fire('moveend');
+      }
+      return m;
+    }
+    function fit(b,o={},fly=false) {
+      b=L.latLngBounds(b);
+      if(!b.isValid()) return m;
+      const tl=L.point(o.paddingTopLeft || o.padding || [0,0]), br=L.point(o.paddingBottomRight || o.padding || [0,0]);
+      const a=L.project(b.getNorthWest(),0), d=L.project(b.getSouthEast(),0), space=size.subtract(tl).subtract(br);
+      const zoom=Math.max(9,Math.min(o.maxZoom||19,Math.floor(Math.log2(Math.min(
+        Math.max(1,space.x)/(d.x-a.x),Math.max(1,space.y)/(d.y-a.y))))));
+      return move(L.unproject(a.add(d).divideBy(2).add(br.subtract(tl).divideBy(2**(zoom+1))),0),zoom,o,fly);
+    }
+    Object.assign(m,{
+      surface,controls,attach,options:{zoomSnap:navigator.maxTouchPoints?0:1},
+      attributionControl:{addAttribution(s){sources.add(s);attribution();},removeAttribution(s){sources.delete(s);attribution();}},
+      addControl(el){controls.prepend(el);return el;},
+      getContainer:()=>root,getSize:()=>size,getZoom:()=>z,getMaxZoom:()=>19,getCenter:()=>center,
+      getZoomScale:(a,b)=>2**(a-b),getPixelOrigin:()=>origin,_getMapPanePos:()=>shift,
+      getBounds:()=>L.latLngBounds(L.unproject(topLeft(),z),L.unproject(topLeft().add(size),z)),
+      project:(ll,level=z)=>L.project(ll,level),unproject:(p,level=z)=>L.unproject(p,level),
+      latLngToLayerPoint:ll=>L.project(ll,z).subtract(origin),layerPointToContainerPoint:p=>L.point(p).add(shift),
+      containerPointToLayerPoint:p=>L.point(p).subtract(shift),
+      latLngToContainerPoint:ll=>L.project(ll,z).subtract(origin).add(shift),
+      fromScreen:p=>L.unproject(topLeft().add(p),z),
+      setView:move,flyTo:(ll,level,o)=>move(ll,level,o,true),panTo:(ll,o)=>move(ll,z,o),
+      panBy:(p,o)=>move(L.unproject(L.project(center,z).add(p),z),z,o),
+      fitBounds:fit,flyToBounds:(b,o)=>fit(b,o,true),
+      followZoom(on) {
+        const options=on ? {around:'center'} : {};
+        gl?.scrollZoom.enable(options);
+        gl?.touchZoomRotate.enable(options);
+        if(gl && !view3d.on)gl.touchZoomRotate.disableRotation();
+      },
+      setZoomAround(p,level,o) {
+        p=followPoint() || p;
+        level=Math.max(9,Math.min(19,level));
+        const ll=m.fromScreen(p);
+        return move(L.unproject(L.project(ll,level).subtract(p).add(size.divideBy(2)),level),level,{animate:true,...o});
+      },
+      zoomIn:(d=1)=>view3d.on ? view3d.zoomBy(d) : m.setZoomAround(size.divideBy(2),z+d),
+      zoomOut:(d=1)=>view3d.on ? view3d.zoomBy(-d) : m.setZoomAround(size.divideBy(2),z-d),
+      dragging:{moving:()=>dragging},_panAnim:{get _inProgress(){return animating;},stop:()=>gl?.stop()},
+      stop:()=>gl?.stop(),
+      _rawPanBy(step) {
+        center=L.unproject(L.project(center,z).add(step),z);
+        layout(false);pending=true;sync(false);
+      },
+      flush:()=>sync(true),
+      restoreFlat() {
+        z=gl.getZoom()+1;center=L.latLng(gl.getCenter());pending=animating=dragging=false;
+        base=topLeft();layout(true);m.fire('viewreset');
+      },
+      useImages(draw) {
+        gl=null;pending=animating=dragging=zooming=false;imageDraw=draw;
+        L.DomUtil.setPosition(surface,L.point(0,0));layout(true);
+      },
+      createPane(name) {
+        return panes[name] ||= create('div','leaflet-pane leaflet-'+name.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()),overlays);
+      },
+      getPane:name=>panes[name],
+      addLayer(item){if(!items.has(item)){items.add(item);item._map=m;item.mount();item.update();item.fire('add');}return m;},
+      removeLayer(item){if(items.delete(item)){item.unmount();item._map=null;item.fire('remove');}return m;},
+      hasLayer:item=>items.has(item),
+      closePopup(){m._popup?.owner.closePopup();return m;},
+      openTooltip:tip=>m.addLayer(tip),closeTooltip:tip=>m.removeLayer(tip),
+      input(name,p,originalEvent) {
+        if(typeof flatFleet!=='undefined' && flatFleet.input(name,p)) return;
+        if(name==='click') m.closePopup();
+        m.fire(name,{latlng:m.fromScreen(p),originalEvent});
+      }
+    });
+    m.createPane('markerPane').style.zIndex=600;
+    m.createPane('popupPane').style.zIndex=700;
+    m.createPane('overlayPane').style.zIndex=400;
+    layout(true);
+    m.on('dragstart',()=>{dragging=true;});
+    m.on('dragend',()=>{dragging=false;});
+    m.on('moveend',()=>{sync(true);if(Math.abs(shift.x)+Math.abs(shift.y)>250) layout(true);});
+    window.addEventListener('resize',()=>{
+      size=L.point(root.clientWidth,root.clientHeight);
+      if(!view3d.on) {sync(true);layout(true);base=topLeft();}
+      m.fire('resize');
+    });
+    return m;
+  }
+  // Overlay records are also read by the tilted route and stop layers.
+  (function () {
+    const create=L.DomUtil.create, position=L.DomUtil.setPosition;
+    class Group {
+      constructor(){this.items=new Set();}
+      addTo(view){this.view=view;return this;}
+      addLayer(l){this.items.add(l);this.view.addLayer(l);return this;}
+      removeLayer(l){if(this.items.delete(l)) this.view.removeLayer(l);return this;}
+      hasLayer(l){return this.items.has(l);}
+      eachLayer(fn){this.items.forEach(fn);}
+      clearLayers(){this.items.forEach(l=>this.removeLayer(l));return this;}
+    }
+    class Overlay extends L.Events {
+      constructor(ll,options={}) {super();this.options=options;this._latlng=L.latLng(ll);}
+      addTo(parent){parent.addLayer(this);return this;}
+      remove(){this._map?.removeLayer(this);return this;}
+      getPane(){return map.getPane(this.options.pane || this.options.renderer?.pane || 'markerPane');}
+      getElement(){return this.el;}
+      getLatLng(){return this._latlng;}
+      setLatLng(ll){this._latlng=L.latLng(ll);this.update();return this;}
+      setZIndexOffset(n){this.options.zIndexOffset=n;if(this.el)this.el.style.zIndex=n;return this;}
+      unmount(){this.el?.remove();this.el=null;}
+      update(){if(this.el)position(this.el,map.latLngToLayerPoint(this._latlng));return this;}
+    }
+    class Tooltip extends Overlay {
+      setContent(html){this.content=html;if(this.el)this.el.innerHTML=html;return this;}
+      getContent(){return this.content;}
+      mount(){
+        this.el=create('div','leaflet-tooltip '+this.options.className,map.getPane('popupPane'));
+        this.el.innerHTML=this.content;
+      }
+      update(){if(this.el)position(this.el,map.latLngToLayerPoint(this._latlng).add(this.options.offset || [0,0]));}
+    }
+    class Popup {
+      constructor(owner,content,options){
+        this.owner=owner;this.content=content;this.options=Object.assign(Object.create(Popup.prototype.options),options);
+      }
+      getElement(){return this._container;}
+      isOpen(){return map._popup===this;}
+      open(){
+        map.closePopup();
+        map._popup=this;this._map=map;
+        const el=this._container=create('div','leaflet-popup '+this.options.className,map.getPane('popupPane'));
+        this.body=create('div','leaflet-popup-content',create('div','leaflet-popup-content-wrapper',el));
+        create('div','leaflet-popup-tip',create('div','leaflet-popup-tip-container',el));
+        this.update();this._adjustPan();
+        map.fire('popupopen',{popup:this});this.owner.fire('popupopen',{popup:this});
+      }
+      update(){
+        if(!this.isOpen())return;
+        const body=typeof this.content==='function' ? this.content() : this.content;
+        if(typeof body==='string')this.body.innerHTML=body;
+        else if(this.body.firstChild!==body)this.body.replaceChildren(body);
+        this.body.style.width=this.options.maxWidth+'px';
+        this._containerWidth=this._container.offsetWidth;
+        this.move();
+      }
+      move(){this._latlng=this.owner.getLatLng();this._updatePosition();}
+      _updatePosition(){
+        const p=map.latLngToLayerPoint(this._latlng).add(this.options.offset || [0,0]);
+        position(this._container,p);
+        this._container.style.left=(-this._containerWidth/2)+'px';
+        this._container.style.bottom='12px';
+      }
+      _adjustPan(){
+        if(!this.options.autoPan)return;
+        const b=this._container.getBoundingClientRect(),size=map.getSize();
+        const dx=Math.min(0,b.left-12)+Math.max(0,b.right+12-size.x);
+        const dy=Math.min(0,b.top-12)+Math.max(0,b.bottom+12-size.y);
+        if(dx||dy) map.panBy([dx,dy]);
+      }
+      close(){
+        map._popup=null;this._map=null;
+        const el=this._container;
+        if(!reduceMotion && el.classList.contains('vp-below')){
+          el.classList.add('vp-into');setTimeout(()=>el.remove(),SHRINK_MS);
+        } else el.remove();
+        this.owner.fire('popupclose',{popup:this});map.fire('popupclose',{popup:this});
+      }
+    }
+    Popup.prototype.options={autoPan:true,autoPanPadding:[12,12]};
+    class Marker extends Overlay {
+      bindPopup(fn,o){this.popup=new Popup(this,fn,o);return this;}
+      getPopup(){return this.popup;}
+      openPopup(){if(this.popup&&!this.isPopupOpen())this.popup.open();return this;}
+      closePopup(){if(this.isPopupOpen())this.popup.close();return this;}
+      isPopupOpen(){return !!this.popup?.isOpen();}
+      bindTooltip(html,o){this.tip=new Tooltip(this._latlng,o).setContent(html);return this;}
+      getTooltip(){return this.tip;}
+      setIcon(icon){this.options.icon=icon;if(this.el)this.el.innerHTML=icon.options.html;else if(this.vehicle && this._map)flatFleet.changed();return this;}
+      mount(){
+        if(this.vehicle && this.vehicle!==selected && !routeVeh[this.vehicle.d.key]) {
+          flatFleet.add(this);return;
+        }
+        const {icon,title,draggable,interactive}=this.options;
+        const el=this.el=create('div','leaflet-marker-icon '+icon.options.className,this.getPane());
+        this.setIcon(icon);this.setZIndexOffset(this.options.zIndexOffset||0);
+        if(icon.options.iconSize){
+          const [w,h]=icon.options.iconSize;
+          Object.assign(el.style,{width:w+'px',height:h+'px',marginLeft:-w/2+'px',marginTop:-h/2+'px'});
+        }
+        if(title)el.title=title;
+        if(this.tip)this.tip.addTo(map);
+        if(interactive===false){el.style.pointerEvents='none';return;}
+        let moved=false;
+        el.onclick=e=>{
+          if(moved){moved=false;return;}
+          if(this.events?.get('click')?.size)this.fire('click',{originalEvent:e,latlng:this._latlng});
+          else if(this.isPopupOpen())this.closePopup();else this.openPopup();
+        };
+        el.onmouseenter=()=>this.fire('mouseover');el.onmouseleave=()=>this.fire('mouseout');
+        if(draggable)el.onpointerdown=e=>{
+          el.setPointerCapture(e.pointerId);moved=false;
+          el.onpointermove=ev=>{
+            if(!moved && Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)<4)return;
+            if(!moved)this.fire('dragstart');
+            moved=true;this.setLatLng(map.fromScreen([ev.clientX,ev.clientY]));
+          };
+          el.onpointerup=el.onpointercancel=()=>{el.onpointermove=null;if(moved)this.fire('dragend');};
+        };
+      }
+      update(){
+        if(!this._map)return this;
+        if(this.vehicle && !this.el)flatFleet.changed();
+        else super.update();
+        if(this.isPopupOpen())this.popup.move();
+        return this;
+      }
+      unmount(){
+        if(this.vehicle)flatFleet.remove(this);
+        this.closePopup();this.tip?.remove();super.unmount();
+      }
+    }
+    class Dot extends Marker {
+      setStyle(o){Object.assign(this.options,o);return this.update();}
+    }
+    class Shape extends Overlay {
+      mount(){
+        const ns='http://www.w3.org/2000/svg';
+        this.el=document.createElementNS(ns,'svg');
+        this.node=document.createElementNS(ns,this.points?'polyline':'circle');
+        this.el.append(this.node);this.getPane().append(this.el);
+      }
+      setRadius(radius){return this.setStyle({radius});}
+      setStyle(o){Object.assign(this.options,o);return this.update();}
+      update(){
+        if(!this.el)return this;
+        const o=this.options,n=this.node;
+        if(this.points) n.setAttribute('points',this.points.map(ll=>{
+          const p=map.latLngToLayerPoint(ll);return p.x+','+p.y;
+        }).join(' '));
+        else {
+          position(this.el,map.latLngToLayerPoint(this._latlng));
+          n.setAttribute('r',this.metres?o.radius/metersPerPixel(this._latlng.lat):o.radius);
+        }
+        n.setAttribute('stroke',o.color);n.setAttribute('stroke-width',o.weight);
+        n.setAttribute('stroke-opacity',o.opacity??1);
+        n.setAttribute('fill',o.fillColor||'none');n.setAttribute('fill-opacity',o.fillOpacity??1);
+        if(o.dashArray)n.setAttribute('stroke-dasharray',o.dashArray);
+        return this;
+      }
+    }
+    class Polyline extends Shape {
+      constructor(points,o){super([0,0],{...o});this.setLatLngs(points);}
+      setLatLngs(points){this.points=points.map(p=>L.latLng(p));return this.update();}
+      getLatLngs(){return this.points;}
+    }
+    Object.assign(L,{Popup,Polyline,layerGroup:()=>new Group(),marker:(ll,o)=>new Marker(ll,o),
+      tooltip:o=>new Tooltip([0,0],o),polyline:(pts,o)=>new Polyline(pts,o),
+      circleMarker:(ll,o)=>o.renderer?.pane ? new Shape(ll,o) : new Dot(ll,o),
+      circle:(ll,o)=>Object.assign(new Shape(ll,o),{metres:true}),
+      rectangle:(b,o)=>new Polyline([[b.getNorth(),b.getWest()],[b.getNorth(),b.getEast()],[b.getSouth(),b.getEast()],
+        [b.getSouth(),b.getWest()],[b.getNorth(),b.getWest()]],{...o,fillColor:o.color,pane:'overlayPane'})});
+  })();
+  // Back off after sustained frame pressure. Keep text/controls at native scale
+  // and leave all of the rider's feature switches untouched.
+  var renderBudget=(function(){
+    let g=null,software=false,level=0,last=0,elapsed=0,samples=0,fast=0;
+    function apply(){
+      if(!g)return;
+      const ratio=Math.min(mapPixelRatio(),level===2 ? .75 :level===1?1:2);
+      if(g.setPixelRatio && g.getPixelRatio()!==ratio)g.setPixelRatio(ratio);
+    }
+    function attach(mapGL){
+      g=mapGL;
+      last=elapsed=samples=fast=0;
+      if(!g){software=true;level=1;return;}
+      const ctx=g.getCanvas().getContext('webgl2') || g.getCanvas().getContext('webgl');
+      const ext=ctx?.getExtension('WEBGL_debug_renderer_info');
+      software=!!ext && /swiftshader|llvmpipe|software|basic render/i.test(ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+      level=software?1:0;
+      apply();
+    }
+    function sample(ts){
+      const dt=ts-last;last=ts;
+      if(!g)return;
+      if(document.hidden || dt<=0 || dt>300){elapsed=samples=fast=0;return;}
+      elapsed+=dt;samples++;
+      if(elapsed<1800)return;
+      const average=elapsed/samples, before=level;
+      elapsed=samples=0;
+      if(average>34){level=Math.min(2,level+1);fast=0;}
+      else if(average<20 && (g.isMoving() || following || loc.follow)){
+        if(++fast>=4){level=Math.max(software?1:0,level-1);fast=0;}
+      } else fast=0;
+      if(before!==level)apply();
+    }
+    return {attach,sample,get software(){return software;},get slow(){return level>0;},get level(){return level;}};
+  })();
   // ---------- Map ----------
   var sofiaCenter = [42.6977, 23.3219], overviewZoom = 13;
-  var map = L.map('map', {
-    zoomControl: false, preferCanvas: true, maxZoom: 19,
-    zoomSnap: L.Browser.touch ? 0 : 1   // keep the scale where the rider lifts their fingers
-  }).setView(sofiaCenter, overviewZoom);
-  // release 109: on touch screens (pinch zooms) the + / − buttons are hidden by CSS (.leaflet-control-zoom in theme.css)
-  L.control.zoom({ position: 'bottomright', zoomInTitle: t('Zoom in'), zoomOutTitle: t('Zoom out') }).addTo(map);
-  // Your location (v75): added after the zoom buttons, so Leaflet stacks it right above them.
-  // What the taps do is in the "Your location" section further down (locButton).
+  var map = createViewport(document.getElementById('map'),sofiaCenter,overviewZoom);
+  var vectorMap = null;
+  var zoomBox = map.addControl(L.DomUtil.create('div','leaflet-control leaflet-bar leaflet-control-zoom'));
+  ['in','out'].forEach(function (key,i) {
+    var a=L.DomUtil.create('a','leaflet-control-zoom-'+key,zoomBox);
+    a.href='#';a.setAttribute('role','button');a.textContent=i?'\u2212':'+';
+    a.title=t(i?'Zoom out':'Zoom in');a.setAttribute('aria-label',a.title);
+    a.onclick=function(e){e.preventDefault();if(i)map.zoomOut();else map.zoomIn();};
+  });
   var locBox = (function () {
-    var C = L.Control.extend({
-      options: { position: 'bottomright' },
-      onAdd: function () {
-        var box = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-locate');
-        var a = L.DomUtil.create('a', '', box);
-        a.href = '#'; a.setAttribute('role', 'button');
-        a.title = t('Show my location'); a.setAttribute('aria-label', t('Show my location'));
-        a.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/>' +
-          '<path d="M12 1.5V5M12 19v3.5M1.5 12H5M19 12h3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
-          '<circle class="lc-in" cx="12" cy="12" r="3.2" fill="currentColor"/></svg>';
-        L.DomEvent.disableClickPropagation(box);
-        L.DomEvent.on(a, 'click', function (e) { L.DomEvent.preventDefault(e); locButton(); });
-        return box;
-      }
-    });
-    return new C().addTo(map).getContainer();
+    var box = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-locate');
+    var a = L.DomUtil.create('a', '', box);
+    a.href = '#'; a.setAttribute('role', 'button');
+    a.title = t('Show my location'); a.setAttribute('aria-label', t('Show my location'));
+    a.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/>' +
+      '<path d="M12 1.5V5M12 19v3.5M1.5 12H5M19 12h3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+      '<circle class="lc-in" cx="12" cy="12" r="3.2" fill="currentColor"/></svg>';
+    a.addEventListener('click', function (e) { e.preventDefault(); locButton(); });
+    return map.addControl(box);
   })();
   // v100: above it, the compass needle (only while 3D is open: tap = north up) and the 3D / 2D button (only on
-  // the vector map). Leaflet stacks each new bottom-right control on top of the previous ones.
+  // the vector map). New controls stack above the previous ones.
   function roundButton(cls, title, html, onTap) {
-    var C = L.Control.extend({
-      options: { position: 'bottomright' },
-      onAdd: function () {
-        var box = L.DomUtil.create('div', 'leaflet-control ' + cls);
-        var bar = box;
-        if (cls === 'leaflet-control-north') {
-          box.inert = true;
-          bar = L.DomUtil.create('div', 'leaflet-bar', box);
-        } else {
-          box.classList.add('leaflet-bar');
-          box.hidden = cls === 'leaflet-control-3d';
-        }
-        var a = L.DomUtil.create('a', '', bar);
-        a.href = '#'; a.setAttribute('role', 'button'); a.title = t(title); a.setAttribute('aria-label', t(title));
-        a.innerHTML = html;
-        L.DomEvent.disableClickPropagation(box);
-        L.DomEvent.on(a, 'click', function (e) { L.DomEvent.preventDefault(e); onTap(); });
-        return box;
-      }
-    });
-    return new C().addTo(map).getContainer();
+    var box = L.DomUtil.create('div', 'leaflet-control ' + cls);
+    var bar = box;
+    if (cls === 'leaflet-control-north') {
+      box.inert = true;
+      bar = L.DomUtil.create('div', 'leaflet-bar', box);
+    } else {
+      box.classList.add('leaflet-bar');
+      box.hidden = cls === 'leaflet-control-3d';
+    }
+    var a = L.DomUtil.create('a', '', bar);
+    a.href = '#'; a.setAttribute('role', 'button'); a.title = t(title); a.setAttribute('aria-label', t(title));
+    a.innerHTML = html;
+    a.addEventListener('click', function (e) { e.preventDefault(); onTap(); });
+    return map.addControl(box);
   }
-  roundButton('leaflet-control-recenter', 'Recenter map on Sofia',
+  var recenterBox = roundButton('leaflet-control-recenter', 'Recenter map on Sofia',
     '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><circle cx="12" cy="12" r="2"/></svg>',
     function () {
       if (following) setFollow(false);
@@ -2804,15 +3264,11 @@
   // release 109: on phones the map credits fold behind an (i) button next to them, so their small links need no precise
   // tapping and they don't cover the map; a tap shows them, another tap (or a tap on the map) hides them again.
   (function () {
-    var C = L.Control.extend({
-      options: { position: 'bottomright' },
-      onAdd: function () {
         var box = L.DomUtil.create('div', 'leaflet-control leaflet-control-credits');
         var b = L.DomUtil.create('button', '', box);
         b.type = 'button'; b.textContent = 'i';
         b.title = t('Map credits'); b.setAttribute('aria-label', t('Map credits')); b.setAttribute('aria-expanded', 'false');
-        L.DomEvent.disableClickPropagation(box);
-        L.DomEvent.on(b, 'click', function () {
+        b.addEventListener('click', function () {
           var on = !map.getContainer().classList.contains('credits-open');
           map.getContainer().classList.toggle('credits-open', on);
           b.setAttribute('aria-expanded', on ? 'true' : 'false');
@@ -2822,17 +3278,11 @@
           if (!map.getContainer().classList.contains('credits-open')) return;
           map.getContainer().classList.remove('credits-open'); b.setAttribute('aria-expanded', 'false'); layoutRightEdge();
         });
-        return box;
-      }
-    });
-    map.addControl(new C());
+        map.addControl(box);
     // the credits control sits first in the bottom-right corner, under the buttons: keep it the last child (lowest)
     var corner = map.getContainer().querySelector('.leaflet-bottom.leaflet-right'), cr = corner && corner.querySelector('.leaflet-control-credits');
     if (cr) corner.appendChild(cr);
   })();
-  // While a zoom (pinch or buttons) is running, Leaflet stretches the current picture and only
-  // redraws at the end. Redrawing in the middle puts lines and dots in the wrong place, so all
-  // animation pauses until the zoom finishes.
   var zooming = false;
   map.on('zoomstart', function () { zooming = true; });
   map.on('zoomend', function () { zooming = false; });
@@ -2849,34 +3299,16 @@
     if (el.parentNode !== target) target.appendChild(el);
   }
   map.on('popupclose', function (e) { e.popup.options.autoPan = true; });
-  // Base map. Esri's street map works from a local file on any device (OpenStreetMap's own servers
-  // refuse pages opened from disk on PC). detectRetina loads one zoom finer so it stays sharp on phones.
-  // If the first provider keeps failing, switch to the next one automatically.
+  var vectorCredits = '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> &copy; OpenStreetMap contributors &middot; Data: Sofia Traffic GTFS';
   var ESRI = { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
                attribution: 'Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors' };
   // OpenStreetMap's own tile servers block pages opened from a local file (the "Access blocked"
   // tiles), and their volunteer-run servers aren't meant for this kind of use, so the image map is Esri's.
-  var TILE_PROVIDERS = [ESRI];
-  var tileLayer = null;
-  // Image tiles also go through local storage: read from the phone when saved, otherwise
-  // downloaded and saved. If the server doesn't allow that kind of download, the tile simply
-  // loads the normal way (no saving).
-  var CachedTileLayer = L.TileLayer.extend({
-    _pxBoundsToTileRange: function (bounds) {
-      // 2 extra tiles on every side. No clamping here: Leaflet already skips tiles outside the world,
-      // and on high-density phones (detectRetina, 128 px tiles) the world is twice as many tiles wide
-      // as 2^zoom, so a 2^zoom limit cut Sofia off and left the map with no tiles at all.
-      var range = L.TileLayer.prototype._pxBoundsToTileRange.call(this, bounds);
-      range.min.x -= 2; range.min.y -= 2;
-      range.max.x += 2; range.max.y += 2;
-      return range;
-    },
-    createTile: function (coords, done) {
-      var img = document.createElement('img'), url = this.getTileUrl(coords);
-      img.alt = '';
-      img.setAttribute('role', 'presentation');
-      L.DomEvent.on(img, 'load', L.Util.bind(this._tileOnLoad, this, done, img));
-      L.DomEvent.on(img, 'error', L.Util.bind(this._tileOnError, this, done, img));
+  function tileImage(url) {
+      var img = document.createElement('img');
+      img.alt='';
+      img.onload=function(){setProgress('map',1,'Map');};
+      img.onerror=function(){img.style.visibility='hidden';setProgress('map',1,'Map unavailable');};
       // Whatever happens first wins: the saved/downloaded copy, or (on any failure or after 8 s)
       // the plain image address, so a tile can never stay blank waiting on storage or a download.
       var set = false;
@@ -2887,7 +3319,9 @@
         if (set) return;
         set = true;
         var u = URL.createObjectURL(new Blob([buf]));
-        img.addEventListener('load', function () { URL.revokeObjectURL(u); }, { once: true });
+        function release(){ URL.revokeObjectURL(u); }
+        img.addEventListener('load',release,{once:true});
+        img.addEventListener('error',release,{once:true});
         img.src = u;
       }
       idb.get('tiles', url).then(function (hit) {
@@ -2898,57 +3332,91 @@
         });
       }).catch(direct);
       return img;
-    }
-  });
-  // "Map ready" = every tile in view has loaded and is decoded, then a moment for the fade-in
-  function confirmDrawn(layer) {
-    if (LOAD.map.f >= 1 || layer !== tileLayer) return;
-    var tiles = layer._tiles || {}, keys = Object.keys(tiles);
-    var drawn = keys.length > 0 && keys.every(function (k) {
-      var t = tiles[k];
-      return t.loaded && t.el && t.el.complete;
-    });
-    if (!drawn) { setTimeout(function () { confirmDrawn(layer); }, 150); return; }
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
-        setTimeout(function () { if (layer === tileLayer) setProgress('map', 1, 'Map'); }, 350);
-      });
-    });
   }
-  function useTiles(i) {
-    if (tileLayer) map.removeLayer(tileLayer);
-    var prov = TILE_PROVIDERS[i], errors = 0, loaded = 0;
-    tileLayer = new CachedTileLayer(prov.url, {
-      maxZoom: 20, maxNativeZoom: 18, detectRetina: true, keepBuffer: 6,
-      // v86: load tiles while the map is being dragged. Leaflet's default on phones (updateWhenIdle) waits
-      // until the finger stops, so the side you drag towards stayed empty (measured with an Android browser
-      // at 3.5× pixels: up to 20 % of the screen blank during drags → 0 %, saved tiles or not).
-      updateWhenIdle: false, updateInterval: 100,
-      attribution: prov.attribution + ' · Data: Sofia Traffic GTFS'
+  // With WebGL unavailable the same viewport projects image tiles, paths and
+  // markers. No second mapping library, WebGL context or background vector map.
+  function useTiles() {
+    var surface=map.surface, tiles=new Map(), pointers=new Map(), start, gap, moved;
+    renderBudget.attach(null);
+    setTimeout(function(){flatFleet.attach(null);},0);
+    surface.replaceChildren();
+    surface.className='map-surface images';
+    map.attributionControl.removeAttribution(vectorCredits);
+    map.attributionControl.addAttribution(ESRI.attribution+' &middot; Data: Sofia Traffic GTFS');
+    var grid=L.DomUtil.create('div','leaflet-tile-pane',surface), anchor, lastZ, lastSize;
+    map.useImages(function(){
+      var z=Math.min(18,Math.floor(map.getZoom())), span=256*2**(map.getZoom()-z);
+      var origin=map.project(map.getCenter()).subtract(map.getSize().divideBy(2));
+      if(anchor && lastZ===map.getZoom() && lastSize===map.getSize() && origin.distanceTo(anchor)<128){
+        L.DomUtil.setPosition(grid,anchor.subtract(origin));
+        return;
+      }
+      var keep=new Set();
+      anchor=origin;lastZ=map.getZoom();lastSize=map.getSize();
+      L.DomUtil.setPosition(grid,L.point(0,0));
+      for(var y=Math.floor(origin.y/span)-1;y<=(origin.y+map.getSize().y)/span+1;y++){
+        for(var x=Math.floor(origin.x/span)-1;x<=(origin.x+map.getSize().x)/span+1;x++){
+          var key=z+'/'+y+'/'+x,img=tiles.get(key);
+          if(!img) {
+            img=tileImage(ESRI.url.replace('{z}',z).replace('{x}',x).replace('{y}',y));
+            tiles.set(key,img);grid.appendChild(img);
+          }
+          keep.add(key);
+          img.width=img.height=Math.ceil(span);
+          L.DomUtil.setPosition(img,L.point(span*x-origin.x,span*y-origin.y));
+        }
+      }
+      tiles.forEach(function(img,key){if(!keep.has(key)){img.remove();tiles.delete(key);}});
     });
-    tileLayer.on('tileload', function () { loaded++; setProgress('map', Math.min(0.9, loaded / 12), 'Map'); });
-    tileLayer.on('load', function () { confirmDrawn(tileLayer); });
-    tileLayer.on('tileerror', function () {
-      errors++;
-      if (errors >= 6 && loaded === 0 && i + 1 < TILE_PROVIDERS.length) useTiles(i + 1);
-      else if (errors >= 6 && loaded === 0) setProgress('map', 1, 'Map unavailable');
-    });
-    tileLayer.addTo(map);
+    function point(e){return L.point(e.clientX,e.clientY);}
+    function pinch(){var p=Array.from(pointers.values());return p[0].distanceTo(p[1]);}
+    surface.tabIndex=0;
+    surface.onkeydown=function(e){
+      if(e.altKey || e.ctrlKey || e.metaKey)return;
+      const delta={ArrowLeft:[-80,0],ArrowRight:[80,0],ArrowUp:[0,-80],ArrowDown:[0,80]}[e.key];
+      if(delta)map.panBy(delta);
+      else if(e.key==='+' || e.key==='=')map.zoomIn();
+      else if(e.key==='-')map.zoomOut();
+      else return;
+      e.preventDefault();
+    };
+    surface.onpointerdown=function(e){
+      if(e.button!==0)return;
+      surface.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId,point(e));
+      if(pointers.size===1){start=point(e);moved=false;}
+      if(pointers.size===2)gap=pinch();
+    };
+    surface.onpointermove=function(e){
+      var last=pointers.get(e.pointerId), p=point(e);
+      if(!last){map.input('mousemove',p,e);return;}
+      if(!moved && p.distanceTo(start)<3)return;
+      if(!moved)map.fire('movestart').fire('dragstart');
+      moved=true;pointers.set(e.pointerId,p);
+      if(pointers.size===2){
+        var next=pinch();
+        if(gap && next)map.setZoomAround(map.getSize().divideBy(2),map.getZoom()+Math.log2(next/gap));
+        gap=next;
+      } else {
+        map._rawPanBy(last.subtract(p));map.fire('move').fire('drag');
+      }
+    };
+    surface.onpointerup=surface.onpointercancel=function(e){
+      if(!pointers.delete(e.pointerId) || pointers.size)return;
+      if(moved)map.fire('dragend').fire('moveend');
+      else if(e.type==='pointerup')map.input('click',point(e),e);
+    };
+    surface.oncontextmenu=function(e){e.preventDefault();map.input('contextmenu',point(e),e);};
+    surface.onwheel=function(e){e.preventDefault();map.setZoomAround(point(e),map.getZoom()-Math.sign(e.deltaY));};
+    surface.ondblclick=function(e){map.setZoomAround(point(e),map.getZoom()+1);};
   }
-  // Preferred base map: OpenFreeMap — OpenStreetMap roads (the same map Sofia's route shapes are traced on),
-  // drawn as vector graphics so it's sharp at every zoom, free, no key, and allowed from a file opened from disk.
-  // Falls back to the image tiles above if WebGL or OpenFreeMap isn't available.
-  // Cap the two WebGL drawing buffers on high-density phones. UI text and
-  // Leaflet overlays still use the screen's native resolution.
   function mapPixelRatio() {
     return Math.min(window.devicePixelRatio || 1, isPhone() ? 1.5 : MAP_DPR_MAX);
   }
   var OFM_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
   var OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';   // the style's vector source
-  var tileReq = 0, tileDone = 0, tileHits = 0, tileOk = 0, mapIdle = false, mapMode = '', glLayer = null, builtStyle = null;   // glLayer: the vector map layer
+  var tileReq = 0, tileDone = 0, tileHits = 0, tileOk = 0, mapIdle = false, mapMode = '', builtStyle = null;
   function ofm(u) { return u.replace(/^https:\/\//, 'ofm://'); }
-  // v101: hooks on the vector map's MapLibre map, which VIEW3D_FREE_2D can replace (the plugin makes a new one when re-added)
-  function hookGlMap(g) { g.on('move', function () { glMoved = true; }); }   // v89: see camStep
 
   // Map tiles and fonts go through "ofm://": served from the phone's storage when saved,
   // otherwise downloaded and saved. Tile addresses carry a version, so saved tiles never go stale.
@@ -3116,7 +3584,7 @@
     return cachedJSON('ofm-style', OFM_STYLE, 7 * 864e5).then(function (style) {
       style = JSON.parse(JSON.stringify(style));
       // 3D buildings only from BUILDING_3D_ZOOM; below it the flat building layer carries on, so there is
-      // no zoom without buildings. The vector map runs one zoom level below Leaflet's (512 px tiles).
+      // no zoom without buildings. The vector map runs one zoom level below the UI (512 px tiles).
       var z3d = BUILDING_3D_ZOOM - 1;
       (style.layers || []).forEach(function (l) {
         if (l.type === 'fill-extrusion') l.minzoom = Math.max(l.minzoom || 0, z3d);
@@ -3149,18 +3617,22 @@
   // Preferred base map: OpenFreeMap — OpenStreetMap roads (the same map Sofia's route shapes are traced on),
   // drawn as vector graphics so it's sharp at every zoom, free, no key, and allowed from a file opened from disk.
   // Falls back to the image tiles above if WebGL or OpenFreeMap isn't available.
+  function flatInteractions(g) {
+    g.dragRotate.disable();g.touchPitch.disable();g.touchZoomRotate.disableRotation();
+    g.keyboard.disableRotation();g.setMaxZoom(18);
+  }
   function useVectorMap() {
     var ok = false;
-    try { ok = !!(window.maplibregl && L.maplibreGL && document.createElement('canvas').getContext('webgl')); } catch (e) {}
+    try { ok = !!(window.maplibregl && window.WebGLRenderingContext); } catch (e) {}
     // this device couldn't show the vector map recently: go straight to the image map (faster),
-    // and try the vector map again after a week
+    // and try the vector map again after a day
     var memo = null;
     try { memo = JSON.parse(store('sofia_map_mode') || 'null'); } catch (e) {}
     if (memo && memo.mode === 'image' && Date.now() - memo.t < 864e5) { ok = false; mapMode = 'image map (vector failed: ' + (memo.why || '?') + ')'; }
-    if (!ok) { mapMode = mapMode || 'image map'; useTiles(0); return; }
-    var settled = false, gl;
-    function fallback(why) {
-      if (settled) return;
+    if (!ok) { mapMode = mapMode || 'image map'; useTiles(); return; }
+    var settled = false;
+    function fallback(why, lostMap) {
+      if (settled && (!lostMap || vectorMap!==lostMap)) return;
       settled = true;
       console.warn('Vector map unavailable, using image tiles:', why);
       store('sofia_map_mode', JSON.stringify({ mode: 'image', t: Date.now(), why: String(why) }));
@@ -3168,9 +3640,8 @@
       if (view3d.on) { view3d.close('image map', true); toast('3D view closed: the map switched to the image map.', 5000); }   // v100
       if (view3d.refresh) view3d.refresh();
       setTimeout(function () { offline.render(); }, 0);
-      try { if (gl) map.removeLayer(gl); } catch (e) {}
-      glLayer = null;
-      useTiles(0);
+      if (vectorMap) { vectorMap.remove(); vectorMap=null; }
+      useTiles();
     }
     function works() {
       if (settled) return;
@@ -3187,40 +3658,29 @@
       if (settled) return;
       builtStyle = style;
       setProgress('map', 0.15, 'Map');
-      gl = L.maplibreGL({
-        style: style, pixelRatio: mapPixelRatio(),
-        // map pieces appear at once instead of fading in, and stay in memory for every zoom level
-        // between the starting view and street level, so zooming back and forth doesn't rebuild them
-        // labels that the map adds or drops while it moves fade in 0.12 s instead of blinking on/off
-        fadeDuration: 120, maxTileCacheZoomLevels: 10,
-        // no extra margin drawn around the screen: 0.35 (v69) made every frame draw ~3× the pixels and halved
-        // the frame rate while panning; tiles around the view are still fetched ahead (prefetchViewportTiles).
-        // Cost: a fast drag into a never-visited area can show a thin blank edge for a moment (measured:
-        // 1 of 16 drags, 25 px, gone within 0.4 s).
-        padding: 0,
-        attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> &copy; OpenStreetMap contributors · Data: Sofia Traffic GTFS'
-      }).addTo(map);
-      glLayer = gl;
-      // The plugin puts the map canvas on whole pixels but centres the map on Leaflet's exact centre, so
-      // when Leaflet's layers sit at a fraction of a pixel (follow camera, pan animations) the base map
-      // would be off by that fraction. Centre it on the point under the canvas's real middle instead.
-      gl._transformGL = function (glMap) {
-        var m = this._map, tl = m.containerPointToLayerPoint([0, 0]).subtract(m.getSize().multiplyBy(this.options.padding));
-        var c = m.layerPointToLatLng(L.point(Math.round(tl.x), Math.round(tl.y)).add(this.getSize().divideBy(2)));
-        glMap.jumpTo({ center: [c.lng, c.lat], zoom: m.getZoom() - 1 });
-      };
-      var glMap = gl.getMaplibreMap();
-      hookGlMap(glMap);
-      // (v90 tried drawing the vector map inside Leaflet's frame on every re-centre: 0.4 px instead of ~2 px off the
-      // vehicles, but a quarter fewer frames per second while following — not kept; see the documentation, §5.11)
-      // v86: no label fade while the map is dragged. The 120 ms fade made MapLibre redraw the whole map on
-      // every frame of a drag (~75 redraws/s, measured) instead of only when it moved (the plugin syncs
-      // every 32 ms): ~220 → ~60 redraws over the same test drags. Labels appearing at the edge during a
-      // drag pop in; the fade is back as soon as the map stops (moveend, after the glide).
-      if (typeof glMap._fadeDuration === 'number') {
-        map.on('dragstart', function () { var g = glLayer && glLayer._glMap; if (g) g._fadeDuration = 0; });
-        map.on('moveend', function () { var g = glLayer && glLayer._glMap; if (g) g._fadeDuration = 120; });
-      }
+      var c=map.getCenter();
+      var glMap=vectorMap=new maplibregl.Map({
+        container:map.surface,style:style,center:[c.lng,c.lat],zoom:map.getZoom()-1,
+        minZoom:8,maxZoom:18,maxPitch:VIEW3D_MAX_PITCH,renderWorldCopies:false,
+        pixelRatio:mapPixelRatio(),fadeDuration:0,maxTileCacheZoomLevels:4,attributionControl:false
+      });
+      // Give a suspended tab time to restore its context before dropping to tiles.
+      var lostTimer;
+      glMap.on('webglcontextlost', function () {
+        clearTimeout(lostTimer);
+        function check() {
+          if (glMap!==vectorMap) return;
+          if (document.hidden) { lostTimer=setTimeout(check,5000); return; }
+          fallback('graphics context lost',glMap);
+        }
+        lostTimer=setTimeout(check,10000);
+      });
+      glMap.on('webglcontextrestored', function () { clearTimeout(lostTimer); });
+      map.attach(glMap);
+      renderBudget.attach(glMap);
+      flatInteractions(glMap);
+      map.attributionControl.addAttribution(vectorCredits);
+      flatFleet.attach(renderBudget.software ? null : glMap);
       // the style alone loading isn't enough: wait for real tiles, or switch to the image map
       var watch = setInterval(function () {
         if (settled) { clearInterval(watch); return; }
@@ -3237,7 +3697,7 @@
       glMap.on('idle', mapReady);
       var poll = setInterval(function () {
         try {
-          if (mapIdle) { clearInterval(poll); return; }
+          if (mapIdle || glMap!==vectorMap) { clearInterval(poll); return; }
           if (glMap.isStyleLoaded() && glMap.areTilesLoaded()) { clearInterval(poll); mapReady(); }
         } catch (e) {}
       }, 300);
@@ -3287,7 +3747,7 @@
     var src = vectorSource(style);
     if (!src) return Promise.resolve();
     var b = map.getBounds(), urls = [];
-    var zFrom = sourceZoom(src, map.getZoom()), zTo = src.maxzoom ?? 14;   // style zoom = Leaflet − 1
+    var zFrom = sourceZoom(src, map.getZoom()), zTo = src.maxzoom ?? 14;   // style zoom = UI − 1
     var tpl = 'https://' + src.tiles[0].replace(/^ofm:\/\//, '');
     for (var z = zFrom; z <= zTo; z++) {
       var n = Math.pow(2, z) - 1;
@@ -3554,70 +4014,185 @@
   })();
   // The base map starts here, as soon as the offline areas above exist (its first tiles may come from them).
   useVectorMap();
-  // ---------- Vehicle dots and labels on the flat map: one canvas for the dots, two layers ----------
-  // Dots are drawn on one canvas (cheap); labelled markers are DOM elements (expensive), so few of them.
-  // Each dot answers to the mouse within its radius + 5 px, so neighbouring dots overlap. Leaflet then
-  // picks the dot drawn last, often a neighbour of the one under the pointer (hover grew the wrong dot,
-  // a click could track the wrong vehicle). Here the dot closest to the pointer wins, for hover and clicks.
-  var DotCanvas = L.Canvas.extend({
-    // release 109: a dot's shape tells the vehicle type (options.shape, set in features/search/render.js):
-    // 'square' for trams, 'diamond' for trolleybuses, a circle otherwise. The same area as the circle, so none looks bigger.
-    _updateCircle: function (layer) {
-      var shape = layer.options.shape;
-      if (!shape || shape === 'circle') return L.Canvas.prototype._updateCircle.call(this, layer);
-      if (!this._drawing || layer._empty()) return;
-      var p = layer._point, ctx = this._ctx, r = Math.max(Math.round(layer._radius), 1);
-      ctx.beginPath();
-      if (shape === 'square') {
-        var h = r * 0.89, k = Math.min(1.5, h * 0.3);   // half side; small rounded corners
-        ctx.moveTo(p.x - h + k, p.y - h); ctx.lineTo(p.x + h - k, p.y - h); ctx.quadraticCurveTo(p.x + h, p.y - h, p.x + h, p.y - h + k);
-        ctx.lineTo(p.x + h, p.y + h - k); ctx.quadraticCurveTo(p.x + h, p.y + h, p.x + h - k, p.y + h);
-        ctx.lineTo(p.x - h + k, p.y + h); ctx.quadraticCurveTo(p.x - h, p.y + h, p.x - h, p.y + h - k);
-        ctx.lineTo(p.x - h, p.y - h + k); ctx.quadraticCurveTo(p.x - h, p.y - h, p.x - h + k, p.y - h);
-      } else {   // diamond
-        var d = r * 1.26;
-        ctx.moveTo(p.x, p.y - d); ctx.lineTo(p.x + d, p.y); ctx.lineTo(p.x, p.y + d); ctx.lineTo(p.x - d, p.y);
+  // Independent transparent overlay, with no camera or tiles of its own.
+  // One instanced draw per changed batch. A sprite is uploaded only on first use.
+  function createFleetBatch(canvas, lost) {
+    const gl=canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false,stencil:false});
+    if(!gl)return null;
+    canvas.addEventListener('webglcontextlost',lost,{once:true});
+    const program=glProgram(gl,`#version 300 es
+      in vec4 rect;
+      in vec4 uv;
+      in float opacity;
+      uniform vec2 size;
+      out vec2 tex;
+      out float alpha;
+      void main(){
+        vec2 corner=vec2(gl_VertexID & 1,gl_VertexID >> 1);
+        vec2 p=rect.xy+(corner-.5)*rect.zw;
+        gl_Position=vec4((p/size*2.-1.)*vec2(1.,-1.),0.,1.);
+        tex=uv.xy+corner*uv.zw;
+        alpha=opacity;
+      }`,`#version 300 es
+      precision mediump float;
+      uniform sampler2D atlas;
+      in vec2 tex;
+      in float alpha;
+      out vec4 color;
+      void main(){color=texture(atlas,tex)*alpha;}`,['rect','uv','opacity']);
+    gl.useProgram(program);
+    const size=gl.getUniformLocation(program,'size');
+    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    const edge=1024, buffer=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    for(let i=0;i<3;i++){
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i,i===2?1:4,gl.FLOAT,false,36,i*16);
+      gl.vertexAttribDivisor(i,1);
+    }
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,edge,edge);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+    let x=0,y=0,row=0,generation=1,used=0,data=new Float32Array(9*256);
+    function flush(){
+      if(!used)return;
+      gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,used),gl.DYNAMIC_DRAW);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,used/9);
+      used=0;
+    }
+    function upload(s){
+      const {width:w,height:h}=s.image;
+      if(w>edge||h>edge)throw Error('Label exceeds sprite atlas');
+      if(x+w>edge){x=0;y+=row;row=0;}
+      if(y+h>edge){flush();generation++;x=y=row=0;}
+      gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,gl.RGBA,gl.UNSIGNED_BYTE,s.image);
+      s.generation=generation;s.u=x/edge;s.v=y/edge;
+      x+=w;row=Math.max(row,h);
+    }
+    return {
+      begin(w,h){
+        gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(size,w,h);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      },
+      draw(s,x,y,alpha){
+        if(s.generation!==generation)upload(s);
+        if(used===data.length)flush();
+        data[used++]=x;data[used++]=y;data[used++]=s.w;data[used++]=s.h;
+        data[used++]=s.u;data[used++]=s.v;data[used++]=s.image.width/edge;data[used++]=s.image.height/edge;
+        data[used++]=alpha;
+      },
+      flush
+    };
+  }
+  // DOM markers are reserved for selection, boarding and cluster controls.
+  var dotLayer=L.layerGroup().addTo(map), pillLayer=L.layerGroup().addTo(map);
+  var flatFleet=(function(){
+    const items=new Set(), sprites=new Map(), pane=map.createPane('fleetPane');
+    pane.style.zIndex=580;
+    let canvas,ctx,batch,dirty=false,due=0,over=null;
+    function software(){
+      batch=null;
+      canvas?.remove();
+      canvas=L.DomUtil.create('canvas','veh-dots',pane);
+      ctx=canvas.getContext('2d');
+      dirty=true;
+    }
+    function attach(g){
+      if(canvas){if(!g && batch)software();return;}
+      if(g){
+        canvas=L.DomUtil.create('canvas','veh-dots',pane);
+        try {batch=createFleetBatch(canvas,software);} catch(e){console.warn('Fleet canvas fallback',e);}
       }
-      ctx.closePath();
-      this._fillStroke(ctx, layer);
-    },
-    _closestAt: function (point, e) {
-      var best = null, bestD2 = Infinity, layer;
-      for (var order = this._drawFirst; order; order = order.next) {
-        layer = order.layer;
-        if (!layer.options.interactive || !layer._point) continue;
-        if (e && (e.type === 'click' || e.type === 'preclick') && this._map._draggableMoved(layer)) continue;
-        var dx = point.x - layer._point.x, dy = point.y - layer._point.y;
-        var d2 = dx * dx + dy * dy;
-        var r = (layer.options && layer.options.radius) || 5;
-        var tol = r + 5;
-        if (d2 <= tol * tol && d2 <= bestD2) { bestD2 = d2; best = layer; }   // equal distance: the one drawn on top
-      }
-      return best;
-    },
-    _onClick: function (e) {
-      var layer = this._closestAt(this._map.mouseEventToLayerPoint(e), e);
-      this._fireEvent(layer ? [layer] : false, e);
-    },
-    _handleMouseHover: function (e, point) {
-      if (this._mouseHoverThrottled) return;
-      var layer = this._closestAt(point);
-      if (layer !== this._hoveredLayer) {
-        this._handleMouseOut(e);
-        if (layer) {
-          L.DomUtil.addClass(this._container, 'leaflet-interactive');   // pointer cursor
-          this._fireEvent([layer], e, 'mouseover');
-          this._hoveredLayer = layer;
+      if(!batch)software();
+      dirty=true;
+    }
+    function sprite(marker) {
+      const v=marker.vehicle,d=v.d,dot=marker===v.dot;
+      const shape=dot ? marker.options.shape : 'pill', label=dot?'':d.shown;
+      const bearing=!dot && Number.isFinite(d.bearing) ? Math.round(d.bearing/10)*10 : null;
+      const key=[shape,label,bearing,d.color,marker===over,ui].join('|');
+      let s=sprites.get(key);
+      if(s)return s;
+      const image=document.createElement('canvas'),g=image.getContext('2d');
+      const scale=ui*(marker===over?1.3:1);
+      g.font='bold 11px system-ui';
+      const w=dot?16:Math.min(300,Math.ceil(g.measureText(label).width+14+(bearing===null?0:12))),h=dot?16:20;
+      image.width=Math.ceil((w+4)*scale)*2;image.height=Math.ceil((h+4)*scale)*2;
+      g.translate(image.width/2,image.height/2);g.scale(2*scale,2*scale);
+      g.strokeStyle='#fff';g.lineWidth=1.6;g.fillStyle=d.color;
+      g.beginPath();
+      if(!dot)g.roundRect(-w/2,-h/2,w,h,7);
+      else if(shape==='square')g.roundRect(-4.5,-4.5,9,9,1);
+      else if(shape==='diamond'){g.moveTo(0,-6);g.lineTo(6,0);g.lineTo(0,6);g.lineTo(-6,0);g.closePath();}
+      else g.arc(0,0,5,0,Math.PI*2);
+      g.fill();g.stroke();
+      if(!dot){
+        g.fillStyle=lineTones(d.color).ink;g.font='bold 11px system-ui';
+        g.textAlign='center';g.textBaseline='middle';g.fillText(label,bearing===null?0:-6,0,w-8);
+        if(bearing!==null){
+          g.translate(w/2-9,0);g.rotate(toRad(bearing));
+          g.beginPath();g.moveTo(0,-5);g.lineTo(4,4);g.lineTo(0,2);g.lineTo(-4,4);g.fill();
         }
       }
-      this._fireEvent(this._hoveredLayer ? [this._hoveredLayer] : false, e);
-      this._mouseHoverThrottled = true;
-      setTimeout(L.Util.bind(function () { this._mouseHoverThrottled = false; }, this), 32);
+      s={image,w:image.width/2,h:image.height/2};
+      sprites.set(key,s);
+      return s;
     }
-  });
-  var canvas = new DotCanvas({ padding: 0.3, tolerance: 5 });
-  var dotLayer = L.layerGroup().addTo(map);
-  var pillLayer = L.layerGroup().addTo(map);
+    function frame(ts){
+      if(!canvas || !dirty || ts<due || view3d.on)return;
+      dirty=false;due=ts+(renderBudget.slow?66:34);
+      // A small margin lets the entire overlay slide on the compositor during a pan.
+      const size=map.getSize(),pad=32,w=size.x+2*pad,h=size.y+2*pad;
+      const ratio=Math.min(renderBudget.slow?1:2,window.devicePixelRatio || 1);
+      if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){
+        canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
+        canvas.style.width=w+'px';canvas.style.height=h+'px';
+      }
+      L.DomUtil.setPosition(canvas,map.containerPointToLayerPoint([-pad,-pad]));
+      if(batch)batch.begin(w,h);
+      else {ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);}
+      const dim=map.getContainer().classList.contains('rt-dim') ? .35 : 1;
+      for(const marker of items){
+        const p=map.latLngToContainerPoint(marker.getLatLng()), x=p.x+pad, y=p.y+pad;
+        if(x<-50||y<-20||x>w+50||y>h+20)continue;
+        const s=sprite(marker), alpha=marker.vehicle.parked ? .45*dim : dim;
+        if(batch)batch.draw(s,x,y,alpha);
+        else {ctx.globalAlpha=alpha;ctx.drawImage(s.image,x-s.w/2,y-s.h/2,s.w,s.h);}
+      }
+      if(batch)batch.flush();
+      if(sprites.size>Math.max(512,items.size*3))sprites.clear();
+    }
+    function input(name,p){
+      if(name==='contextmenu')return false;
+      let hit=null,best=Infinity;
+      if(name!=='mouseout')for(const marker of items){
+        const q=map.latLngToContainerPoint(marker.getLatLng()),dx=p.x-q.x,dy=p.y-q.y;
+        if(Math.abs(dy)>18||Math.abs(dx)>60)continue;
+        const s=sprite(marker),d=dx*dx+dy*dy;
+        if(Math.abs(dx)<=s.w/2+2 && Math.abs(dy)<=s.h/2+2 && d<=best){hit=marker;best=d;}
+      }
+      if(over!==hit){
+        over?.fire('mouseout');over=hit;over?.fire('mouseover');dirty=true;
+        map.surface.style.cursor=hit?'pointer':'';
+      }
+      if(hit && name==='click'){hit.fire('click',{latlng:hit.getLatLng()});return true;}
+      return false;
+    }
+    map.on('zoom resize moveend viewreset',()=>{dirty=true;due=0;});
+    map.on('move',()=>{
+      if(!canvas?.screenPoint)return;
+      const p=map.layerPointToContainerPoint(canvas.screenPoint);
+      if(Math.abs(p.x+32)>24||Math.abs(p.y+32)>24){dirty=true;due=0;}
+    });
+    return {attach,frame,input,get accelerated(){return !!batch;},changed(){dirty=true;},add(m){items.add(m);dirty=true;},
+      remove(m){if(items.delete(m)){dirty=true;if(over===m)input('mouseout');}},
+      reconcile(m,pinned){
+        if(!m._map || !!m.el===pinned)return;
+        if(pinned){this.remove(m);m.mount();}else{m.el.remove();m.el=null;this.add(m);}
+        m.update();
+      }};
+  })();
   // ---------- GTFS-Realtime decoder (minimal schema) ----------
   var PROTO = [
     'syntax = "proto2"; package transit_realtime;',
@@ -3920,23 +4495,9 @@
   function iconKey(d) { return d.shown + '|' + d.color + '|' + (typeof d.bearing === 'number' ? Math.round(d.bearing / 10) : '-') + (isSel(d) ? '|sel' : '') + (isParked(d) ? '|p' : '') + (routeVeh[d.key] ? '|m' + routeVeh[d.key].tag : ''); }
   function isParked(d) { var v = vehicles[d.key]; return !!(v && v.parked); }
   function isSel(d) { return !!(selected && selected.d.key === d.key); }
-  // The tracked vehicle is drawn bigger (label 1.6×, dot larger) and on top of the others
-  // v90: the tracked vehicle is placed at its exact (fractional) position. Leaflet rounds markers to whole
-  // pixels, so while the follow camera held the vehicle's exact point still, its drawn icon crept and then
-  // jumped 1 px (3.5 device px on a phone) every few frames. Only this vehicle: rounding keeps the rest crisp.
-  function exactProject() { this._point = this._map.project(this._latlng)._subtract(this._map.getPixelOrigin()); this._updateBounds(); }
-  function exactUpdate() {
-    if (this._icon && this._map) this._setPos(this._map.project(this._latlng)._subtract(this._map.getPixelOrigin()));
-    return this;
-  }
+  // The selected vehicle always uses a full label, even at overview zoom.
   function markVehicle(v, on) {
     if (!v) return;
-    if (on) { v.dot._project = exactProject; if (v.pill) v.pill.update = exactUpdate; }
-    else { delete v.dot._project; if (v.pill) delete v.pill.update; }
-    cancelAnimationFrame(v.dot._tween);   // a hover animation must not undo this
-    v.dot.setRadius(v.dot._hovered ? (on ? 12 : 9) : (on ? 9 : 5));
-    v.dot.setStyle({ weight: on ? 3 : 1.5 });
-    if (on && v.dotInMap) v.dot.bringToFront();
     if (v.pill) {
       v.k = iconKey(v.d);
       v.pill.setIcon(iconFor(v.d));
@@ -3960,7 +4521,7 @@
   var VP_DOT = '<i class="vp-dot" aria-hidden="true"></i>';
   var VP_ARROW = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h11M10 5l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var VP_CLOSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="#6B6668" stroke-width="1.7" stroke-linecap="round" d="M2.5 2.5l11 11M13.5 2.5l-11 11"/></svg>';
-  // v100: the card is 388 px wide (content 349 + 1 that Leaflet adds, 2 × 17 px margin, its edge), narrower only if the screen
+  // v100: the card is 388 px wide (content 350, 2 × 17 px margin, its edge), narrower only if the screen
   // can't hold that (it is --ui times that on screen). Its pointer's tip is VP_GAP below the vehicle's spot:
   // the round marker's radius + 4 px.
   function vpW() { return Math.max(240, Math.min(349, Math.floor((window.innerWidth - 16) / ui) - 39)); }
@@ -4120,8 +4681,6 @@
     }, { closeButton: false, className: 'veh-pop vp-below', minWidth: VP_W, maxWidth: VP_W });
     placeBelow(marker.getPopup());
     marker.on('popupclose', function () { v.allStops = false; });
-    shrinkOnClose(marker.getPopup());
-    marker.on('popupopen', function () { resetShrink(marker.getPopup().getElement()); });
     // v101 (3D view): while the 3D map is open, the card opens there
     var openPopup = marker.openPopup;
     marker.openPopup = function () {
@@ -4129,20 +4688,13 @@
       return openPopup.apply(this, arguments);
     };
   }
-  // Leaflet's popups sit above their spot, placed by their bottom edge. This one is placed by its top edge,
-  // VP_GAP below the spot, and "keep it on the screen" checks the card below the spot with the marker above.
   function placeBelow(popup) {
     popup._updatePosition = function () {
-      if (!this._map) return;
-      // at the exact (fractional) spot, like the tracked vehicle's marker (v90): rounded, the card shook by up to
-      // half a pixel against the gliding follow camera
-      var pos = this._map.project(this._latlng)._subtract(this._map.getPixelOrigin()), offset = L.point(0, Math.round(VP_GAP * ui)), anchor = this._getAnchor();
-      if (this._zoomAnimated) L.DomUtil.setPosition(this._container, pos.add(anchor));
-      else offset = offset.add(pos).add(anchor);
-      this._containerTop = offset.y;
-      this._containerLeft = -Math.round(this._containerWidth / 2) + offset.x;
-      var s = this._container.style;
-      s.top = offset.y + 'px'; s.bottom = 'auto'; s.left = this._containerLeft + 'px';
+      L.DomUtil.setPosition(this._container, map.latLngToLayerPoint(this._latlng));
+      this._containerTop = Math.round(VP_GAP * ui);
+      this._containerLeft = -Math.round(this._containerWidth / 2);
+      this._container.style.top=this._containerTop+'px';
+      this._container.style.left=this._containerLeft+'px';
     };
     popup._adjustPan = function () {
       if (!this.options.autoPan || !this._map || !this._container) return;
@@ -4230,21 +4782,9 @@
     var was = vpCard.options.autoPan;
     vpCard.options.autoPan = true; vpCard._adjustPan(); vpCard.options.autoPan = was;
   }
-  // However a vehicle popup closes (tap outside, its close button, Stop, Follow from a stop…) it shrinks
-  // back into its vehicle in 0.3 s instead of Leaflet's fade-out. Leaflet's onRemove still runs (events,
-  // 'popupclose'); only the removal of the element waits for the animation.
+  // The overlay removes the card after its close animation.
   var SHRINK_MS = 300, reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  // v90: with the system's "reduce motion" setting, camera moves jump instead of flying or gliding (WCAG 2.3.3;
-  // MapLibre does this by itself, Leaflet doesn't). Covers every flight, pan and coast after a drag.
-  if (reduceMotion) {
-    map.flyTo = function (c, z) { return this.setView(c, z, { animate: false }); };
-    map.flyToBounds = function (b, o) { return this.fitBounds(b, L.extend({}, o, { animate: false })); };
-    var plainPanBy = map.panBy;
-    map.panBy = function (off, o) { return plainPanBy.call(this, off, L.extend({}, o, { animate: false })); };
-  }
-  // v90: how long a flight takes, from how far it goes: Leaflet's own natural length (0.8 s per "screenful" of
-  // its zoom-out-and-in path, van Wijk & Nuij), kept to 0.5–1.0 s. Before, every flight took a fixed 0.6–0.8 s:
-  // fine for short hops, a lurch for long ones.
+  // Scale duration with the distance travelled and zoom, between 0.5 and 1 s.
   function flyDur(center, zoom) {
     var z0 = map.getZoom(), size = map.getSize(), w0 = Math.max(size.x, size.y), w1 = w0 * map.getZoomScale(z0, zoom);
     var u1 = map.project(L.latLng(center), z0).distanceTo(map.project(map.getCenter(), z0));
@@ -4259,30 +4799,6 @@
     }
     return isFinite(S) ? Math.max(0.5, Math.min(1.0, 0.8 * S)) : 0.6;
   }
-  function shrinkOnClose(popup) {
-    var onRemove = popup.onRemove;
-    popup.onRemove = function (map) {
-      var el = this._container, ll = this._latlng;
-      onRemove.call(this, map);
-      if (reduceMotion || !map._fadeAnimated || !el || !el.parentNode || !ll) return;   // Leaflet's own removal
-      clearTimeout(this._removeTimeout);
-      L.DomUtil.setOpacity(el, 1);
-      var at = map.latLngToContainerPoint(ll), mr = map.getContainer().getBoundingClientRect();
-      ['.leaflet-popup-content-wrapper', '.leaflet-popup-tip-container'].forEach(function (sel) {
-        var part = el.querySelector(sel);
-        if (!part) return;
-        var r = part.getBoundingClientRect();
-        part.style.transformOrigin = (mr.left + at.x - r.left) + 'px ' + (mr.top + at.y - r.top) + 'px';
-      });
-      L.DomUtil.addClass(el, 'vp-into');
-      this._removeTimeout = setTimeout(function () { L.DomUtil.remove(el); resetShrink(el); }, SHRINK_MS);
-    };
-  }
-  function resetShrink(el) {
-    if (!el || !L.DomUtil.hasClass(el, 'vp-into')) return;
-    L.DomUtil.removeClass(el, 'vp-into');
-    el.querySelectorAll('.leaflet-popup-content-wrapper, .leaflet-popup-tip-container').forEach(function (part) { part.style.transformOrigin = ''; });
-  }
   // refresh an open vehicle popup (on feed updates, route stops, follow changes); rebuilt only if changed
   function refreshVehPopup(v) {
     if (!v || !v.popEl) return;
@@ -4291,7 +4807,7 @@
     if (!mk) return;
     var list = v.popEl.querySelector('.vp-list'), top = list ? list.scrollTop : 0;
     if (patchVeh(v.popEl, v)) {
-      mk.getPopup().update();   // new size; Leaflet re-attaches the element, so keep the list where it was
+      mk.getPopup().update();   // keep the list in place when the content changes
       list = v.popEl.querySelector('.vp-list');
       if (list && top) list.scrollTop = top;
     }
@@ -4320,14 +4836,7 @@
     if (!v.pill) {
       v.k = iconKey(v.d);
       v.pill = L.marker(v.pos || [v.d.lat, v.d.lon], { icon: iconFor(v.d), keyboard: false });
-      // the tracked vehicle's label is placed at its exact position (others on whole pixels), so with the
-      // follow camera gliding by fractions of a pixel it stays perfectly still and sharp on screen
-      v.pill.update = function () {
-        if (this._icon && this._map) {
-          this._setPos(v === selected ? exactLayerPoint(this._latlng) : this._map.latLngToLayerPoint(this._latlng));
-        }
-        return this;
-      };
+      v.pill.vehicle = v;
       bindVehPopup(v, v.pill);
       if (isSel(v.d)) v.pill.setZIndexOffset(3000);
       else if (routeVeh[v.d.key]) v.pill.setZIndexOffset(2000);   // v99
@@ -4342,9 +4851,10 @@
     if (!v) {
       v = vehicles[d.key] = { d: d, dotInMap: false, pillInMap: false };
       v.dot = L.circleMarker([d.lat, d.lon], {
-        renderer: canvas, radius: 5, weight: 1.5, color: '#fff', fillColor: d.color, fillOpacity: 1,
+        radius: 5, weight: 1.5, color: '#fff', fillColor: d.color, fillOpacity: 1,
         bubblingMouseEvents: false
       });
+      v.dot.vehicle = v;
       bindVehPopup(v, v.dot);
       hookSelect(v, v.dot);
       hookHover(v, v.dot);
@@ -4484,10 +4994,7 @@
   var pathRenderer = L.svg({ pane: 'pathPane' });
 
   // ---------- Route line width and zooming ----------
-  // The line is thinner when zoomed out and grows smoothly as you zoom in. While the map flies or
-  // is pinched, the library only stretches the old picture (8× thicker going from zoom 13 to 16),
-  // so the route is redrawn at the real zoom on every frame instead. Quick CSS zooms (buttons,
-  // double-tap) fade it out for their quarter-second and back in at the right size.
+  // Keep the route stroke proportional to the current zoom.
   var pathEnd = null, pathPreview = null;
   function pathWeights(z) {
     var k = Math.max(0, Math.min(1, (z - 12) / 4));   // zoom 12 → thinnest, 16+ → full width
@@ -4502,21 +5009,7 @@
     if (pathEnd) pathEnd.setRadius(w.end);
     if (pathPreview) pathPreview.setStyle({ weight: w.preview });
   }
-  // Release 113: redrawn in the zoom event itself, on the same frame. Flights and pinches move the map once per
-  // frame, so this runs once per frame. Before, the redraw waited for the next frame and skipped the zoom events
-  // until then: every other frame showed the stretched old picture, so the dots and the route grew and snapped
-  // back (they flickered all through a flight).
-  map.on('zoom', function () {
-    if (map._animatingZoom) return;
-    applyPathWeights();
-    if (pathRenderer._map) pathRenderer._reset();
-    if (canvas._map) canvas._reset();   // vehicle dots keep their size too
-  });
-  map.on('zoomanim', function () { L.DomUtil.addClass(map.getPane('pathPane'), 'zfade'); });
-  map.on('zoomend', function () {
-    applyPathWeights();
-    requestAnimationFrame(function () { L.DomUtil.removeClass(map.getPane('pathPane'), 'zfade'); });
-  });
+  map.on('zoom', applyPathWeights);
   var pathLayer = L.layerGroup().addTo(map);
   var selected = null;
 
@@ -4790,7 +5283,7 @@
   map.on('zoomstart', function () {
     clearArrows();
   });
-  // The canvas moves with its Leaflet pane between draws. Clear only the old glyphs.
+  // The canvas moves with the route overlay between draws. Clear only the old glyphs.
   var arrowPixels = [];
   function clearArrows() {
     for (var i = 0; i < arrowPixels.length; i += 2) {
@@ -5072,12 +5565,12 @@
     }
     if (arrived) {
       map.stop();
-      if (map.getZoom() === tz && map.project(map.getCenter(), tz).distanceTo(map.project(center, tz)) <= 1) {
+      if (Math.abs(map.getZoom() - tz) < 1e-6 && map.project(map.getCenter(), tz).distanceTo(map.project(center, tz)) <= 1) {
         arrived();
         return;
       }
       map.once('moveend', function () {
-        if (request === focusRequest && map.getZoom() === tz &&
+        if (request === focusRequest && Math.abs(map.getZoom() - tz) < 1e-6 &&
             map.project(map.getCenter(), tz).distanceTo(map.project(center, tz)) <= 2) arrived();
       });
     }
@@ -5088,7 +5581,6 @@
 
   var popupNoFocus = false;   // set while a popup is opened by code that has already placed the camera
   function hookSelect(v, marker) {
-    marker.off('click', marker._openPopup, marker);
     marker.on('click', function () {
       if (marker.isPopupOpen()) { marker.closePopup(); return; }
       map.closePopup();
@@ -5108,7 +5600,7 @@
     });
   }
   // A tap on empty map first closes whatever popup/sheet is open; only the next tap stops tracking.
-  // (Leaflet closes popups just before 'click' fires, so remember when that happened.)
+  // (The viewport closes popups just before 'click' fires, so remember when that happened.)
   var popupClosedAt = 0;
   map.on('popupclose', function () { popupClosedAt = Date.now(); });
   map.on('dragstart', cancelFocusCard);
@@ -6076,7 +6568,7 @@
   function buildTimetable(T, id) {
     var base = noonMinus12(T), yesterday = ymd(base - 12 * 3600e3);
     var days = [T, id, base, yesterday, (noonMinus12(yesterday) - base) / 1000];
-    // Stop objects can have Leaflet markers attached by the time a build starts.
+    // Stop objects can have map markers attached by the time a build starts.
     var locations = {};
     Object.values(stops).forEach(function (s) { locations[s.id] = { id: s.id, lat: s.lat, lon: s.lon }; });
     return runArchiveJob([zipEntry, zipLines, inSlices, csvHead, hmsSec, ttMark, ttBuild, ttFootpaths,
@@ -6141,13 +6633,12 @@
       // the popup keeps one element and only rebuilds it when its content changed (no flicker, no scroll jump)
       var el = mk._spEl = document.createElement('div');
       el.className = 'sp';
-      // no Leaflet maxHeight: the popup itself never scrolls, only its card list does (long lists scroll)
+      // Only the card list scrolls.
       mk.bindPopup(function () {
         el.style.maxHeight = stopCardCap() + 'px';   // fitStopCard() shortens it once the popup is placed
         patchStop(el, st);
         return el;
       }, { className: 'stop-pop', autoPan: false, offset: [0, -16], closeButton: false, minWidth: 348, maxWidth: 348 });   // 380 px with the margins
-      mk.off('click', mk._openPopup, mk);
       mk.on('click', function () {
         if (mk.isPopupOpen()) { mk.closePopup(); return; }
         map.closePopup();
@@ -6227,7 +6718,7 @@
     if (!box) return;
     var area = (box.closest('.leaflet-container, .maplibregl-map') || document.documentElement).getBoundingClientRect();
     var r = box.getBoundingClientRect(), h = el.getBoundingClientRect().height;
-    // a Leaflet popup always opens upwards; a MapLibre card opens downwards when it is anchored at its top
+    // a flat stop popup always opens upwards; a MapLibre card opens downwards when it is anchored at its top
     var down = /maplibregl-popup-anchor-top/.test(box.className);
     var room = down ? (area.bottom - STOP_CARD_GAP) - r.bottom : r.top - (area.top + STOP_CARD_GAP);
     var max = Math.max(STOP_CARD_MIN, Math.min(stopCardCap(), Math.floor(h + room))) + 'px';
@@ -6247,8 +6738,7 @@
   function refreshStopViews() {
     var mk = openStopMk;
     if (mk && mk.isPopupOpen() && mk._spEl && patchStop(mk._spEl, mk._stop)) {
-      // new size; the content function returns the same, already patched element. Leaflet re-attaches it,
-      // which can lose the card list's scroll position, so put it back.
+      // Preserve the scroll position across card changes.
       var body = mk._spEl.querySelector('.sp-body'), top = body ? body.scrollTop : 0;
       mk.getPopup().update();
       fitStopCard(mk._spEl);
@@ -6267,7 +6757,7 @@
     L.Popup.prototype.options.autoPanPaddingTopLeft = isPhone() ? L.point(12, Math.round(pb) + 12) : L.point(12, 12);
   }
   window.addEventListener('resize', updatePopupPadding);
-  // a new --ui changes an open popup's size: let Leaflet place it again
+  // a new --ui changes an open popup's size: place it again
   window.addEventListener('resize', function () { if (map._popup && map._popup.isOpen()) map._popup.update(); });
 
   // The right edge stacks, from the bottom, the zoom buttons, the location button, the Follow button and
@@ -6282,7 +6772,7 @@
     var f = document.getElementById('follow'), pg = document.getElementById('stopProg'), phone = isPhone();
     // (the location button sits on top of the zoom buttons since v75: the stack starts above it)
     // The mode toggle sits above the animated compass whenever 3D is available.
-    var h = window.innerHeight, zc = box3d.hidden ? locBox : box3d;
+    var h = window.innerHeight, zc = box3d.hidden ? recenterBox : box3d;
     var zTop = zc ? zc.getBoundingClientRect().top : h - 150 * ui;
     var fBottom = h - zTop + 10;
     f.style.bottom = (fBottom / ui).toFixed(1) + 'px';
@@ -6847,21 +7337,15 @@
   var following = false;
   function setFollow(on) {
     following = on;
+    map.followZoom(on);
     if (on) setLocFollow(false);   // one camera at a time: following a vehicle ends following you
-    map.options.touchZoom = on ? 'center' : true;   // a pinch keeps the middle in place while following
     lookFor = null; lookAt = 0;   // the look-ahead lean starts again from the centre
     followCam.off = null;
     document.getElementById('follow').classList.toggle('on', on);
     refreshVehPopup(selected);   // the popup's Follow button shows the same state
     if (view3d.on && view3d.followChanged) view3d.followChanged(on);   // v102: the 3D camera follows (heading-up)
     if (!on) {
-      // the follow camera leaves the map at a fraction of a pixel: settle it on whole pixels
-      var pp = map._getMapPanePos(), frac = L.point(pp.x - Math.round(pp.x), pp.y - Math.round(pp.y));
-      if (frac.x || frac.y) {
-        map._rawPanBy(frac);
-        map.fire('move');
-        if (glLayer && glLayer._glMap) { try { glLayer._update(); } catch (e) {} }
-      }
+      if (map.flush) map.flush();
       map.fire('moveend');   // let the layers settle where the camera stopped
     }
     // Close the card before panning to the vehicle at the current zoom.
@@ -6924,29 +7408,10 @@
     dragFrom = null;
   });
 
-  // While following, zooming (mouse wheel, double-click, the +/- buttons) happens around the followed
-  // vehicle, not around the mouse or the middle of the map: the vehicle stays exactly where it is on
-  // screen and only the map scales around it, in Leaflet's normal animated zoom. Before, the zoom went
-  // around the mouse, the vehicle was thrown off its spot and the camera then had to glide back.
+  // Keep the tracked vehicle in place during button and image-tile zooms.
   function followPoint() {
     return following && selected && selected.pos ? exactLayerPoint(selected.pos).add(map._getMapPanePos()) : null;
   }
-  var zoomAround = map.setZoomAround;
-  map.setZoomAround = function (at, zoom, options) {
-    var fp = followPoint();
-    return zoomAround.call(this, fp || at, zoom, options);
-  };
-  ['zoomIn', 'zoomOut'].forEach(function (name) {
-    var orig = map[name];
-    map[name] = function (delta, options) {
-      if (view3d.on && view3d.zoomBy) { view3d.zoomBy(name === 'zoomIn' ? 1 : -1); return this; }   // v100: the buttons zoom the 3D map
-      var fp = followPoint();
-      if (!fp || !this._loaded) return orig.call(this, delta, options);
-      delta = delta || (this.options.zoomDelta || 1);
-      return this.setZoomAround(fp, this.getZoom() + (name === 'zoomIn' ? delta : -delta), options);
-    };
-  });
-
   // ---------- Your location (v75): blue dot, accuracy circle and the way you're facing ----------
   // The button above the zoom buttons (locBox, made with the zoom buttons) cycles:
   //   off → tap: asks for location (and, on iPhone, the compass), flies to you and keeps you in view
@@ -7579,7 +8044,7 @@
       event.target.closest('.ticket-color').querySelector('button').disabled = false;
       redrawPins();
     }, true);
-    // buttons in the list and in a flag's popup (capture: Leaflet stops clicks inside popups from bubbling)
+    // buttons in the list and in a flag's popup (capture clicks inside popups)
     document.addEventListener('click', function (e) {
       var b = e.target && e.target.closest && e.target.closest('[data-pin-act]');
       if (!b) return;
@@ -8768,7 +9233,7 @@
       keepTop(v);
     }
     document.getElementById('map').classList.toggle('rt-dim', Object.keys(next).length > 0);
-    if (canvas._container) L.DomUtil.addClass(canvas._container, 'veh-dots');
+    flatFleet.changed();
     if (changed) render(false);
   }
   function renderRoute() {
@@ -8789,7 +9254,7 @@
       card.hidden = false;
     }
   }
-  // the card's buttons (capture: Leaflet stops clicks inside popups from bubbling)
+  // the card's buttons (capture clicks inside popups)
   document.addEventListener('click', function (e) {
     var t = e.target && e.target.closest && e.target.closest('[data-rt-close],[data-rt-pick],[data-rt-open],[data-rt-go],[data-rt-me]');
     if (!t) return;
@@ -9078,33 +9543,7 @@
     clearTimeout(hoverTimer); hoverTimer = 0;
     if (hoverV) { map.closeTooltip(hoverTip); hoverV = null; }
   }
-  // Dots are drawn on the canvas (no CSS transitions there): under the mouse they grow smoothly over
-  // 0.2 s, like the labels and stops, and get drawn on top; they shrink back the same way.
-  var mouseHover = !!(window.matchMedia && window.matchMedia('(hover: hover)').matches);
-  function tweenRadius(dot, to) {
-    var from = dot.getRadius(), t0 = performance.now();
-    cancelAnimationFrame(dot._tween);
-    (function step(now) {
-      var k = Math.min(1, Math.max(0, (now - t0) / 200));
-      k = 1 - (1 - k) * (1 - k);   // ease out
-      dot.setRadius(from + (to - from) * k);
-      dot._tween = k < 1 ? requestAnimationFrame(step) : 0;
-    })(t0);
-  }
   function hookHover(v, marker) {
-    if (mouseHover && marker.setRadius) {
-      marker.on('mouseover', function () {
-        marker._hovered = true;
-        tweenRadius(marker, v === selected ? 12 : 9);
-        marker.setStyle({ weight: 2.5 });
-        marker.bringToFront();
-      });
-      marker.on('mouseout', function () {
-        marker._hovered = false;
-        tweenRadius(marker, v === selected ? 9 : 5);   // back to the normal sizes (markVehicle)
-        marker.setStyle({ weight: v === selected ? 3 : 1.5 });
-      });
-    }
     marker.on('mouseover', function () {
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(function () {
@@ -9304,6 +9743,8 @@
 
   function motionFrame(ts) {
     requestAnimationFrame(motionFrame);
+    if (typeof renderBudget !== 'undefined') renderBudget.sample(ts);
+    if (typeof flatFleet !== 'undefined') flatFleet.frame(ts);
     if (zooming) { lastFull = 0; invalidatePathSync(); return; }   // catch up in full right after the zoom
     var now = Date.now();
     var full = now - lastFull > 500;
@@ -9349,11 +9790,7 @@
   var lastPassCheck = 0;
   requestAnimationFrame(motionFrame);
 
-  // Follow mode: the camera moves with the tracked vehicle every frame. (It used to start a 1-second
-  // pan every second, aimed at where the vehicle was then: always a step behind, with a lurch each
-  // second.) The map is shifted by exactly as many whole pixels as the icon moved, so the icon stays
-  // still on screen and the map slides under it; the vector base map is redrawn in the same frame so
-  // it never trails the icons. When follow starts, the view glides to the vehicle first.
+  // Follow shares the buffered camera in shared/map/follow-camera.js.
   // Smart camera (look-ahead): the camera aims at a point on the vehicle's route a little ahead of it,
   // so the vehicle sits behind the middle of the view and most of the screen shows the road it is
   // about to drive. The point is taken along the route, so the view already leans into an upcoming
@@ -9377,12 +9814,8 @@
     return len > lead ? vec.multiplyBy(lead / len) : vec;
   }
 
-  var followEndAt = 0, glMoved = false, camPanned = 0;
+  var followEndAt = 0, camPanned = 0;
   var MOVEEND_SHARE = 0.05, MOVEEND_MAX_MS = 2000;   // v90: see camStep
-  // One camera step of a following camera (vehicle Follow, your location): the map slides by fractions of a
-  // pixel. v89: the vector map is drawn right away only when the plugin actually re-centred it in this step
-  // (about every other frame); in between, its canvas just slides along with the map, nothing to redraw.
-  // Before, it was redrawn every frame (~2× the drawing for the same picture).
   // v90: the "offset decay" lock (feed-forward, from the research report): each frame the camera moves by
   // exactly the subject's own motion, and only the gap left over from a start, a switch, a zoom, a drag or a
   // flight (st.off) shrinks, by exp(−dt/τ) — the same feel at 30, 60 or 120 frames a second. No lag behind
@@ -9403,25 +9836,17 @@
   function camStep(step) {
     map._rawPanBy(step);
     map.fire('move');
-    // 'moveend' re-centres the drawing layers (the canvas is reallocated and every route and dot redrawn) and
-    // refreshes labels and stops in view. v90: once the map has slid 5 % of the screen (the canvas has 10 %
-    // to spare on each side), or every 2 s while it moves — before, every 0.5 s even when it had moved 1 px.
+    // Reconcile visible labels and stops after a significant pan or two seconds.
     camPanned += Math.abs(step.x) + Math.abs(step.y);
     var now = Date.now(), size = map.getSize();
     if (camPanned >= MOVEEND_SHARE * Math.min(size.x, size.y) || now - followEndAt > MOVEEND_MAX_MS) {
       followEndAt = now; camPanned = 0; map.fire('moveend');
     }
-    // after both: either can re-centre the vector map, and it must be drawn in this same frame
-    if (glMoved && glLayer && glLayer._glMap) {
-      glMoved = false;
-      try { glLayer._glMap.redraw(); } catch (e) {}
-    }
   }
-  // Leaflet's latLngToLayerPoint rounds to whole pixels; the follow camera needs the exact position
   function exactLayerPoint(ll) { return map.project(ll).subtract(map.getPixelOrigin()); }
   function followFrame() {
     if (view3d.on) { followCam.off = null; return; }   // v100: the 3D map has its own camera
-    if (!following || followHold || (map._panAnim && map._panAnim._inProgress) || !selected || !selected.pos || zooming || map._animatingZoom ||
+    if (!following || followHold || (map._panAnim && map._panAnim._inProgress) || !selected || !selected.pos || zooming ||
         (map.dragging && map.dragging.moving())) { followCam.off = null; return; }
     var frame = followTarget(selected);
     // ease the lean towards the look-ahead direction (starts centred for a newly followed vehicle)
@@ -9451,7 +9876,7 @@
       }
     }
     if (view3d.on) { locCam.off = null; locCam.at = 0; return; }   // v100: the glide above feeds the 3D dot; its camera is the 3D map's
-    if (!loc.follow || following || loc.camHold || zooming || map._animatingZoom || (map.dragging && map.dragging.moving())) {
+    if (!loc.follow || following || loc.camHold || zooming || (map.dragging && map.dragging.moving())) {
       locCam.off = null; locCam.at = 0; return;
     }
     var dt = locCam.at ? Math.min(100, now - locCam.at) : 16;
@@ -9532,7 +9957,7 @@
   // `arrived` is when this file came in. A vehicle's `seenAt` is when its last new report came in.
   function applyPositions(msg, arrived) {
     unresolvedPositions = [];
-    var seen = {}, gaps = [];
+    var seen = {}, gaps = [], membership = false, changed = [];
     tripToVeh = {}; vehByLabel = {};
     (msg.entity || []).forEach(function (ent) {
       if (ent.is_deleted || !ent.vehicle || !ent.vehicle.position) return;
@@ -9544,6 +9969,17 @@
       if (d.via !== 'position' || !trips[d.tripRef]) unresolvedPositions.push(ent);
       var old = vehicles[d.key], fresh = !!(old && d.ts && old.d.ts && d.ts > old.d.ts);
       if (fresh && old.seenAt && arrived) gaps.push(arrived - old.seenAt);
+      var before = old && old.d;
+      if (!before || staleFeed || old.parked || before.line !== d.line || before.type !== d.type ||
+          before.label !== d.label || before.plate !== d.plate || before.color !== d.color || before.tripRef !== d.tripRef) {
+        membership = true;
+      } else {
+        // A new file usually contains the same report for most vehicles.
+        var same = true;
+        for (var field in d) if (before[field] !== d[field]) { same = false; break; }
+        if (same) return;
+        changed.push(old);
+      }
       upsert(d);
       if (fresh && arrived) old.seenAt = arrived;
     });
@@ -9552,13 +9988,16 @@
       var v = vehicles[k];
       if (v.d.metroPlan) return;
       if (seen[k]) { if (v.parked) setParked(v, false); return; }
+      if (!v.parked) membership = true;
       if (v.parked ? Date.now() - v.parkedSince < PARK_MAX_MS : nearEndOfRun(v)) { setParked(v, true); return; }
       dotLayer.removeLayer(v.dot);
       v.dotInMap = false;
       if (v.pill) { pillLayer.removeLayer(v.pill); v.pillInMap = false; }
       forgetMotion(v);
       delete vehicles[k];
+      membership = true;
     });
+    return {membership:membership, changed:changed};
   }
 
   // Moves are planned to last until the vehicle's next report arrives (motion.js). That is the time
@@ -9601,7 +10040,7 @@
     });
     return changed;
   }
-  function refreshFeedViews(fleetChanged) {
+  function refreshFeedViews(fleetChanged, changes) {
     if (selected) {
       if (vehicles[selected.d.key] === selected) {
         if (shapes && (!flow || flow.m !== routeMetaFor(selected.d) || atEndOfRun(selected))) {
@@ -9611,7 +10050,17 @@
       } else deselect();
     }
     if (fleetChanged) render(false);
-    else renderStops();
+    else {
+      if (changes && changes.length) {
+        if (view3d.on) view3d.vehicleSceneChanged();
+        else {
+          var view = flatMarkerView();
+          changes.forEach(function (v) { if (v.filterMatch) updateFlatVehicle(v, view); });
+        }
+      }
+      renderStops();
+      renderFeedStatus();
+    }
     refreshStopViews();
     renderDiag();
     if (route) renderRoute();
@@ -9662,8 +10111,11 @@
         if (staleFeed) staleUpdates++;
         lastNewDataAt = arrived;
         try {
-          applyPositions(msg, arrived);
-          refreshFeedViews(true);
+          var delta = applyPositions(msg, arrived);
+          // Search results and clustered cells also depend on current positions.
+          var full = force || !delta || delta.membership || !!q.value || !!clusterHas ||
+            (!view3d.on && map.getZoom() < CLUSTER_ZOOM);
+          refreshFeedViews(full, delta && delta.changed);
         } catch (e) { reportAppError('Showing the vehicle positions', e); }   // the data arrived: the feed is fine
         finally { staleFeed = false; }
         maybeRefreshTripUpdates(force);
@@ -9949,8 +10401,6 @@
       clusterLayer.addLayer(mk);
     });
   }
-  map.on('zoomend moveend', function () { if (!view3d.on && (clusterHas || map.getZoom() < CLUSTER_ZOOM)) render(false); });
-
   function flatMarkerView() {
     var b = viewLBounds(0.2);
     return { south: b.getSouth(), north: b.getNorth(), west: b.getWest(), east: b.getEast(),
@@ -9977,6 +10427,7 @@
       var dotOpen = v.dot.isPopupOpen();
       if (v.dotInMap) { dotLayer.removeLayer(v.dot); v.dotInMap = false; }
       var p = ensurePill(v);
+      if (v.pillInMap) flatFleet.reconcile(p, pinned);
       if (!v.pillInMap) { syncMarkerPosition(p, v.pos); pillLayer.addLayer(p); v.pillInMap = true; keepTop(v); }
       if (dotOpen && !p.isPopupOpen()) { p.openPopup(); popupClosedAt = 0; }
     } else {
@@ -9998,7 +10449,7 @@
       if (vehicles[k].filterMatch) return;
       var v = vehicles[k];
       if (v.dotInMap) { dotLayer.removeLayer(v.dot); v.dotInMap = false; }
-      if (routeVeh[k]) { var rp = ensurePill(v); if (!v.pillInMap) { syncMarkerPosition(rp, v.pos); pillLayer.addLayer(rp); v.pillInMap = true; } return; }   // v99: yours stays
+      if (routeVeh[k]) { var rp = ensurePill(v); flatFleet.reconcile(rp, true); if (!v.pillInMap) { syncMarkerPosition(rp, v.pos); pillLayer.addLayer(rp); v.pillInMap = true; } return; }   // v99: yours stays
       if (v.pillInMap) { pillLayer.removeLayer(v.pill); v.pillInMap = false; }
     });
   }
@@ -10691,7 +11142,7 @@
 
     var stopZ = searchStops !== null ? 11 : STOP_ZOOM;
     var vector = /^vector/.test(mapMode), image = /^image/.test(mapMode);
-    // the vector map is drawn one zoom level below Leaflet's (512 px tiles), so style zoom N shows at Leaflet zoom N + 1
+    // the vector map is drawn one zoom level below the UI (512 px tiles), so style zoom N shows at UI zoom N + 1
     var bldZ = vector && buildingMinZoom !== null ? buildingMinZoom + 1 : null;
     if (view3d.on) bldZ = VIEW3D_BUILDING_ZOOM;   // v100: the 3D map's own buildings
     perfSet(pf.pfZoom, (phone ? 'z ' : 'zoom ') + z.toFixed(2) + cam3);
@@ -16505,14 +16956,7 @@
       draw: draw
     };
   })();
-  // ---------- v100: 3D view ----------
-  // The 3D button (bottom right, only on the vector map) opens a second, native MapLibre map (#map3d) over the 2D one,
-  // at the same place, which then tilts so Sofia's buildings stand up (reports/3D city map - plan.md). Leaflet can't
-  // tilt: everything it draws sits in flat screen space and would slide off the streets, so the 3D map draws its own.
-  // The 2D map stays the source of truth: the feed, the motion planner, tracking, the route planner and guidance keep
-  // running in the 2D code, and the 3D map only draws what they already know (v.pos, loc.show, places…). While it's
-  // open, Leaflet's map pane is hidden (its size is kept) and its handlers are off; 2D flattens the view, hands the
-  // centre and zoom back to Leaflet, and frees the 3D map. Zooms here are Leaflet's (the 3D map runs one level lower).
+  // Tilted style and interactions on the shared MapLibre surface.
   (function () {
     var MEMO_KEY = 'sofia_3d_memo', OPEN_KEY = 'sofia_3d_open', PAD0 = { top: 0, bottom: 0, left: 0, right: 0 };
     var EMPTY = { type: 'FeatureCollection', features: [] };
@@ -16531,7 +16975,7 @@
     var info = { opens: 0, lastClose: '', tiles0: 0, hits0: 0, lost: 0 };
     var hiddenAt = 0, hideTimer = 0, addedAt = 0, lp = null;
     // v101: vehicles, the tracked one, its route and stops
-    var shown = [], drawn = [], vehDue = 0, vehN = 0, farN = 0, vehMs = [], inkOf = {}, trkMk = null, stopMks = {}, stopsQueued = false, freed = false;
+    var shown = [], drawn = [], vehDue = 0, vehN = 0, farN = 0, vehMs = [], inkOf = {}, trkMk = null, stopMks = {}, stopsQueued = false;
     var trk = { color: '#888', tailRef: null }, fontB = ['Noto Sans Bold'];
     // v102: following cameras, route to a place
     var headingUp = store('sofia_3d_heading') !== 'north', fc = { off: null, at: 0 }, lc = { off: null, at: 0, rest: false };
@@ -16617,8 +17061,6 @@
     bindSwitch(roadBox, 'sofia_3d_roads', true, function (on) { if (roads) roads.setShown(on); });
     bindSwitch(houseBox, 'sofia_3d_house_designs', false, function () { refresh(); applyBuildingTextures(); });
     var userMoving = false, pointerDown = false, dragFrom = null, dragAt = 0, selfMove = false, lastRender = 0, rtSig = '', rtAt = 0, rtMks = {}, dimNow = null;
-    var HANDLERS = ['dragging', 'touchZoom', 'scrollWheelZoom', 'doubleClickZoom', 'boxZoom', 'keyboard'];
-
     // ---- after a crash: 3D is paused for VIEW3D_RETRY_MS ----
     // 2026-11-19: the button no longer hides. It keeps a red dot, and a tap opens a dialog (#v3Issue) with the reason
     // and Try 3D again. memo.why: 'graphics memory lost', 'the page reloaded while 3D was open' or 'could not start'
@@ -16724,13 +17166,41 @@
     }
 
     // ---- open / close ----
-    function handlers(on) {
-      HANDLERS.forEach(function (h) {
-        var x = map[h];
-        if (!x) return;
-        if (on) { if (x._v3off) { x._v3off = false; x.enable(); } }
-        else if (x.enabled()) { x._v3off = true; x.disable(); }
+    var subscriptions = new Set();
+    function listen(event, callback) {
+      var g = m3;
+      function stop() {
+        subscriptions.delete(stop);
+        g.off(event, callback);
+      }
+      g.on(event, callback);
+      subscriptions.add(stop);
+      return stop;
+    }
+    function listenOnce(event, callback) {
+      var stop = listen(event, function (e) {
+        stop();
+        callback(e);
       });
+    }
+    function releaseTilt(g) {
+      subscriptions.forEach(function (stop) { stop(); });
+      g.getCanvas().removeEventListener('keydown', keyboardCamera, true);
+      g.getCanvas().removeEventListener('keyup', keyboardCameraRelease, true);
+      g.getCanvas().removeEventListener('blur', keyboardCameraRelease);
+      g.getCanvasContainer().removeEventListener('mousedown', pointerOn, true);
+      g.getCanvasContainer().removeEventListener('touchstart', pointerOn, true);
+      g.getCanvas().removeEventListener('webglcontextlost',onLost);
+      [meMk,beamMk,trkMk,...Object.values(pinMks),...Object.values(stopMks),...Object.values(rtMks)]
+        .forEach(function(marker){if(marker)marker.remove();});
+      var labels=map.surface.querySelector('.v3-vehicle-numbers');
+      if(labels)labels.remove();
+      g.stop();
+      if(g.getTerrain())g.setTerrain(null);
+      g.jumpTo({pitch:0,bearing:0,padding:PAD0,zoom:Math.min(18,g.getZoom())});
+      flatInteractions(g);
+      map.followZoom(following);
+      g.setStyle(builtStyle,{diff:false});
     }
     function open(quiet) {
       cancelFocusCard();
@@ -16738,29 +17208,9 @@
       if (view3d.on || !available()) return;
       if (savedPlaces && savedPlaces.isPlacing) savedPlaces.cancelPlacement();
       map.closePopup();
-      var c = map.getCenter(), z = map.getZoom();
-      el = document.createElement('div');
-      el.id = 'map3d';
-      mapEl.insertBefore(el, map._controlContainer);   // above the map pane, under the buttons
-      L.DomEvent.disableClickPropagation(el);           // taps here are the 3D map's, not Leaflet's
-      L.DomEvent.disableScrollPropagation(el);
-      try {
-        m3 = new maplibregl.Map({
-          container: el, style: style3d(), center: [c.lng, c.lat], zoom: z - 1, pitch: 0, bearing: 0,
-          minZoom: 8, maxZoom: 20, maxPitch: VIEW3D_MAX_PITCH,
-          pixelRatio: mapPixelRatio(),
-          antialias: true,
-          fadeDuration: 120, maxTileCacheZoomLevels: 3, attributionControl: false, renderWorldCopies: false,
-          dragRotate: true, touchPitch: true, pitchWithRotate: true
-        });
-      } catch (e) {
-        if (el) el.remove();
-        el = null; m3 = null;
-        store(MEMO_KEY, JSON.stringify({ t: Date.now(), why: 'could not start', err: String(e && e.message || e) }));
-        refresh();
-        toast(t('The 3D view could not start: {err}', { err: (e && e.message || e) }), 6000);
-        return;
-      }
+      map.stop();map.flush();
+      m3=vectorMap;el=map.surface;
+      mapEl.classList.add('v3on');
       view3d.on = true; ready = false; closing = false;
       m3.getCanvas().addEventListener('keydown', keyboardCamera, true);
       m3.getCanvas().addEventListener('keyup', keyboardCameraRelease, true);
@@ -16768,29 +17218,31 @@
       if (!quiet && store(HELP_KEY) !== '1') showHelp();   // first time only; not when 3D comes back by itself after the phone dropped it in the background
       viewBounds01 = null;
       function invalidateBounds() { viewBounds01 = null; fleetDirty=true; farPending=true; }
-      m3.on('move', scheduleViewportPrefetch);
-      m3.on('move', invalidateBounds);
-      m3.on('resize', invalidateBounds);
+      listen('move', scheduleViewportPrefetch);
+      listen('move', invalidateBounds);
+      listen('resize', invalidateBounds);
       info.opens++; info.tiles0 = tileReq; info.hits0 = tileHits;
       markOpen();
-      handlers(false);
+      m3.resize();
+      m3.setMaxZoom(20);
+      m3.dragRotate.enable();m3.touchPitch.enable();m3.touchZoomRotate.enableRotation();
+      m3.keyboard.enableRotation();
       m3.getCanvas().addEventListener('webglcontextlost', onLost, false);
       // our layers go in as soon as the style is there ('load' waits for the first complete picture)
-      m3.once('style.load', onLoad);
-      m3.on('styleimagemissing', function (e) {
+      listenOnce('style.load', onLoad);
+      m3.setStyle(style3d(),{diff:false});
+      listen('styleimagemissing', function (e) {
         if (!m3 || m3.hasImage(e.id)) return;
         if (/^v3pill-/.test(e.id)) addPill(e.id);        // v101: a pill per line colour
         else if (/^v3stop-/.test(e.id)) addStopImg(e.id);   // v103: the stop icon, in a searched line's colour
       });
-      // shown once it has drawn (the 2D map stays visible under it until then); on a slow connection after 8 s,
-      // with a note after 1.5 s
-      m3.once('idle', reveal);
+      // Bound the wait for the first settled frame on a slow connection.
       revealTimer = setTimeout(reveal, 8000);
       setTimeout(function () { if (view3d.on && !ready && !closing) toast(t('Loading the 3D view…'), 2500); }, 1500);
       // v102: the follow cameras move the map every frame (jumpTo): their moveend refreshes labels and stops at most
       // once a second; a user's gesture pauses them until it ends
-      m3.on('movestart', function (e) { if (e && e.originalEvent) userMoving = true; });
-      m3.on('moveend', function () {
+      listen('movestart', function (e) { if (e && e.originalEvent) userMoving = true; });
+      listen('moveend', function () {
         var now = performance.now();
         if (selfMove) { if (now - lastRender > 1000) { lastRender = now; renderStops(); } return; }
         camBusy = false; userMoving = false; lastRender = now;
@@ -16806,8 +17258,8 @@
       window.addEventListener('mouseup', pointerOff, true);
       window.addEventListener('touchend', pointerOff, true);
       window.addEventListener('touchcancel', pointerOff, true);
-      m3.on('dragstart', function () { cancelFocusCard(); dragFrom = m3.getCenter(); dragAt = Date.now(); });
-      m3.on('drag', function (event) {
+      listen('dragstart', function () { cancelFocusCard(); dragFrom = m3.getCenter(); dragAt = Date.now(); });
+      listen('drag', function (event) {
         if (following && event.originalEvent && event.originalEvent.touches && event.originalEvent.touches.length > 1) { dragFrom = null; return; }
         if (!dragFrom) return;
         var p = m3.project(dragFrom), c = m3.project(m3.getCenter());
@@ -16816,30 +17268,30 @@
         if (following) setFollow(false);
         setLocFollow(false);
       });
-      m3.on('dragend', function () { dragFrom = null; dragAt = Date.now(); });
-      m3.on('rotate', function (event) {
+      listen('dragend', function () { dragFrom = null; dragAt = Date.now(); });
+      listen('rotate', function (event) {
         if (event.originalEvent) rotateVehicleCamera();
         needle();
       });
-      m3.on('click', onClick);
+      listen('click', onClick);
       if (hoverMouse) {
         // a button held is a drag: nothing grows while the map moves under the pointer
-        m3.on('mousemove', function (e) { hoverAt(e.originalEvent && e.originalEvent.buttons ? null : e.point); });
-        m3.on('mouseout', function () { hoverAt(null); });
-        m3.on('dragstart', function () { hoverAt(null); });   // MapLibre sends no mousemove during its drag
-        m3.on('move', hoverRecheck);
+        listen('mousemove', function (e) { hoverAt(e.originalEvent && e.originalEvent.buttons ? null : e.point); });
+        listen('mouseout', function () { hoverAt(null); });
+        listen('dragstart', function () { hoverAt(null); });   // MapLibre sends no mousemove during its drag
+        listen('move', hoverRecheck);
       }
-      m3.on('contextmenu', function (e) { cancelPress(); addHere(e.lngLat); });
+      listen('contextmenu', function (e) { cancelPress(); addHere(e.lngLat); });
       // a long press: Android and PC send their own (contextmenu, above); iPhones don't, so there it is timed here
-      m3.on('touchstart', function (e) {
+      listen('touchstart', function (e) {
         cancelPress();
         if (!IS_IOS || e.points.length !== 1) return;
         var at = e.point, ll = e.lngLat;
         lp = { p: at, t: setTimeout(function () { lp = null; addHere(ll); }, 650) };
       });
-      m3.on('touchmove', function (e) { if (lp && (e.points.length !== 1 || Math.abs(e.point.x - lp.p.x) + Math.abs(e.point.y - lp.p.y) > 8)) cancelPress(); });
-      m3.on('touchend', cancelPress);
-      m3.on('touchcancel', cancelPress);
+      listen('touchmove', function (e) { if (lp && (e.points.length !== 1 || Math.abs(e.point.x - lp.p.x) + Math.abs(e.point.y - lp.p.y) > 8)) cancelPress(); });
+      listen('touchend', cancelPress);
+      listen('touchcancel', cancelPress);
       refresh();
       renderDiag();
     }
@@ -16857,6 +17309,7 @@
       applyBuildingTextures();
       syncPins();
       drawMe3();
+      listenOnce('render', reveal);
     }
 
     // ---- v101: images, sources and layers for vehicles and the tracked route ----
@@ -16947,8 +17400,8 @@
       var transport = m3.getStyle().layers.find(function (l) { return l['source-layer'] === 'transportation'; });
       railSource = transport && transport.source;
       railsDirty = true; railRefreshAt = 0; railSegments = [];
-      m3.on('sourcedata', function (e) { if (e.sourceId === railSource) { railsDirty = true; fleetDirty=true; } });
-      m3.on('moveend', function () { if (!selfMove) railsDirty = true; });
+      listen('sourcedata', function (e) { if (e.sourceId === railSource) { railsDirty = true; fleetDirty=true; } });
+      listen('moveend', function () { if (!selfMove) railsDirty = true; });
       // Trees: under the vehicles, depth-tested against the buildings.
       try { m3.addLayer(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 })); } catch (e) { console.warn('3D trees failed:', e); }
       // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
@@ -17274,7 +17727,7 @@
       canvas.setAttribute('aria-hidden', 'true');
       base.after(canvas);
       var g = canvas.getContext('2d'), painted = false, badges = new Map();
-      map3.on('render', function () {
+      listen('render', function () {
         if (map3 !== m3 || (!painted && !numberPoses.length)) return;
         if (canvas.width !== base.width) canvas.width = base.width;
         if (canvas.height !== base.height) canvas.height = base.height;
@@ -17513,7 +17966,7 @@
     // screen ahead of it. The direction is taken from the route ahead (as 2D's look-ahead), eased over LOOK_EASE_MS and
     // never faster than VIEW3D_TURN_DEG_S, so it doesn't swing at corners. The centre locks on with 2D's "offset decay"
     // (FOLLOW_TAU): it moves with the subject every frame and only the gap left from a start, a zoom or a drag shrinks.
-    // where the finger / mouse went down: a "tap" that ends more than 6 px away was a drag, not a tap (as in Leaflet)
+    // where the finger / mouse went down: a "tap" that ends more than 6 px away was a drag, not a tap
     var downXY = null;
     function pointerOn(e) {
       pointerDown = true;
@@ -17607,9 +18060,6 @@
     view3d.followChanged = function (on) {
       manualVehicleBearing = false;
       fc.off = null; fc.at = 0;
-      if (m3) {   // pinch and wheel zoom around the followed vehicle (the camera's centre is it)
-        try { m3.scrollZoom.enable(on ? { around: 'center' } : undefined); m3.touchZoomRotate.enable(on ? { around: 'center' } : undefined); } catch (e) {}
-      }
       refreshNorth();
     };
     // Follow switched on from a stop's list: the flight lands where the vehicle will be, already heading-up
@@ -17853,14 +18303,6 @@
       clearTimeout(revealTimer);
       if (ready || !m3 || closing) return;
       ready = true;
-      el.classList.add('ready');
-      // the 2D map is hidden once the 3D one has faded in over it
-      setTimeout(function () {
-        if (!view3d.on || closing) return;
-        mapEl.classList.add('v3on');
-        // v101: optionally free the 2D vector map's graphics memory while 3D is open (made again on return)
-        if (VIEW3D_FREE_2D && glLayer && map.hasLayer(glLayer)) { try { map.removeLayer(glLayer); freed = true; } catch (e) {} }
-      }, 260);
       // v103: the tilt you last left it at (between 20° and the most allowed), else VIEW3D_PITCH
       var keep = +(store('sofia_3d_pitch') || 0), pitch = keep >= 20 ? Math.min(VIEW3D_MAX_PITCH, keep) : VIEW3D_PITCH;
       cam({ pitch: pitch, bearing: startBearing(), duration: 800 });
@@ -17881,50 +18323,36 @@
         if (done) return;
         done = true;
         clearTimeout(revealTimer);
-        var mm = m3, e3 = el, c = null, z = null, flat = false, wasFreed = freed;
-        try { if (mm) { c = mm.getCenter(); z = mm.getZoom() + 1; } } catch (e) {}
-        // A failure in here must still clear the open mark (else the next start counts as a 3D crash and hides the
-        // button for a day), give the flat map its handlers back and take the 3D map off the screen: see finally.
+        var mm = m3;
         try {
           scheduleViewportPrefetch();
-          view3d.on = false; closing = false; ready = false; camBusy = false;
-          daylightMap.detach();
-          landmarkLift.detach();
+          try { daylightMap.detach(); } catch(err){reportAppError('Removing daylight',err);}
+          try { landmarkLift.detach(); } catch(err){reportAppError('Removing landmarks',err);}
           hoverReset();
+          releaseTilt(mm);
           m3 = null; el = null; viewBounds01 = null;
           meMk = beamMk = null; meKey = accKey = ''; pinMks = {}; pop = null;
           roads = null; roadRailVersion = -1;
           numberPoses = []; modelPoses.clear(); railNeighbors.clear(); railSegments = []; trkMk = null; stopMks = {}; stopsDrawn = []; shown = []; drawn = []; farDrawn = []; labelsBy = null; rtMks = {}; rtSig = ''; fc.off = lc.off = null; userMoving = pointerDown = false;
           window.removeEventListener('mouseup', pointerOff, true); window.removeEventListener('touchend', pointerOff, true); window.removeEventListener('touchcancel', pointerOff, true);
-          mapEl.classList.remove('v3on');
-          handlers(true);
-          flat = true;
-          if (freed) { freed = false; try { glLayer.addTo(map); hookGlMap(glLayer._glMap); } catch (x) {} }
-          if (c && isFinite(z)) map.setView([c.lat, c.lng], z, { animate: false });
-          back2d();
         } catch (err) { reportAppError('Closing the 3D view', err); }
         finally {
-          view3d.on = false; closing = false;
-          if (!flat) { try { mapEl.classList.remove('v3on'); handlers(true); } catch (err) { reportAppError('Giving the flat map back', err); } }
+          view3d.on=false; closing=false; ready=false; camBusy=false;
+          m3=null; el=null;
+          mapEl.classList.remove('v3on');
           unstore(OPEN_KEY);
-          // MapLibre's remove() deliberately loses its own WebGL context: that is not a crash
-          try { if (mm) mm.getCanvas().removeEventListener('webglcontextlost', onLost, false); } catch (x) {}
-          if (e3) {
-            // fades out over the 2D map (which has redrawn under it), then is freed
-            e3.classList.add('leaving');
-            setTimeout(function () { try { mm.remove(); } catch (x) {} e3.remove(); }, instant ? 0 : wasFreed ? 900 : 300);
-          }
+          try { mm.resize(); map.restoreFlat(); back2d(); } catch(err){reportAppError('Restoring the flat view',err);}
           refresh();
           renderDiag();
         }
       }
       if (instant || reduceMotion || !ready || !m3) { finish(); return; }
-      // Match the receiving map's zoom precision when handing the camera back to Leaflet.
+      // Snap the zoom to a flat view level on desktop.
       var snap = map.options.zoomSnap, zs = m3.getZoom();
       if (snap) zs = Math.round((zs + 1) / snap) * snap - 1;
       // The flat map stops at zoom 19 (18 here); the 3D view goes two levels closer for monuments and trees.
       m3.easeTo({ pitch: 0, bearing: 0, zoom: Math.min(zs, map.getMaxZoom() - 1), padding: PAD0, duration: 600 });
-      m3.once('moveend', function () { requestAnimationFrame(finish); });
+      listenOnce('moveend', function () { requestAnimationFrame(finish); });
       setTimeout(finish, 1000);
     }
     // back in 2D: every marker where the motion planner says, the cameras start fresh
@@ -17951,8 +18379,8 @@
       clearTimeout(camTimer);
       camTimer = setTimeout(function () { camBusy = false; }, (o.duration || 0) + 400);
     }
-    // Leaflet camera calls made by the 2D code while 3D is open (fit a route, show a place, a search…) move the
-    // 3D map instead. Pitch and bearing stay; centres are the middle of the screen, as in Leaflet.
+    // Shared camera calls made by the 2D code while 3D is open (fit a route, show a place, a search…) move the
+    // 3D map instead. Pitch and bearing stay; centres are the middle of the screen.
     function msOf(o, dflt) { return o && o.animate === false ? 0 : Math.round(((o && o.duration) || dflt) * 1000); }
     function llOf(c) { var ll = L.latLng(c); return [ll.lng, ll.lat]; }
     function wrap(name, fn) {
@@ -17987,7 +18415,7 @@
       var zoomed = Math.abs(z - cur) > 0.01;
       if (arrived) {
         m3.stop();
-        m3.once('moveend', function () {
+        listenOnce('moveend', function () {
           if (!m3 || !view3d.on) return;
           var pos = m3.getCenter();
           if (Math.abs(pos.lat - ll.lat) < 0.00001 && Math.abs(pos.lng - ll.lng) < 0.00001) arrived();
@@ -18037,14 +18465,14 @@
 
     // ---- every frame (called at the end of motionFrame while 3D is open) ----
     view3d.frame = function (frameTime) {
-      if (!m3) return;
+      if (!m3 || closing) return;
       drawMe3();
       if (!m3.getSource('v3-veh')) return;
       var now = performance.now();
       if (now >= vehDue && (fleetDirty || nearMoving || ((farPending || movingVehicles.size) && now >= farDue))) {
         var dirty = fleetDirty;
         fleetDirty=false;
-        vehDue=now+1000/VIEW3D_VEH_HZ;
+        vehDue=now+1000/(renderBudget.slow ? 10 : VIEW3D_VEH_HZ);
         buildVeh(frameTime);
         if (dirty) m3.triggerRepaint();
       } else if (nearMoving) advanceVehicles(frameTime);
@@ -18205,7 +18633,7 @@
 
     // ---- a tap on the 3D map ----
     function onClick(e) {
-      if (Date.now() - dragAt < 300) return;   // v102: the end of a drag (even a short one) isn't a tap, as in Leaflet
+      if (Date.now() - dragAt < 300) return;   // v102: the end of a drag (even a short one) isn't a tap
       var oe = e && e.originalEvent;
       if (downXY && oe && typeof oe.clientX === 'number' && Math.abs(oe.clientX - downXY[0]) + Math.abs(oe.clientY - downXY[1]) > 6) return;
       // The order follows what is drawn on top: vehicle dots and number labels, then stop icons (above the 3D

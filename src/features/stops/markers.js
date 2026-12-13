@@ -19,13 +19,12 @@
       // the popup keeps one element and only rebuilds it when its content changed (no flicker, no scroll jump)
       var el = mk._spEl = document.createElement('div');
       el.className = 'sp';
-      // no Leaflet maxHeight: the popup itself never scrolls, only its card list does (long lists scroll)
+      // Only the card list scrolls.
       mk.bindPopup(function () {
         el.style.maxHeight = stopCardCap() + 'px';   // fitStopCard() shortens it once the popup is placed
         patchStop(el, st);
         return el;
       }, { className: 'stop-pop', autoPan: false, offset: [0, -16], closeButton: false, minWidth: 348, maxWidth: 348 });   // 380 px with the margins
-      mk.off('click', mk._openPopup, mk);
       mk.on('click', function () {
         if (mk.isPopupOpen()) { mk.closePopup(); return; }
         map.closePopup();

@@ -69,7 +69,7 @@
   .vp-btn:focus-visible, .vp-x:focus-visible { outline: 2px solid #1e6fd9; outline-offset: 2px; }
   @media (max-width: 700px) { .vp-list { max-height: calc(40vh / var(--ui)); } }   /* vh shrinks with zoom: undo it */
   .leaflet-tooltip.hover-tip { width: calc(320px * var(--ui)); padding: calc(16px * var(--ui)); border-radius: calc(16px * var(--ui)); white-space: normal; }
-  .hover-tip .vp-hover { zoom: var(--ui); }   /* Leaflet places the tooltip box itself: only its content is zoomed */
+  .hover-tip .vp-hover { zoom: var(--ui); }   /* The viewport places the tooltip box itself: only its content is zoomed */
   #follow {
     position: fixed; z-index: 1000; top: 12px; right: 12px;
     display: flex; flex-direction: column; align-items: center; gap: 1px;

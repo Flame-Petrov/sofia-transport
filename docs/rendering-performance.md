@@ -1,5 +1,7 @@
 # Rendering performance and failure tests
 
+For release 114, see [Single map and Follow](single-map.md). The earlier measurements below refer to the former rendering stack.
+
 ## Measured results
 
 The baseline is the hosted page at `dce706d`. The final hosted HTML is 700,268 bytes, down from 4,949,208 bytes (85.9%). These are file sizes before HTTP compression. Release 102 is 4,960,658 bytes and continues to carry the vehicle models and prepared Sofia buildings in the HTML. To deploy the hosted build, serve `index.html`, `tiles/buildings/14/` and `models/` at their generated relative paths. Across all 255 tiles the uncompressed hosted files total 5,109,895 bytes. Each matched its decompressed standalone counterpart byte-for-byte. The startup saving shifts bandwidth to the areas a rider visits in 3D. Actual transfer size depends on the host’s HTTP compression.

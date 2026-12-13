@@ -27,9 +27,9 @@ style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range
         {'id': 'blocks', 'type': 'fill-extrusion', 'source': 'street', 'source-layer': 'building', 'filter': ['!', ['has', 'hide_3d']],
          'paint': {'fill-extrusion-height': ['get', 'render_height']}}]}
 html = args.page.read_text(encoding='utf-8')
-for old, new in [('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map'),
+for old, new in [('m3=vectorMap;', 'm3=window.qaMap=vectorMap;'),
                  ('landmarkLift.detach();', 'landmarkLift.detach(); if (window.qaBreakClose) { window.qaBreakClose = false; throw new Error("qa: teardown broke"); }'),
-                 ('  // ---------- Start ----------', 'window.qaMode=()=>mapMode; window.qaFlat=map; window.qa3d=view3d;\n  // ---------- Start ----------')]:
+                 ('  // ---------- Start ----------', 'window.qaMode=()=>{window.qaMap=vectorMap;return mapMode;}; window.qaFlat=map; window.qa3d=view3d;\n  // ---------- Start ----------')]:
     assert html.count(old) == 1, old
     html = html.replace(old, new)
 
@@ -59,8 +59,8 @@ with sync_playwright() as pw:
         page.wait_for_timeout(1500)
 
     state = '''() => { const b = document.querySelector(".leaflet-control-3d");
-        return { on: qa3d.on, map3d: !!document.getElementById("map3d"), v3on: document.getElementById("map").classList.contains("v3on"),
-                 dragging: qaFlat.dragging.enabled(), open: localStorage.getItem("sofia_3d_open"), memo: localStorage.getItem("sofia_3d_memo"),
+        return { on: qa3d.on, map3d: !!qaMap.getLayer("v3-models"), v3on: document.getElementById("map").classList.contains("v3on"),
+                 dragging: qaMap.dragPan.isEnabled(), open: localStorage.getItem("sofia_3d_open"), memo: localStorage.getItem("sofia_3d_memo"),
                  button: !!b && getComputedStyle(b).display !== "none", dot: !!b && b.classList.contains("issue") }; }'''
     page = load()
     open3d(page)

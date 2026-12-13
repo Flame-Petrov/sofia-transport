@@ -1,0 +1,21 @@
+  /* Existing card and control selectors remain stable across renderers. */
+  #map { overflow:hidden; background:#eeeae4; }
+  .map-surface { position:absolute; inset:-8px; z-index:0; }
+  .map-surface.images { inset:0; cursor:grab; touch-action:none; }
+  .map-surface.images img { position:absolute; top:0; left:0; pointer-events:none; }
+  .leaflet-map-pane,.leaflet-pane,.leaflet-control-container { position:absolute; top:0; left:0; pointer-events:none; }
+  .leaflet-map-pane { z-index:1; }
+  .leaflet-pane>svg { position:absolute; width:1px;height:1px; overflow:visible; stroke-linecap:round; stroke-linejoin:round; }
+  .leaflet-marker-icon,.leaflet-tooltip,.leaflet-pane>canvas { position:absolute; top:0; left:0; }
+  .leaflet-marker-icon { cursor:pointer; pointer-events:auto; user-select:none; }
+  .leaflet-tooltip { white-space:nowrap; padding:6px; background:white; box-shadow:0 2px 6px #0003; translate:-50% -100%; }
+  .leaflet-bottom { position:absolute; right:0; bottom:0; z-index:1000; pointer-events:none; display:flex; flex-direction:column; align-items:flex-end; }
+  .leaflet-control { position:relative; pointer-events:auto; }
+  .leaflet-bar a { display:block; text-align:center; text-decoration:none; cursor:pointer; }
+  .leaflet-popup { position:absolute; pointer-events:auto; width:max-content; }
+  .leaflet-popup-content-wrapper { background:white; box-shadow:0 3px 14px #0004; padding:1px; }
+  .leaflet-popup-content { margin:13px 15px; }
+  .leaflet-popup-tip-container { position:absolute; left:50%; margin-left:-20px; width:40px; height:20px; overflow:hidden; pointer-events:none; }
+  .leaflet-popup-tip { width:17px; height:17px; background:white; margin:-9px auto 0; transform:rotate(45deg); }
+  #map.v3on .map-surface { inset:0; }
+  #map.v3on .leaflet-map-pane { visibility:hidden; }

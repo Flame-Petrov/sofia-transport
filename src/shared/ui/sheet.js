@@ -60,7 +60,7 @@
     if (!box) return;
     var area = (box.closest('.leaflet-container, .maplibregl-map') || document.documentElement).getBoundingClientRect();
     var r = box.getBoundingClientRect(), h = el.getBoundingClientRect().height;
-    // a Leaflet popup always opens upwards; a MapLibre card opens downwards when it is anchored at its top
+    // a flat stop popup always opens upwards; a MapLibre card opens downwards when it is anchored at its top
     var down = /maplibregl-popup-anchor-top/.test(box.className);
     var room = down ? (area.bottom - STOP_CARD_GAP) - r.bottom : r.top - (area.top + STOP_CARD_GAP);
     var max = Math.max(STOP_CARD_MIN, Math.min(stopCardCap(), Math.floor(h + room))) + 'px';
@@ -80,8 +80,7 @@
   function refreshStopViews() {
     var mk = openStopMk;
     if (mk && mk.isPopupOpen() && mk._spEl && patchStop(mk._spEl, mk._stop)) {
-      // new size; the content function returns the same, already patched element. Leaflet re-attaches it,
-      // which can lose the card list's scroll position, so put it back.
+      // Preserve the scroll position across card changes.
       var body = mk._spEl.querySelector('.sp-body'), top = body ? body.scrollTop : 0;
       mk.getPopup().update();
       fitStopCard(mk._spEl);
@@ -100,7 +99,7 @@
     L.Popup.prototype.options.autoPanPaddingTopLeft = isPhone() ? L.point(12, Math.round(pb) + 12) : L.point(12, 12);
   }
   window.addEventListener('resize', updatePopupPadding);
-  // a new --ui changes an open popup's size: let Leaflet place it again
+  // a new --ui changes an open popup's size: place it again
   window.addEventListener('resize', function () { if (map._popup && map._popup.isOpen()) map._popup.update(); });
 
   // The right edge stacks, from the bottom, the zoom buttons, the location button, the Follow button and
@@ -115,7 +114,7 @@
     var f = document.getElementById('follow'), pg = document.getElementById('stopProg'), phone = isPhone();
     // (the location button sits on top of the zoom buttons since v75: the stack starts above it)
     // The mode toggle sits above the animated compass whenever 3D is available.
-    var h = window.innerHeight, zc = box3d.hidden ? locBox : box3d;
+    var h = window.innerHeight, zc = box3d.hidden ? recenterBox : box3d;
     var zTop = zc ? zc.getBoundingClientRect().top : h - 150 * ui;
     var fBottom = h - zTop + 10;
     f.style.bottom = (fBottom / ui).toFixed(1) + 'px';

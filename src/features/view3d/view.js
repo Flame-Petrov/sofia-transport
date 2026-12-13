@@ -1,11 +1,4 @@
-  // ---------- v100: 3D view ----------
-  // The 3D button (bottom right, only on the vector map) opens a second, native MapLibre map (#map3d) over the 2D one,
-  // at the same place, which then tilts so Sofia's buildings stand up (reports/3D city map - plan.md). Leaflet can't
-  // tilt: everything it draws sits in flat screen space and would slide off the streets, so the 3D map draws its own.
-  // The 2D map stays the source of truth: the feed, the motion planner, tracking, the route planner and guidance keep
-  // running in the 2D code, and the 3D map only draws what they already know (v.pos, loc.show, places…). While it's
-  // open, Leaflet's map pane is hidden (its size is kept) and its handlers are off; 2D flattens the view, hands the
-  // centre and zoom back to Leaflet, and frees the 3D map. Zooms here are Leaflet's (the 3D map runs one level lower).
+  // Tilted style and interactions on the shared MapLibre surface.
   (function () {
     var MEMO_KEY = 'sofia_3d_memo', OPEN_KEY = 'sofia_3d_open', PAD0 = { top: 0, bottom: 0, left: 0, right: 0 };
     var EMPTY = { type: 'FeatureCollection', features: [] };
@@ -24,7 +17,7 @@
     var info = { opens: 0, lastClose: '', tiles0: 0, hits0: 0, lost: 0 };
     var hiddenAt = 0, hideTimer = 0, addedAt = 0, lp = null;
     // v101: vehicles, the tracked one, its route and stops
-    var shown = [], drawn = [], vehDue = 0, vehN = 0, farN = 0, vehMs = [], inkOf = {}, trkMk = null, stopMks = {}, stopsQueued = false, freed = false;
+    var shown = [], drawn = [], vehDue = 0, vehN = 0, farN = 0, vehMs = [], inkOf = {}, trkMk = null, stopMks = {}, stopsQueued = false;
     var trk = { color: '#888', tailRef: null }, fontB = ['Noto Sans Bold'];
     // v102: following cameras, route to a place
     var headingUp = store('sofia_3d_heading') !== 'north', fc = { off: null, at: 0 }, lc = { off: null, at: 0, rest: false };
@@ -110,8 +103,6 @@
     bindSwitch(roadBox, 'sofia_3d_roads', true, function (on) { if (roads) roads.setShown(on); });
     bindSwitch(houseBox, 'sofia_3d_house_designs', false, function () { refresh(); applyBuildingTextures(); });
     var userMoving = false, pointerDown = false, dragFrom = null, dragAt = 0, selfMove = false, lastRender = 0, rtSig = '', rtAt = 0, rtMks = {}, dimNow = null;
-    var HANDLERS = ['dragging', 'touchZoom', 'scrollWheelZoom', 'doubleClickZoom', 'boxZoom', 'keyboard'];
-
     // ---- after a crash: 3D is paused for VIEW3D_RETRY_MS ----
     // 2026-11-19: the button no longer hides. It keeps a red dot, and a tap opens a dialog (#v3Issue) with the reason
     // and Try 3D again. memo.why: 'graphics memory lost', 'the page reloaded while 3D was open' or 'could not start'
@@ -217,13 +208,41 @@
     }
 
     // ---- open / close ----
-    function handlers(on) {
-      HANDLERS.forEach(function (h) {
-        var x = map[h];
-        if (!x) return;
-        if (on) { if (x._v3off) { x._v3off = false; x.enable(); } }
-        else if (x.enabled()) { x._v3off = true; x.disable(); }
+    var subscriptions = new Set();
+    function listen(event, callback) {
+      var g = m3;
+      function stop() {
+        subscriptions.delete(stop);
+        g.off(event, callback);
+      }
+      g.on(event, callback);
+      subscriptions.add(stop);
+      return stop;
+    }
+    function listenOnce(event, callback) {
+      var stop = listen(event, function (e) {
+        stop();
+        callback(e);
       });
+    }
+    function releaseTilt(g) {
+      subscriptions.forEach(function (stop) { stop(); });
+      g.getCanvas().removeEventListener('keydown', keyboardCamera, true);
+      g.getCanvas().removeEventListener('keyup', keyboardCameraRelease, true);
+      g.getCanvas().removeEventListener('blur', keyboardCameraRelease);
+      g.getCanvasContainer().removeEventListener('mousedown', pointerOn, true);
+      g.getCanvasContainer().removeEventListener('touchstart', pointerOn, true);
+      g.getCanvas().removeEventListener('webglcontextlost',onLost);
+      [meMk,beamMk,trkMk,...Object.values(pinMks),...Object.values(stopMks),...Object.values(rtMks)]
+        .forEach(function(marker){if(marker)marker.remove();});
+      var labels=map.surface.querySelector('.v3-vehicle-numbers');
+      if(labels)labels.remove();
+      g.stop();
+      if(g.getTerrain())g.setTerrain(null);
+      g.jumpTo({pitch:0,bearing:0,padding:PAD0,zoom:Math.min(18,g.getZoom())});
+      flatInteractions(g);
+      map.followZoom(following);
+      g.setStyle(builtStyle,{diff:false});
     }
     function open(quiet) {
       cancelFocusCard();
@@ -231,29 +250,9 @@
       if (view3d.on || !available()) return;
       if (savedPlaces && savedPlaces.isPlacing) savedPlaces.cancelPlacement();
       map.closePopup();
-      var c = map.getCenter(), z = map.getZoom();
-      el = document.createElement('div');
-      el.id = 'map3d';
-      mapEl.insertBefore(el, map._controlContainer);   // above the map pane, under the buttons
-      L.DomEvent.disableClickPropagation(el);           // taps here are the 3D map's, not Leaflet's
-      L.DomEvent.disableScrollPropagation(el);
-      try {
-        m3 = new maplibregl.Map({
-          container: el, style: style3d(), center: [c.lng, c.lat], zoom: z - 1, pitch: 0, bearing: 0,
-          minZoom: 8, maxZoom: 20, maxPitch: VIEW3D_MAX_PITCH,
-          pixelRatio: mapPixelRatio(),
-          antialias: true,
-          fadeDuration: 120, maxTileCacheZoomLevels: 3, attributionControl: false, renderWorldCopies: false,
-          dragRotate: true, touchPitch: true, pitchWithRotate: true
-        });
-      } catch (e) {
-        if (el) el.remove();
-        el = null; m3 = null;
-        store(MEMO_KEY, JSON.stringify({ t: Date.now(), why: 'could not start', err: String(e && e.message || e) }));
-        refresh();
-        toast(t('The 3D view could not start: {err}', { err: (e && e.message || e) }), 6000);
-        return;
-      }
+      map.stop();map.flush();
+      m3=vectorMap;el=map.surface;
+      mapEl.classList.add('v3on');
       view3d.on = true; ready = false; closing = false;
       m3.getCanvas().addEventListener('keydown', keyboardCamera, true);
       m3.getCanvas().addEventListener('keyup', keyboardCameraRelease, true);
@@ -261,29 +260,31 @@
       if (!quiet && store(HELP_KEY) !== '1') showHelp();   // first time only; not when 3D comes back by itself after the phone dropped it in the background
       viewBounds01 = null;
       function invalidateBounds() { viewBounds01 = null; fleetDirty=true; farPending=true; }
-      m3.on('move', scheduleViewportPrefetch);
-      m3.on('move', invalidateBounds);
-      m3.on('resize', invalidateBounds);
+      listen('move', scheduleViewportPrefetch);
+      listen('move', invalidateBounds);
+      listen('resize', invalidateBounds);
       info.opens++; info.tiles0 = tileReq; info.hits0 = tileHits;
       markOpen();
-      handlers(false);
+      m3.resize();
+      m3.setMaxZoom(20);
+      m3.dragRotate.enable();m3.touchPitch.enable();m3.touchZoomRotate.enableRotation();
+      m3.keyboard.enableRotation();
       m3.getCanvas().addEventListener('webglcontextlost', onLost, false);
       // our layers go in as soon as the style is there ('load' waits for the first complete picture)
-      m3.once('style.load', onLoad);
-      m3.on('styleimagemissing', function (e) {
+      listenOnce('style.load', onLoad);
+      m3.setStyle(style3d(),{diff:false});
+      listen('styleimagemissing', function (e) {
         if (!m3 || m3.hasImage(e.id)) return;
         if (/^v3pill-/.test(e.id)) addPill(e.id);        // v101: a pill per line colour
         else if (/^v3stop-/.test(e.id)) addStopImg(e.id);   // v103: the stop icon, in a searched line's colour
       });
-      // shown once it has drawn (the 2D map stays visible under it until then); on a slow connection after 8 s,
-      // with a note after 1.5 s
-      m3.once('idle', reveal);
+      // Bound the wait for the first settled frame on a slow connection.
       revealTimer = setTimeout(reveal, 8000);
       setTimeout(function () { if (view3d.on && !ready && !closing) toast(t('Loading the 3D view…'), 2500); }, 1500);
       // v102: the follow cameras move the map every frame (jumpTo): their moveend refreshes labels and stops at most
       // once a second; a user's gesture pauses them until it ends
-      m3.on('movestart', function (e) { if (e && e.originalEvent) userMoving = true; });
-      m3.on('moveend', function () {
+      listen('movestart', function (e) { if (e && e.originalEvent) userMoving = true; });
+      listen('moveend', function () {
         var now = performance.now();
         if (selfMove) { if (now - lastRender > 1000) { lastRender = now; renderStops(); } return; }
         camBusy = false; userMoving = false; lastRender = now;
@@ -299,8 +300,8 @@
       window.addEventListener('mouseup', pointerOff, true);
       window.addEventListener('touchend', pointerOff, true);
       window.addEventListener('touchcancel', pointerOff, true);
-      m3.on('dragstart', function () { cancelFocusCard(); dragFrom = m3.getCenter(); dragAt = Date.now(); });
-      m3.on('drag', function (event) {
+      listen('dragstart', function () { cancelFocusCard(); dragFrom = m3.getCenter(); dragAt = Date.now(); });
+      listen('drag', function (event) {
         if (following && event.originalEvent && event.originalEvent.touches && event.originalEvent.touches.length > 1) { dragFrom = null; return; }
         if (!dragFrom) return;
         var p = m3.project(dragFrom), c = m3.project(m3.getCenter());
@@ -309,30 +310,30 @@
         if (following) setFollow(false);
         setLocFollow(false);
       });
-      m3.on('dragend', function () { dragFrom = null; dragAt = Date.now(); });
-      m3.on('rotate', function (event) {
+      listen('dragend', function () { dragFrom = null; dragAt = Date.now(); });
+      listen('rotate', function (event) {
         if (event.originalEvent) rotateVehicleCamera();
         needle();
       });
-      m3.on('click', onClick);
+      listen('click', onClick);
       if (hoverMouse) {
         // a button held is a drag: nothing grows while the map moves under the pointer
-        m3.on('mousemove', function (e) { hoverAt(e.originalEvent && e.originalEvent.buttons ? null : e.point); });
-        m3.on('mouseout', function () { hoverAt(null); });
-        m3.on('dragstart', function () { hoverAt(null); });   // MapLibre sends no mousemove during its drag
-        m3.on('move', hoverRecheck);
+        listen('mousemove', function (e) { hoverAt(e.originalEvent && e.originalEvent.buttons ? null : e.point); });
+        listen('mouseout', function () { hoverAt(null); });
+        listen('dragstart', function () { hoverAt(null); });   // MapLibre sends no mousemove during its drag
+        listen('move', hoverRecheck);
       }
-      m3.on('contextmenu', function (e) { cancelPress(); addHere(e.lngLat); });
+      listen('contextmenu', function (e) { cancelPress(); addHere(e.lngLat); });
       // a long press: Android and PC send their own (contextmenu, above); iPhones don't, so there it is timed here
-      m3.on('touchstart', function (e) {
+      listen('touchstart', function (e) {
         cancelPress();
         if (!IS_IOS || e.points.length !== 1) return;
         var at = e.point, ll = e.lngLat;
         lp = { p: at, t: setTimeout(function () { lp = null; addHere(ll); }, 650) };
       });
-      m3.on('touchmove', function (e) { if (lp && (e.points.length !== 1 || Math.abs(e.point.x - lp.p.x) + Math.abs(e.point.y - lp.p.y) > 8)) cancelPress(); });
-      m3.on('touchend', cancelPress);
-      m3.on('touchcancel', cancelPress);
+      listen('touchmove', function (e) { if (lp && (e.points.length !== 1 || Math.abs(e.point.x - lp.p.x) + Math.abs(e.point.y - lp.p.y) > 8)) cancelPress(); });
+      listen('touchend', cancelPress);
+      listen('touchcancel', cancelPress);
       refresh();
       renderDiag();
     }
@@ -350,6 +351,7 @@
       applyBuildingTextures();
       syncPins();
       drawMe3();
+      listenOnce('render', reveal);
     }
 
     // ---- v101: images, sources and layers for vehicles and the tracked route ----
@@ -440,8 +442,8 @@
       var transport = m3.getStyle().layers.find(function (l) { return l['source-layer'] === 'transportation'; });
       railSource = transport && transport.source;
       railsDirty = true; railRefreshAt = 0; railSegments = [];
-      m3.on('sourcedata', function (e) { if (e.sourceId === railSource) { railsDirty = true; fleetDirty=true; } });
-      m3.on('moveend', function () { if (!selfMove) railsDirty = true; });
+      listen('sourcedata', function (e) { if (e.sourceId === railSource) { railsDirty = true; fleetDirty=true; } });
+      listen('moveend', function () { if (!selfMove) railsDirty = true; });
       // Trees: under the vehicles, depth-tested against the buildings.
       try { m3.addLayer(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 })); } catch (e) { console.warn('3D trees failed:', e); }
       // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
@@ -767,7 +769,7 @@
       canvas.setAttribute('aria-hidden', 'true');
       base.after(canvas);
       var g = canvas.getContext('2d'), painted = false, badges = new Map();
-      map3.on('render', function () {
+      listen('render', function () {
         if (map3 !== m3 || (!painted && !numberPoses.length)) return;
         if (canvas.width !== base.width) canvas.width = base.width;
         if (canvas.height !== base.height) canvas.height = base.height;
@@ -1006,7 +1008,7 @@
     // screen ahead of it. The direction is taken from the route ahead (as 2D's look-ahead), eased over LOOK_EASE_MS and
     // never faster than VIEW3D_TURN_DEG_S, so it doesn't swing at corners. The centre locks on with 2D's "offset decay"
     // (FOLLOW_TAU): it moves with the subject every frame and only the gap left from a start, a zoom or a drag shrinks.
-    // where the finger / mouse went down: a "tap" that ends more than 6 px away was a drag, not a tap (as in Leaflet)
+    // where the finger / mouse went down: a "tap" that ends more than 6 px away was a drag, not a tap
     var downXY = null;
     function pointerOn(e) {
       pointerDown = true;
@@ -1100,9 +1102,6 @@
     view3d.followChanged = function (on) {
       manualVehicleBearing = false;
       fc.off = null; fc.at = 0;
-      if (m3) {   // pinch and wheel zoom around the followed vehicle (the camera's centre is it)
-        try { m3.scrollZoom.enable(on ? { around: 'center' } : undefined); m3.touchZoomRotate.enable(on ? { around: 'center' } : undefined); } catch (e) {}
-      }
       refreshNorth();
     };
     // Follow switched on from a stop's list: the flight lands where the vehicle will be, already heading-up
@@ -1346,14 +1345,6 @@
       clearTimeout(revealTimer);
       if (ready || !m3 || closing) return;
       ready = true;
-      el.classList.add('ready');
-      // the 2D map is hidden once the 3D one has faded in over it
-      setTimeout(function () {
-        if (!view3d.on || closing) return;
-        mapEl.classList.add('v3on');
-        // v101: optionally free the 2D vector map's graphics memory while 3D is open (made again on return)
-        if (VIEW3D_FREE_2D && glLayer && map.hasLayer(glLayer)) { try { map.removeLayer(glLayer); freed = true; } catch (e) {} }
-      }, 260);
       // v103: the tilt you last left it at (between 20° and the most allowed), else VIEW3D_PITCH
       var keep = +(store('sofia_3d_pitch') || 0), pitch = keep >= 20 ? Math.min(VIEW3D_MAX_PITCH, keep) : VIEW3D_PITCH;
       cam({ pitch: pitch, bearing: startBearing(), duration: 800 });
@@ -1374,50 +1365,36 @@
         if (done) return;
         done = true;
         clearTimeout(revealTimer);
-        var mm = m3, e3 = el, c = null, z = null, flat = false, wasFreed = freed;
-        try { if (mm) { c = mm.getCenter(); z = mm.getZoom() + 1; } } catch (e) {}
-        // A failure in here must still clear the open mark (else the next start counts as a 3D crash and hides the
-        // button for a day), give the flat map its handlers back and take the 3D map off the screen: see finally.
+        var mm = m3;
         try {
           scheduleViewportPrefetch();
-          view3d.on = false; closing = false; ready = false; camBusy = false;
-          daylightMap.detach();
-          landmarkLift.detach();
+          try { daylightMap.detach(); } catch(err){reportAppError('Removing daylight',err);}
+          try { landmarkLift.detach(); } catch(err){reportAppError('Removing landmarks',err);}
           hoverReset();
+          releaseTilt(mm);
           m3 = null; el = null; viewBounds01 = null;
           meMk = beamMk = null; meKey = accKey = ''; pinMks = {}; pop = null;
           roads = null; roadRailVersion = -1;
           numberPoses = []; modelPoses.clear(); railNeighbors.clear(); railSegments = []; trkMk = null; stopMks = {}; stopsDrawn = []; shown = []; drawn = []; farDrawn = []; labelsBy = null; rtMks = {}; rtSig = ''; fc.off = lc.off = null; userMoving = pointerDown = false;
           window.removeEventListener('mouseup', pointerOff, true); window.removeEventListener('touchend', pointerOff, true); window.removeEventListener('touchcancel', pointerOff, true);
-          mapEl.classList.remove('v3on');
-          handlers(true);
-          flat = true;
-          if (freed) { freed = false; try { glLayer.addTo(map); hookGlMap(glLayer._glMap); } catch (x) {} }
-          if (c && isFinite(z)) map.setView([c.lat, c.lng], z, { animate: false });
-          back2d();
         } catch (err) { reportAppError('Closing the 3D view', err); }
         finally {
-          view3d.on = false; closing = false;
-          if (!flat) { try { mapEl.classList.remove('v3on'); handlers(true); } catch (err) { reportAppError('Giving the flat map back', err); } }
+          view3d.on=false; closing=false; ready=false; camBusy=false;
+          m3=null; el=null;
+          mapEl.classList.remove('v3on');
           unstore(OPEN_KEY);
-          // MapLibre's remove() deliberately loses its own WebGL context: that is not a crash
-          try { if (mm) mm.getCanvas().removeEventListener('webglcontextlost', onLost, false); } catch (x) {}
-          if (e3) {
-            // fades out over the 2D map (which has redrawn under it), then is freed
-            e3.classList.add('leaving');
-            setTimeout(function () { try { mm.remove(); } catch (x) {} e3.remove(); }, instant ? 0 : wasFreed ? 900 : 300);
-          }
+          try { mm.resize(); map.restoreFlat(); back2d(); } catch(err){reportAppError('Restoring the flat view',err);}
           refresh();
           renderDiag();
         }
       }
       if (instant || reduceMotion || !ready || !m3) { finish(); return; }
-      // Match the receiving map's zoom precision when handing the camera back to Leaflet.
+      // Snap the zoom to a flat view level on desktop.
       var snap = map.options.zoomSnap, zs = m3.getZoom();
       if (snap) zs = Math.round((zs + 1) / snap) * snap - 1;
       // The flat map stops at zoom 19 (18 here); the 3D view goes two levels closer for monuments and trees.
       m3.easeTo({ pitch: 0, bearing: 0, zoom: Math.min(zs, map.getMaxZoom() - 1), padding: PAD0, duration: 600 });
-      m3.once('moveend', function () { requestAnimationFrame(finish); });
+      listenOnce('moveend', function () { requestAnimationFrame(finish); });
       setTimeout(finish, 1000);
     }
     // back in 2D: every marker where the motion planner says, the cameras start fresh
@@ -1444,8 +1421,8 @@
       clearTimeout(camTimer);
       camTimer = setTimeout(function () { camBusy = false; }, (o.duration || 0) + 400);
     }
-    // Leaflet camera calls made by the 2D code while 3D is open (fit a route, show a place, a search…) move the
-    // 3D map instead. Pitch and bearing stay; centres are the middle of the screen, as in Leaflet.
+    // Shared camera calls made by the 2D code while 3D is open (fit a route, show a place, a search…) move the
+    // 3D map instead. Pitch and bearing stay; centres are the middle of the screen.
     function msOf(o, dflt) { return o && o.animate === false ? 0 : Math.round(((o && o.duration) || dflt) * 1000); }
     function llOf(c) { var ll = L.latLng(c); return [ll.lng, ll.lat]; }
     function wrap(name, fn) {
@@ -1480,7 +1457,7 @@
       var zoomed = Math.abs(z - cur) > 0.01;
       if (arrived) {
         m3.stop();
-        m3.once('moveend', function () {
+        listenOnce('moveend', function () {
           if (!m3 || !view3d.on) return;
           var pos = m3.getCenter();
           if (Math.abs(pos.lat - ll.lat) < 0.00001 && Math.abs(pos.lng - ll.lng) < 0.00001) arrived();
@@ -1530,14 +1507,14 @@
 
     // ---- every frame (called at the end of motionFrame while 3D is open) ----
     view3d.frame = function (frameTime) {
-      if (!m3) return;
+      if (!m3 || closing) return;
       drawMe3();
       if (!m3.getSource('v3-veh')) return;
       var now = performance.now();
       if (now >= vehDue && (fleetDirty || nearMoving || ((farPending || movingVehicles.size) && now >= farDue))) {
         var dirty = fleetDirty;
         fleetDirty=false;
-        vehDue=now+1000/VIEW3D_VEH_HZ;
+        vehDue=now+1000/(renderBudget.slow ? 10 : VIEW3D_VEH_HZ);
         buildVeh(frameTime);
         if (dirty) m3.triggerRepaint();
       } else if (nearMoving) advanceVehicles(frameTime);
@@ -1698,7 +1675,7 @@
 
     // ---- a tap on the 3D map ----
     function onClick(e) {
-      if (Date.now() - dragAt < 300) return;   // v102: the end of a drag (even a short one) isn't a tap, as in Leaflet
+      if (Date.now() - dragAt < 300) return;   // v102: the end of a drag (even a short one) isn't a tap
       var oe = e && e.originalEvent;
       if (downXY && oe && typeof oe.clientX === 'number' && Math.abs(oe.clientX - downXY[0]) + Math.abs(oe.clientY - downXY[1]) > 6) return;
       // The order follows what is drawn on top: vehicle dots and number labels, then stop icons (above the 3D

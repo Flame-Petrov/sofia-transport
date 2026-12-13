@@ -38,7 +38,7 @@
   map.on('zoomstart', function () {
     clearArrows();
   });
-  // The canvas moves with its Leaflet pane between draws. Clear only the old glyphs.
+  // The canvas moves with the route overlay between draws. Clear only the old glyphs.
   var arrowPixels = [];
   function clearArrows() {
     for (var i = 0; i < arrowPixels.length; i += 2) {

@@ -5,6 +5,7 @@ Start with the [rider action table](../AGENTS.md#current-roadmap-and-handoff) to
 | Task | Where to work |
 | --- | --- |
 | Add a feature | [src/features/](../src/features/) holds UI, behavior, styles and translations by action. Register each file once in [src/page.html](../src/page.html). |
+| Profile or change map rendering | [Single map and Follow](single-map.md) covers the shared viewport, graphics fallback, performance results and replay. |
 | Investigate a missing vehicle path or slow Follow | [Follow and performance](follow-performance.md) covers data flow, measurements and priorities. |
 | Change common behavior | [src/shared/](../src/shared/) contains map, storage, transit and UI helpers. Check callers across features. |
 | Trace startup | [src/config.js](../src/config.js) and [src/main.js](../src/main.js) run in the order set by the template. |

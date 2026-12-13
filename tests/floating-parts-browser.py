@@ -31,7 +31,7 @@ with sync_playwright() as pw:
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     html = (Path(args[1]) if len(args) > 1 else root / 'index.html').read_text(encoding='utf-8')
-    html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
+    html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
     start = '  // ---------- Start ----------'
     assert start in html
     html = html.replace(start, 'window.qaMode=()=>mapMode; window.qaFlat=map;\n' + start)

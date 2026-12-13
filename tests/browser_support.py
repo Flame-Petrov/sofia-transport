@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 SITE = Path(__file__).resolve().parents[1]      # the app repository (index.html, tiles/)
 WORKSPACE = SITE.parent                         # holds the numbered releases NN_public-transport.html
-CHROME_ARGS = ['--enable-unsafe-swiftshader']   # software WebGL, so the 3D view runs without a GPU
+CHROME_ARGS = ['--enable-unsafe-swiftshader']   # allow software WebGL when acceleration is unavailable
 
 
 def workspace_page(name):
@@ -50,7 +50,7 @@ def serve(directory=SITE):
 
 
 def launch(pw):
-    """Headless Chrome (the installed channel) with software WebGL."""
+    """Headless Chrome (the installed channel) with software WebGL permitted."""
     return pw.chromium.launch(channel='chrome', headless=True, args=CHROME_ARGS)
 
 

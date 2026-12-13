@@ -32,7 +32,7 @@ style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range
         {'id': 'blocks', 'type': 'fill-extrusion', 'source': 'street', 'source-layer': 'building', 'filter': ['!', ['has', 'hide_3d']],
          'paint': {'fill-extrusion-height': ['get', 'render_height']}}]}
 html = (RELEASE if args.standalone else root / 'index.html').read_text(encoding='utf-8')
-html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
+html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
 start = '  // ---------- Start ----------'
 assert start in html
 html = html.replace(start, 'window.qaMode=()=>mapMode; window.qaFlat=map; window.qaLift=landmarkLift; window.qaLm=landmarks;\n' + start)

@@ -241,8 +241,6 @@
       clusterLayer.addLayer(mk);
     });
   }
-  map.on('zoomend moveend', function () { if (!view3d.on && (clusterHas || map.getZoom() < CLUSTER_ZOOM)) render(false); });
-
   function flatMarkerView() {
     var b = viewLBounds(0.2);
     return { south: b.getSouth(), north: b.getNorth(), west: b.getWest(), east: b.getEast(),
@@ -269,6 +267,7 @@
       var dotOpen = v.dot.isPopupOpen();
       if (v.dotInMap) { dotLayer.removeLayer(v.dot); v.dotInMap = false; }
       var p = ensurePill(v);
+      if (v.pillInMap) flatFleet.reconcile(p, pinned);
       if (!v.pillInMap) { syncMarkerPosition(p, v.pos); pillLayer.addLayer(p); v.pillInMap = true; keepTop(v); }
       if (dotOpen && !p.isPopupOpen()) { p.openPopup(); popupClosedAt = 0; }
     } else {
@@ -290,7 +289,7 @@
       if (vehicles[k].filterMatch) return;
       var v = vehicles[k];
       if (v.dotInMap) { dotLayer.removeLayer(v.dot); v.dotInMap = false; }
-      if (routeVeh[k]) { var rp = ensurePill(v); if (!v.pillInMap) { syncMarkerPosition(rp, v.pos); pillLayer.addLayer(rp); v.pillInMap = true; } return; }   // v99: yours stays
+      if (routeVeh[k]) { var rp = ensurePill(v); flatFleet.reconcile(rp, true); if (!v.pillInMap) { syncMarkerPosition(rp, v.pos); pillLayer.addLayer(rp); v.pillInMap = true; } return; }   // v99: yours stays
       if (v.pillInMap) { pillLayer.removeLayer(v.pill); v.pillInMap = false; }
     });
   }
