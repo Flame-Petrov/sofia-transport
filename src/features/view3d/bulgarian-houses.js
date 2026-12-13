@@ -239,6 +239,20 @@
     var ranges = null;   // fixed models: where each site sits in the buffer (landmarks.js), for turning one alone
     var dirty=true, count=0, lastBuild=0, terrain, view, built=-1, asleep=false;
     var previousKeys = null, meshCache = new Map(), batch = buildingBuffer(10);
+    // What is in view (frustum.js): houses from the building buffer; fixed models per site (landmarks.js ranges) or,
+    // without ranges (metro roofs), the whole upload as one piece.
+    var inView = frustum.pieces(1.15), sites = [], uploads = 0;
+    function listPieces(add){
+      if (!canopy) { batch.each(function(first,n,b){ add(first,n,b[0],b[1],b[2],b[3],b[4],b[5]); }); return; }
+      sites.forEach(function(s){ add(s.first,s.count,s.box[0],s.box[1],s.box[2],s.box[3],s.box[4],s.box[5]); });
+    }
+    // Fixed models: the box of each uploaded site, or of the whole upload.
+    function siteBoxes(data){
+      var n=data.length/10;
+      sites=data.ranges ? Array.from(data.ranges.values()).map(function(r){ return { first:r.first, count:r.count, box:frustum.bounds(data,r.first*10,(r.first+r.count)*10,10) }; })
+        : n ? [{ first:0, count:n, box:frustum.bounds(data,0,n*10,10) }] : [];
+      uploads++;
+    }
     function moved(){ if (canopy) dirty=true; else view.cameraMoved(); }
     function resized(){ if (canopy) dirty=true; else view.invalidate(); }
     function resetGeometry(){previousKeys=null;meshCache.clear();batch.reset();dirty=true;}
@@ -308,6 +322,7 @@
     var overlaid=false;   // a layer on top of the style draws the moving models (drawMoving)
     return {
       id:materialLayer+(canopy ? canopy.suffix : '-houses'),type:'custom',renderingMode:'3d',
+      culling:inView.stats,   // the last selection: pieces, shown, vertices drawn of total
       // Called by a custom layer at the very top of the style: the moving models over everything else drawn on the
       // map (labels, vehicle dots, stop icons, other models). The depth buffer is cleared first, so they hide
       // nothing of themselves but nothing drawn before covers them.
@@ -357,20 +372,26 @@
             count = data.length / 10;
             ranges = data.ranges || null;
             gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);
+            siteBoxes(data);
           }
           lastBuild=now;dirty=false;terrain=currentTerrain;built=version;
         } else if(due) map.triggerRepaint();
         if(!count)return;
         var anchor=begin(gl,matrix), moving=movingList();
+        // Only what is in view; while shadows are cast, also what casts a shadow into view. null draws everything.
+        inView.update(canopy ? uploads : batch.version(),listPieces);
+        var shown=inView.ranges(matrix,origin,shadowProgram && shadows.strength(map) ? shadows.reach() : null,!!frustum.multi(gl));
+        if (shown && moving.length) shown=inView.without(shown,moving.map(function(m){return m.r;}));
         // Moving models (a lifted landmark) are left out here: the layer on top of the style draws them (drawMoving).
         // Without that layer they are drawn here, each with its own turn and rise.
         function still(draw){var at=0;moving.forEach(function(m){if(m.r.first>at)draw(at,m.r.first-at);at=m.r.first+m.r.count;});if(count>at)draw(at,count-at);}
+        function drawStill(){ if (shown) frustum.draw(gl,shown); else still(function(first,n){gl.drawArrays(gl.TRIANGLES,first,n);}); }
         gl.uniform4f(spinLoc,0,0,1,0);gl.uniform3f(raiseLoc,0,0,1);
-        still(function(first,n){gl.drawArrays(gl.TRIANGLES,first,n);});
+        drawStill();
         if (!overlaid) drawPoses(gl,moving);
         [position,color,normal,emitLoc].forEach(function(a){gl.disableVertexAttribArray(a);});
         // a model in the air casts no ground shadow here
-        shadows.pass(gl,shadowProgram,map,anchor,offsetsBuf,40,function(){still(function(first,n){gl.drawArrays(gl.TRIANGLES,first,n);});});
+        shadows.pass(gl,shadowProgram,map,anchor,offsetsBuf,40,drawStill);
       },
       onRemove:function(owner,gl){
         owner.off('move',moved);owner.off('resize',resized);owner.off('sourcedata',sourceChanged);owner.off('terrain',resetGeometry);

@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
-from browser_support import launch, serve
+from browser_support import workspace_page, launch, serve
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--a', default='104', help='baseline release number')
@@ -76,7 +76,7 @@ server, base = serve(workspace)
 
 
 def html_for(release):
-    html = (workspace / (release + '_public-transport.html')).read_text(encoding='utf-8')
+    html = workspace_page(release + '_public-transport.html').read_text(encoding='utf-8')
     assert html.count(START) == 1, 'start marker'
     return html.replace(START, HOOKS + START)
 

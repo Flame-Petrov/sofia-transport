@@ -24,13 +24,13 @@ Trees take the day and night light and, with the day and night cycle and the Sha
 
 ## Which trees are drawn
 
-Every tree in every cell in view is considered, so a wood is never cut off along a cell edge. (Until 2026-11-13 whole cells were taken nearest first until 12,000 trees were reached; the wood of Borisova Gradina alone has about 28,000 in one tile, so its far cells stayed empty.)
+Every tree in every cell in view is considered, so a wood is never cut off along a cell edge. Since 2026-11-27 "in view" means inside a fence 20 % wider than the screen: trees wholly outside it are left out before the budget is shared, and the rows are built again when the screen leaves the fence ([frustum culling](frustum-culling.md)). `?cull=0` brings back the box around the view. (Until 2026-11-13 whole cells were taken nearest first until 12,000 trees were reached; the wood of Borisova Gradina alone has about 28,000 in one tile, so its far cells stayed empty.)
 
 - **Two shapes a kind.** A tree nearer the camera than `eye.near` (a 12 m tree is then taller than 50 CSS pixels, `NEAR_PX`; about 320 m on a 900-pixel-high window) takes its full shape. Farther trees take the simple one: a three-sided trunk and one lump of crown, 20 to 30 triangles, with its own bare winter version. Distance is measured from the camera itself (`trees.eye()`), so a high camera sees only simple trees.
 - **The budget** is counted in full trees: 12,000, or 6,000 on iPhone. A simple tree costs 0.3 (`FAR_COST`), so a view of up to 40,000 distant trees is drawn whole.
 - **Thinning.** When the view costs more than the budget, `rows()` finds the distance `range` that spends it exactly: trees within `range` all stay, and one at distance `d` beyond it stays with a chance of `range / d`, decided by its seed. The foreground stays whole, the distance thins evenly, and a tree that is drawn stays drawn as the budget or range grows.
 - Rows are rebuilt when the set of cells, the season, terrain or the camera changes: the camera position is rounded to an eighth of `eye.near` and its height to 6 % steps, and rebuilds are at most 200 ms apart. A rebuild of 75,000 trees in view takes about 7 ms on a desktop.
-- `trees.stats().view` reports the last rebuild: `cells` and `trees` in view, `covered` (cells with a tree drawn), `drawn`, `full` (full shapes) and `range` in metres (`null` when nothing was thinned).
+- `trees.stats().view` reports the last rebuild: `cells` with a tree inside the fence, `trees` in the picked cells, `culled` (left out by the fence), `covered` (cells with a tree drawn), `drawn`, `full` (full shapes) and `range` in metres (`null` when nothing was thinned).
 
 ## Verify
 

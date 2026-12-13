@@ -49,10 +49,28 @@
   // per-vertex data, and each vehicle adds one row of position, headings, scale and colour.
   var VEHICLE_INSTANCE = [['anchor', 4], ['heading', 2], ['endHeadings', 4], ['scale', 1], ['color', 4]];
   var VEHICLE_INSTANCE_FLOATS = 15;
+  // Frustum culling (frustum.js): a vehicle is drawn when a sphere round it reaches the screen. Its radius in mesh units
+  // is the farthest vertex plus both bellows (an articulated end swings about them) and, while shadows are cast, the
+  // shadow's reach from the roof.
+  var vehicleMeshRadius = {};
+  function vehicleModelRadius(type, reach) {
+    var mesh = decodedMeshes[type];
+    if (!(type in vehicleMeshRadius) && mesh) {
+      var far = 0, high = 0;
+      for (var i = 0; i < mesh.length; i += 7) {
+        far = Math.max(far, Math.hypot(mesh[i], mesh[i + 1], mesh[i + 2])); high = Math.max(high, mesh[i + 1]);
+      }
+      vehicleMeshRadius[type] = { far: far + 2 * vehicleModelPivotUnits, high: high };
+    }
+    var r = vehicleMeshRadius[type];
+    return r ? r.far + (reach ? Math.hypot(reach[0], reach[1]) * r.high : 0) : Infinity;
+  }
   function vehicleModelLayer(points) {
     var map, program, buffers = {}, loc = {}, rows, instanced, ready = false, scratch = new Float32Array(VEHICLE_INSTANCE_FLOATS * 16);
+    var screen = new Float64Array(24), counted = { vehicles: 0, drawn: 0 };
     return {
       id: 'v3-models', type: 'custom', renderingMode: '3d',
+      culling: counted,   // the last frame: modelled vehicles, and how many of them were in view
       onAdd: function (owner, gl) {
         map = owner;
         instanced = glInstancing(gl);
@@ -85,11 +103,18 @@
       },
       render: function (gl, matrix) {
         if (!ready || map.getZoom() < vehicleModelZoom) return;
-        var groups = {}, any = false;
+        var groups = {}, any = false, terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null;
+        var cull = frustum.enabled() && frustum.planes(matrix, 1, screen);
+        counted.vehicles = counted.drawn = 0;
         points().forEach(function (f) {
           if (!f.model) return;
           var type = vehicleMeshType(f.type);
-          (groups[type] || (groups[type] = [])).push(f); any = true;
+          counted.vehicles++;
+          var altitude = terrain ? map.queryTerrainElevation(f.c) || 0 : 0;
+          var p = maplibregl.MercatorCoordinate.fromLngLat(f.c,altitude);
+          if (cull && !frustum.sphere(screen, p.x, p.y, p.z, vehicleModelRadius(type, reach) * vehicleModelMetresPerUnit * p.meterInMercatorCoordinateUnits())) return;
+          counted.drawn++;
+          (groups[type] || (groups[type] = [])).push({ f: f, p: p }); any = true;
         });
         if (!any) return;
         gl.useProgram(program); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
@@ -97,7 +122,6 @@
         var daylit = daylight.lighting();
         gl.uniform3fv(loc.sunDir,daylit.dir); gl.uniform3fv(loc.sunColor,daylit.color); gl.uniform3fv(loc.ambient,daylit.ambient); gl.uniform1f(loc.lamp,daylit.lamp); gl.uniform2fv(loc.reach,shadows.reach());
         gl.uniform1f(loc.shadow,0);
-        var terrain = map.getTerrain(), cast = shadows.strength(map);
         gl.enableVertexAttribArray(loc.tone); gl.enableVertexAttribArray(loc.pos); gl.enableVertexAttribArray(loc.normal);
         VEHICLE_INSTANCE.forEach(function (a) { gl.enableVertexAttribArray(loc[a[0]]); instanced.divisor(loc[a[0]],1); });
         Object.keys(groups).forEach(function (type) {
@@ -109,10 +133,8 @@
             mesh = buffers[type] = { buf: buf, count: data.length / 7 };
           }
           if (scratch.length < list.length * VEHICLE_INSTANCE_FLOATS) scratch = new Float32Array(list.length * VEHICLE_INSTANCE_FLOATS * 2);
-          list.forEach(function (f, i) {
-            var h = (f.bearing || 0) * Math.PI / 180, o = i * VEHICLE_INSTANCE_FLOATS;
-            var altitude = terrain ? map.queryTerrainElevation(f.c) || 0 : 0;
-            var p = maplibregl.MercatorCoordinate.fromLngLat(f.c,altitude);
+          list.forEach(function (item, i) {
+            var f = item.f, p = item.p, h = (f.bearing || 0) * Math.PI / 180, o = i * VEHICLE_INSTANCE_FLOATS;
             // Translate in double precision before uploading the small clip-space offset.
             for (var k = 0; k < 4; k++) scratch[o+k] = matrix[k]*p.x + matrix[k+4]*p.y + matrix[k+8]*p.z + matrix[k+12];
             var rear = f.sections ? toRad(f.sections[0]) : h, front = f.sections ? toRad(f.sections[2]) : h;

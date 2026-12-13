@@ -26,14 +26,19 @@
     'if(band.y>1.5)t=vec4(.93,.93,.93,1.);' +
     // Each window gets its own brightness, and a few have light curtains drawn.
     'float n=fract(sin(dot(vec2(floor(uv.x),level)+band.z*.37,vec2(12.9898,78.233)))*43758.5453);' +
-    'vec3 own=t.rgb*(.8+.4*n);' +
+    // Release 113: that choice is made per pixel, so no mipmap filters it. Once a window is smaller than about two
+    // pixels, neighbouring pixels pick unrelated windows and every camera move re-rolls them: distant façades
+    // sparkled while the camera moved (following a vehicle). The variation fades to its average there (k: 1 close
+    // up, 0 when a pixel spans a whole window).
+    'vec2 fw=fwidth(uv);float k=1.-smoothstep(.3,.8,max(fw.x,fw.y));' +
+    'vec3 own=t.rgb*(1.+.4*(n-.5)*k);' +
     'float dim=1.-smoothstep(.3,.55,dot(t.rgb,vec3(.3,.6,.1)));' +
-    'own=mix(own,vec3(.86,.8,.66),.6*step(.88,n)*dim);' +
+    'own=mix(own,vec3(.86,.8,.66),.6*mix(.12,step(.88,n),k)*dim);' +
     'vec3 c=mix(own,t.rgb*wall.rgb,t.a);' +
     'c*=shade*(1.-.14*(1.-smoothstep(0.,.4,uv.y)));' +
     // After dark some windows are lit: the dark glass of the sheet takes a warm or, now and then, a cool light.
-    'float glow=dim*step(n,lit);' +
-    'vec3 lamp=mix(vec3(1.,.76,.42),vec3(.75,.86,1.),step(.93,fract(n*91.7)))*(.65+.6*fract(n*37.1));' +
+    'float glow=dim*mix(lit,step(n,lit),k);' +
+    'vec3 lamp=mix(mix(vec3(1.,.76,.42),vec3(.75,.86,1.),step(.93,fract(n*91.7)))*(.65+.6*fract(n*37.1)),vec3(.98,.77,.47)*.95,1.-k);' +
     'fragColor=vec4(mix(c,lamp,.9*glow),1.);}';
 
   function solidFacadeLayer(materialId, sourceId, classified) {
@@ -42,6 +47,7 @@
     var attrs, uniforms, shadowProgram, dirty = true, lastBuild = -Infinity, view, built = -1, asleep = false;
     var STRIDE = 8;   // floats per corner: position, then u, v, bands, colour and seed with shade
     var batch = buildingBuffer(STRIDE);
+    var inView = frustum.pieces(1.15);   // the buildings on screen, for a fence 15 % wider than the screen
     var meshCache = new Map(), previousKeys = null;
     // Footprints the house layer models get no walls here while it draws: the model's walls stand a few
     // centimetres outside the footprint, and two wall sets that close z-fight as the camera zooms.
@@ -128,6 +134,7 @@
 
     return {
       id:materialId+'-facades', type:'custom', renderingMode:'3d',
+      culling:inView.stats,   // the last selection: pieces, shown, vertices drawn of total
       setClassified:function(value) { if (classified!==value) { classified=value; dirty=true; } },
       onAdd:function(owner,gl) {
         map=owner;
@@ -188,14 +195,17 @@
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1,-1);
         attrs.forEach(function(a,i){gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,i<2 ? 3 : 2,gl.FLOAT,false,STRIDE*4,i*12);});
         var count=batch.count();
+        // Only the buildings in view (frustum.js); null draws the whole buffer. While shadows are cast, a building
+        // whose shadow reaches the screen counts as in view.
+        inView.update(batch.version(),function(add){ batch.each(function(first,n,b){ add(first,n,b[0],b[1],b[2],b[3],b[4],b[5]); }); });
+        var ranges=count ? inView.ranges(matrix,origin,shadowProgram && shadows.strength(map) ? shadows.reach() : null,!!frustum.multi(gl)) : null;
+        function drawWalls(){ if (ranges) frustum.draw(gl,ranges); else if (count) gl.drawArrays(gl.TRIANGLES,0,count); }
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,sheets);
-        if (count) gl.drawArrays(gl.TRIANGLES,0,count);
+        drawWalls();
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,null);
         attrs.forEach(function(a){gl.disableVertexAttribArray(a);});
         gl.disable(gl.POLYGON_OFFSET_FILL);
-        shadows.pass(gl,shadowProgram,map,anchor,offsets,STRIDE*4,function(){
-          if (count) gl.drawArrays(gl.TRIANGLES,0,count);
-        });
+        shadows.pass(gl,shadowProgram,map,anchor,offsets,STRIDE*4,drawWalls);
       },
       onRemove:function(owner,gl) {
         owner.off('move',moved); owner.off('resize',resized); owner.off('terrain',terrainChanged);

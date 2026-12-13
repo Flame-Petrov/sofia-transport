@@ -26,6 +26,8 @@ The selected bus's remaining route starts at its displayed ground position. In `
 
 Scheduled metro trains use the same articulated mesh as trams. In `src/features/view3d/view.js`, each carriage takes its heading from the timetable path between its ends. To check a turn, follow a metro train in 3D at zoom 16 or closer. The front should enter the bend first and the rear should straighten last, while the number stays over the center.
 
+Each frame `vehicle-models.js` draws only the modelled vehicles whose bounding sphere reaches the screen; the layer's `culling` reports how many were modelled and drawn. See [frustum culling](frustum-culling.md).
+
 The **3D vehicle models** switch turns the meshes off and leaves the markers: see [what the 3D view draws](3d-show-switches.md).
 
 ## Stops stay on top of the models

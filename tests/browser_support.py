@@ -15,12 +15,20 @@ WORKSPACE = SITE.parent                         # holds the numbered releases NN
 CHROME_ARGS = ['--enable-unsafe-swiftshader']   # software WebGL, so the 3D view runs without a GPU
 
 
+def workspace_page(name):
+    """Resolve a workspace page, falling back to archived numbered releases."""
+    path = WORKSPACE / name
+    if not path.is_file() and path.name == str(name) and path.name.endswith('_public-transport.html'):
+        return WORKSPACE / 'archive' / 'releases' / name
+    return path
+
+
 def newest_release():
     """The newest numbered release in the workspace, by number ("100_" sorts before "85_" as text).
     SOFIA_RELEASE=110 in the environment picks that release instead, for side-by-side runs against an older one."""
     pinned = os.environ.get('SOFIA_RELEASE')
     if pinned:
-        return WORKSPACE / f'{int(pinned)}_public-transport.html'
+        return workspace_page(f'{int(pinned)}_public-transport.html')
     return max(WORKSPACE.glob('*_public-transport.html'), key=lambda p: int(p.name.split('_')[0]))
 
 

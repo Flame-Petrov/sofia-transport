@@ -80,6 +80,14 @@ The wall shaders are GLSL ES 3.00 and need WebGL 2. MapLibre uses WebGL 2 wherev
 
 Façade screenshots at seven cameras and vehicle screenshots with and without shadows were compared with the previous build. The scenes that are stable between runs match pixel for pixel. Vehicle shadows of the same mesh type no longer darken twice where they overlap. A real phone has not been tested.
 
+## Frustum culling (2026-11-27)
+
+The custom 3D layers now leave out buildings, sites, trees and vehicles that lie wholly outside the camera's view volume, and draw what is left in a few long ranges. The picture is unchanged. Design, measurements and checks: [frustum culling](frustum-culling.md).
+
+## Vehicle dots and the route while zooming (release 113)
+
+During a flight or a pinch Leaflet only stretches each canvas and SVG picture, so `features/vehicles/route-line.js` redraws the vehicle dots (`canvas._reset()`) and the route line at the real zoom. It used to do that in a `requestAnimationFrame` and to skip the zoom events until then, so the redraw landed one frame late and only on every other frame: the frames in between showed the stretched picture, and the dots and the route grew and snapped back all through a flight (visible as flicker). It now redraws in the `zoom` event itself; flights and pinches move the map once per frame, so this is still once per frame. Measured in headless Chrome on a phone-sized page, a 1.5 s flight from zoom 12.6 to 15.6: release 112 redrew the dot canvas on 42 of 84 frames, release 113 on 78 of 78. CSS zooms (buttons, double tap, wheel) are unchanged: they still fade the route out and redraw at the end.
+
 ## Remaining costs
 
 Leaving the padded margin repeats the visible-feature query, and a changed result rebuilds the wall and house batches and uploads the buildings that changed. Buildings just outside the queried area show plain wall colour until the next query. Multisample anti-aliasing and the second wall pass add GPU cost that this software-rendered replay cannot measure. Label placement still projects and draws visible badges on MapLibre renders. A physical-phone trace during a long pan or a crowded moving-fleet follow would distinguish these costs and establish frame-time percentiles and memory pressure. The byte and operation counters above measure the work removed under the stated workloads.

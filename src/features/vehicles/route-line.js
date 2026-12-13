@@ -9,7 +9,7 @@
   // is pinched, the library only stretches the old picture (8× thicker going from zoom 13 to 16),
   // so the route is redrawn at the real zoom on every frame instead. Quick CSS zooms (buttons,
   // double-tap) fade it out for their quarter-second and back in at the right size.
-  var pathEnd = null, pathPreview = null, zoomFrame = 0;
+  var pathEnd = null, pathPreview = null;
   function pathWeights(z) {
     var k = Math.max(0, Math.min(1, (z - 12) / 4));   // zoom 12 → thinnest, 16+ → full width
     return { casing: 5 + 7 * k, line: 3 + 4 * k, end: 4 + 3 * k, preview: 3 + 3 * k };
@@ -23,15 +23,15 @@
     if (pathEnd) pathEnd.setRadius(w.end);
     if (pathPreview) pathPreview.setStyle({ weight: w.preview });
   }
+  // Release 113: redrawn in the zoom event itself, on the same frame. Flights and pinches move the map once per
+  // frame, so this runs once per frame. Before, the redraw waited for the next frame and skipped the zoom events
+  // until then: every other frame showed the stretched old picture, so the dots and the route grew and snapped
+  // back (they flickered all through a flight).
   map.on('zoom', function () {
-    if (zoomFrame || map._animatingZoom) return;
-    zoomFrame = requestAnimationFrame(function () {
-      zoomFrame = 0;
-      if (map._animatingZoom) return;
-      applyPathWeights();
-      if (pathRenderer._map) pathRenderer._reset();
-      if (canvas._map) canvas._reset();   // vehicle dots keep their size too
-    });
+    if (map._animatingZoom) return;
+    applyPathWeights();
+    if (pathRenderer._map) pathRenderer._reset();
+    if (canvas._map) canvas._reset();   // vehicle dots keep their size too
   });
   map.on('zoomanim', function () { L.DomUtil.addClass(map.getPane('pathPane'), 'zfade'); });
   map.on('zoomend', function () {

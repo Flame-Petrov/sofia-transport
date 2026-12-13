@@ -261,30 +261,18 @@
   }
   // screen px under the vehicle's spot that its open card takes (0 when closed)
   function vpCardRoom() { return vpCard ? Math.round(VP_GAP * ui) + (vpCardH || vpCardMeasure()) : 0; }
-  // Phones: the card spans the screen, so it keeps above the buttons on the right edge (zoom, location, Follow).
-  // Measured at most twice a second (the follow camera asks every frame).
-  var vpPad = 12, vpPadAt = 0;
-  function vpBottomPad() {
-    var now = Date.now();
-    if (now - vpPadAt < 500) return vpPad;
-    vpPadAt = now;
-    if (!isPhone()) return (vpPad = 12);
-    var y = map.getSize().y, top = y;
-    // release 109: the whole right-hand stack (3D, recenter, compass too; the zoom buttons are hidden on touch screens)
-    [document.getElementById('follow'), document.querySelector('.leaflet-control-locate'), document.querySelector('.leaflet-control-zoom'),
-     document.querySelector('.leaflet-control-recenter'), document.querySelector('.leaflet-control-3d'), document.querySelector('.leaflet-control-north')].forEach(function (el) {
-      if (!el) return;
-      var r = el.getBoundingClientRect();
-      if (r.height && r.top < top) top = r.top;
-    });
-    return (vpPad = Math.max(12, Math.round(y - top + 10)));
-  }
+  // The card keeps 12 px from the bottom of the screen. Release 113: on phones it no longer stops above the buttons on
+  // the right edge (release 109 kept it above the whole stack, which left the vehicle and its card squeezed under the
+  // panel); the buttons it covers hide while it is open (vpClearEdge), and the card has its own Follow.
+  function vpBottomPad() { return 12; }
   function vpFreeBottom() { return Math.min(freeBottom(), map.getSize().y - vpBottomPad()); }
-  // Where the tracked vehicle goes on screen with its card: marker and card together in the middle of the free
-  // map area (below the panel on phones, above the right-edge buttons). room: the card's height, if not open yet.
+  // Where the tracked vehicle goes on screen with its card. Release 113: the vehicle in the middle of the free map area
+  // (below the panel on phones), its card hanging below it; lifted only as far as the card needs to fit above `bottom`.
+  // (Before, the vehicle and the card were centred together, which put the vehicle well above the middle.)
+  // room: the card's height, if not open yet.
   function vpTargetY(bottom, room) {
     var top = freeTop(), b = typeof bottom === 'number' ? bottom : vpFreeBottom(), r = typeof room === 'number' ? room : vpCardRoom(), m = 23 * ui;
-    return Math.max(top + m + 8, (top + b) / 2 - (r - m) / 2);
+    return Math.max(top + m + 8, Math.min((top + b) / 2, b - r));
   }
   // an opened All stops list makes the card taller downwards: move the map once if it now runs off the screen
   function vpKeepInView() {

@@ -13,7 +13,7 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from browser_support import WORKSPACE, launch, newest_release, serve
+from browser_support import workspace_page, WORKSPACE, launch, newest_release, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
@@ -22,7 +22,7 @@ parser.add_argument('--query', default='9')
 parser.add_argument('--seconds', type=float, default=25)
 args = parser.parse_args()
 args.shots.mkdir(parents=True, exist_ok=True)
-name = args.page or newest_release().name
+name = (workspace_page(args.page) if args.page else newest_release()).relative_to(WORKSPACE).as_posix()
 server, base = serve(WORKSPACE)
 
 with sync_playwright() as pw:

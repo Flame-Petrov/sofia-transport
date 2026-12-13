@@ -24,19 +24,39 @@
     return points + ':' + hash;
   }
 
+  // Buildings are written in Z order of their first corner on a 32 m grid: neighbours sit next to each other in the
+  // buffer, so the buildings in view form a few long ranges for frustum.js instead of hundreds of short ones.
+  function zOrder(x, y) {
+    function spread(n) {
+      n = Math.max(0, Math.min(65535, n + 32768));
+      n = (n | (n << 8)) & 0x00FF00FF; n = (n | (n << 4)) & 0x0F0F0F0F;
+      n = (n | (n << 2)) & 0x33333333; return (n | (n << 1)) & 0x55555555;
+    }
+    return (spread(Math.floor(x / 32)) | (spread(Math.floor(y / 32)) << 1)) >>> 0;
+  }
+  function nearbyFirst(keys, meshOf) {
+    return keys.map(function (key) { var m = meshOf(key); return { key: key, z: m.length ? zOrder(m[0], m[1]) : 0 }; })
+      .sort(function (a, b) { return a.z - b.z; }).map(function (e) { return e.key; });
+  }
+
   // A GPU vertex buffer that keeps each building where it was first written. A sync appends the
   // new buildings and blanks the ones that left, so a pan uploads only what changed. The buffer
-  // is rewritten whole when it is full or more than half blank.
+  // is rewritten whole when it is full or more than half blank. Each building also keeps its box,
+  // so the layer can draw only the buildings in view (frustum.js).
   function buildingBuffer(stride) {
-    var slots = new Map(), used = 0, capacity = 0, holes = 0, stale = false, blank = new Float32Array(0);
+    var slots = new Map(), used = 0, capacity = 0, holes = 0, stale = false, blank = new Float32Array(0), version = 0;
     return {
       count: function () { return used / stride; },
+      // Changes whenever a building is written, blanked or the buffer rewritten.
+      version: function () { return version; },
+      // fn(first vertex, vertex count, box [x0, y0, z0, x1, y1, z1]) for each building, in buffer order.
+      each: function (fn) { slots.forEach(function (slot) { fn(slot.at / stride, slot.size / stride, slot.box); }); },
       // The meshes behind the keys have changed: the next sync writes everything again.
       reset: function () { stale = true; },
       // `keys` is the set of buildings to draw and `meshOf` returns a key's vertices. The buffer
       // must be bound to ARRAY_BUFFER. Returns the bytes uploaded.
       sync: function (gl, keys, meshOf) {
-        if (stale) { slots.clear(); used = 0; holes = 0; stale = false; }
+        if (stale) { slots.clear(); used = 0; holes = 0; stale = false; version++; }
         var added = [], addedSize = 0, live = 0, gone = [], bytes = 0;
         keys.forEach(function (key) {
           var size = meshOf(key).length;
@@ -48,9 +68,12 @@
           var data = new Float32Array(size), offset = 0;
           list.forEach(function (key) {
             var mesh = meshOf(key);
-            data.set(mesh, offset); slots.set(key, { at: at + offset, size: mesh.length }); offset += mesh.length;
+            data.set(mesh, offset);
+            slots.set(key, { at: at + offset, size: mesh.length, box: frustum.bounds(mesh, 0, mesh.length, stride) });
+            offset += mesh.length;
           });
           gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, data);
+          version++;
           return data.byteLength;
         }
         if (used + addedSize > capacity || holes * 2 > used) {
@@ -58,15 +81,15 @@
           capacity = Math.ceil(live * 1.5 / (3 * stride)) * 3 * stride;
           gl.bufferData(gl.ARRAY_BUFFER, capacity * 4, gl.DYNAMIC_DRAW);
           slots.clear(); used = live; holes = 0;
-          return write(Array.from(keys), live, 0);
+          return write(nearbyFirst(Array.from(keys), meshOf), live, 0);
         }
         gone.forEach(function (key) {
           var slot = slots.get(key);
           if (blank.length < slot.size) blank = new Float32Array(slot.size);
           gl.bufferSubData(gl.ARRAY_BUFFER, slot.at * 4, blank.subarray(0, slot.size));   // zero-area triangles
-          bytes += slot.size * 4; slots.delete(key);
+          bytes += slot.size * 4; slots.delete(key); version++;
         });
-        if (addedSize) { bytes += write(added, addedSize, used); used += addedSize; }
+        if (addedSize) { bytes += write(nearbyFirst(added, meshOf), addedSize, used); used += addedSize; }
         return bytes;
       }
     };

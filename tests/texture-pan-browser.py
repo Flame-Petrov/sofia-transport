@@ -5,7 +5,7 @@ Usage: python tests/texture-pan-browser.py [--baseline REV] [--shots DIR]
 import argparse, subprocess
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from browser_support import launch, route_fixture_tiles, serve
+from browser_support import workspace_page, launch, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--baseline', help='Git revision containing the previous index.html')
@@ -47,7 +47,7 @@ with sync_playwright() as pw:
         if mode == 'before':
             html = subprocess.check_output(['git', '-C', str(root), 'show', args.baseline + ':index.html']).decode()
         else:
-            html = (root / ('index.html' if mode == 'after' else '../102_public-transport.html')).read_text(encoding='utf-8')
+            html = ((root / 'index.html' if mode == 'after' else workspace_page('102_public-transport.html'))).read_text(encoding='utf-8')
         html = html.replace('m3 = new maplibregl.Map', 'm3 = window.qaMap = new maplibregl.Map')
         n = html.count('gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);')
         sync = 'gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, data);'

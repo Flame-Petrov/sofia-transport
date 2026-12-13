@@ -12,6 +12,10 @@
     var ROW = 6;         // instance floats: x, y, z (metres from the origin), height, turn, seed
     var FAR_COST = 0.3;  // what a simple far tree costs against the budget (about 30 triangles to a full tree's 95)
     var NEAR_PX = 50;    // a 12 m tree drawn taller than this many pixels takes its full shape
+    // Frustum culling: the rows hold the trees inside a fence 20 % wider than the screen (frustum.js) and are built
+    // again once the screen leaves it. A tree's box reaches 0.7 of its height to each side and 1.1 of it up (the widest
+    // crowns, the tallest seed); cells test against the tallest tree, or the whole height of the hills with terrain.
+    var FENCE = 1.2, CROWN = 0.7, TOP = 1.1, TALLEST_M = 3 + 1.6 * 15, TERRAIN_TOP_M = 3000;
     var table = typeof sofiaTreeTiles === 'object' && sofiaTreeTiles ? sofiaTreeTiles : {};
     var shown = true, seasonOverride = null;
     var param = typeof location === 'object' && /[?&]season=(spring|summer|late|autumn|winter)/.exec(location.search || '');
@@ -261,11 +265,36 @@
     // with .unit). With an eye (see above) and a budget, trees beyond eye.near take the simple shape, and when
     // the view costs more than the budget a tree at distance d stays with a chance of range / d, where `range`
     // is the distance that spends the budget exactly: the foreground stays whole and the distance thins evenly.
-    var distances = new Float32Array(0), slots = new Uint8Array(0);
-    function rows(cells, origin, lift, eye, budget) {
-      var K = KINDS.length, total = 0, at = 0, range = Infinity;
+    // With a `fence` ({ planes, reach } from the layer: the planes in Mercator units, the shadow offset per metre of
+    // height or null) the trees wholly outside it are left out first, so the budget goes to trees that can be seen.
+    var distances = new Float32Array(0), slots = new Uint8Array(0), lifts = new Float32Array(0), CULLED = 254;
+    function rows(cells, origin, lift, eye, budget, fence) {
+      var K = KINDS.length, total = 0, at = 0, range = Infinity, culled = 0;
       cells.forEach(function (c) { total += c.cell.kind.length; });
-      if (distances.length < total) { distances = new Float32Array(total + 4096); slots = new Uint8Array(total + 4096); }
+      if (distances.length < total) { distances = new Float32Array(total + 4096); slots = new Uint8Array(total + 4096); lifts = new Float32Array(total + 4096); }
+      lifts.fill(NaN, 0, total);
+      slots.fill(0, 0, total);
+      if (fence) {
+        var u = origin.unit, pl = fence.planes, rx = fence.reach ? fence.reach[0] : 0, ry = fence.reach ? fence.reach[1] : 0;
+        var cellTop = (lift ? TERRAIN_TOP_M : TALLEST_M * TOP) * u, pad = TALLEST_M * CROWN * u;
+        var inFence = function (x0, y0, z0, x1, y1, z1) {
+          if (rx || ry) { var b = frustum.stretch(x0, y0, z0, x1, y1, z1, rx, ry); return frustum.classify(pl, b[0], b[1], b[2], b[3], b[4], b[5]); }
+          return frustum.classify(pl, x0, y0, z0, x1, y1, z1);
+        };
+        cells.forEach(function (c) {
+          var cell = c.cell, n = cell.kind.length;
+          var where = inFence(cell.x0 - pad, cell.y0 - pad, 0, cell.x0 + cell.size + pad, cell.y0 + cell.size + pad, cellTop);
+          for (var i = 0; i < n; i++, at++) {
+            if (where === 2) continue;
+            if (where === 1) {
+              var h = cell.height[i], r = CROWN * h * u, z = lift ? (lifts[at] = lift(cell.x[i], cell.y[i])) : 0;
+              if (inFence(cell.x[i] - r, cell.y[i] - r, z * u, cell.x[i] + r, cell.y[i] + r, (z + TOP * h) * u)) continue;
+            }
+            slots[at] = CULLED; culled++;
+          }
+        });
+        at = 0;
+      }
       if (eye) {
         // Cost and cost over distance in bins of the logarithm of distance, from which any range is priced.
         var BINS = 96, whole = new Float64Array(BINS), thinned = new Float64Array(BINS), all = 0;
@@ -273,6 +302,7 @@
         cells.forEach(function (c) {
           var cell = c.cell;
           for (var i = 0; i < cell.kind.length; i++, at++) {
+            if (slots[at] === CULLED) continue;
             var dx = (cell.x[i] - ex) * perMetre, dy = (cell.y[i] - ey) * perMetre, d = Math.sqrt(dx * dx + dy * dy + up);   // Math.hypot is many times slower
             var cost = d < near ? 1 : FAR_COST, bin = Math.log2(d) * 6 | 0;
             if (bin >= BINS) bin = BINS - 1;
@@ -289,11 +319,13 @@
           range = lo;
         }
       }
-      var counts = new Array(K * 2).fill(0), covered = 0, full = 0;
+      var counts = new Array(K * 2).fill(0), covered = 0, full = 0, open = 0;
       at = 0;
       cells.forEach(function (c) {
-        var cell = c.cell, kept = 0;
+        var cell = c.cell, kept = 0, seen = 0;
         for (var i = 0; i < cell.kind.length; i++, at++) {
+          if (slots[at] === CULLED) { slots[at] = 255; continue; }
+          seen++;
           var slot = cell.kind[i];
           if (eye) {
             var d = distances[at], chance = cell.seed[i] * 57.31;
@@ -302,6 +334,7 @@
           }
           slots[at] = slot; counts[slot]++; kept++;
         }
+        if (seen) open++;
         if (kept) covered++;
       });
       var offsets = [], drawn = 0;
@@ -314,17 +347,18 @@
           if (slots[at] === 255) continue;
           var o = fill[slots[at]]++ * ROW, s = cell.seed[i];
           data[o] = (cell.x[i] - origin.x) / origin.unit; data[o + 1] = (cell.y[i] - origin.y) / origin.unit;
-          data[o + 2] = lift ? lift(cell.x[i], cell.y[i]) : 0;
+          data[o + 2] = lift ? (lifts[at] === lifts[at] ? lifts[at] : lift(cell.x[i], cell.y[i])) : 0;   // NaN: not measured yet
           data[o + 3] = cell.height[i] * (0.92 + 0.16 * s); data[o + 4] = s * 2 * Math.PI; data[o + 5] = s;
         }
       });
       return { data: data, groups: counts.map(function (n, k) { return { kind: KINDS[k % K], far: k >= K, first: offsets[k], count: n }; }),
-        view: { cells: cells.length, covered: covered, trees: total, drawn: drawn, full: full, range: range === Infinity ? null : Math.round(range) } };
+        view: { cells: open, covered: covered, trees: total, culled: culled, drawn: drawn, full: full, range: range === Infinity ? null : Math.round(range) } };
     }
 
     // ---- the layer ----
     function layer(options) {
       var map, program, meshBuffers = {}, rowBuffer, loc = {}, instanced, origin = null, groups = [], key = '', lastBuild = 0, built = '', dirty = true;
+      var screen = new Float64Array(24), fence = new Float64Array(24), builtFence = null;   // frustum planes (frustum.js)
       var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
       var budget = (options && options.budget) || 12000;   // in full trees; a far tree costs FAR_COST of one
       function poke() { dirty = true; if (map) map.triggerRepaint(); }
@@ -363,23 +397,40 @@
           var now = performance.now(), center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
           var next = glOrigin(origin, center, 0.0004);   // trees move their origin sooner than buildings
           if (next !== origin) { origin = next; built = ''; dirty = true; }
-          var b = map.getBounds(), nw = maplibregl.MercatorCoordinate.fromLngLat(b.getNorthWest()), se = maplibregl.MercatorCoordinate.fromLngLat(b.getSouthEast());
-          var picked = pick(nw.x, nw.y, se.x, se.y), from = eye(map, center);
-          key = picked.map(function (c) { return c.key; }).join(',') + '|' + from.x + ',' + from.y + ',' + from.height + ',' + from.near + '|' + season() + '|' + !!map.getTerrain();
-          if (key !== built && (now - lastBuild > 200 || dirty)) {
-            var terrain = map.getTerrain();
+          var terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null, picked;
+          // With culling the trees come from the cells under a fence a little wider than the screen, widened by the
+          // largest crown and, while shadows are cast, by the longest shadow toward the sun.
+          var culling = frustum.enabled() && !!frustum.planes(matrix, 1, screen) && !!frustum.planes(matrix, FENCE, fence);
+          var top = (terrain ? TERRAIN_TOP_M : TALLEST_M * TOP) * origin.unit;
+          var area = culling ? frustum.footprint(fence, 0, top) : null;
+          if (area) {
+            var crown = TALLEST_M * CROWN * origin.unit, tall = TALLEST_M * TOP * origin.unit;
+            var sx = reach ? reach[0] * tall : 0, sy = reach ? reach[1] * tall : 0;
+            picked = pick(area[0] - crown + Math.min(0, sx), area[1] - crown + Math.min(0, sy), area[2] + crown + Math.max(0, sx), area[3] + crown + Math.max(0, sy));
+          } else {
+            culling = false;
+            var b = map.getBounds(), nw = maplibregl.MercatorCoordinate.fromLngLat(b.getNorthWest()), se = maplibregl.MercatorCoordinate.fromLngLat(b.getSouthEast());
+            picked = pick(nw.x, nw.y, se.x, se.y);
+          }
+          var from = eye(map, center);
+          key = picked.map(function (c) { return c.key; }).join(',') + '|' + from.x + ',' + from.y + ',' + from.height + ',' + from.near + '|' + season() + '|' + !!terrain +
+            (culling ? '|cull' + (reach ? Math.round(reach[0] * 20) + ',' + Math.round(reach[1] * 20) : '') : '');
+          // The screen has left the fence the rows were built for.
+          var outside = culling && !frustum.covers(builtFence, screen, 0, top);
+          if ((key !== built || outside) && (now - lastBuild > 200 || dirty)) {
             var lift = terrain ? function (x, y) { return map.queryTerrainElevation(new maplibregl.MercatorCoordinate(x, y).toLngLat()) || 0; } : null;
-            var made = rows(picked, origin, lift, from, budget);
+            var made = rows(picked, origin, lift, from, budget, culling ? { planes: fence, reach: reach } : null);
             groups = made.groups; lastView = made.view;
             gl.bindBuffer(gl.ARRAY_BUFFER, rowBuffer);
             gl.bufferData(gl.ARRAY_BUFFER, made.data, gl.DYNAMIC_DRAW);
+            builtFence = culling ? Float64Array.from(fence) : null;
             built = key; lastBuild = now; dirty = false;
-          } else if (key !== built) map.triggerRepaint();
+          } else if (key !== built || outside) map.triggerRepaint();
           if (!groups.some(function (g) { return g.count; })) return;
           gl.useProgram(program); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
           gl.uniform4fv(loc.anchor, glAnchor(matrix, origin, anchorBuf));
           gl.uniformMatrix4fv(loc.offsets, false, glOffsets(matrix, origin.unit, offsetsBuf));
-          var light = daylight.lighting(), cast = shadows.strength(map);
+          var light = daylight.lighting();
           gl.uniform3fv(loc.sunDir, light.dir); gl.uniform3fv(loc.sunColor, light.color); gl.uniform3fv(loc.ambient, light.ambient);
           gl.uniform2fv(loc.reach, shadows.reach()); gl.uniform1f(loc.strength, cast);
           [loc.pos, loc.nrm, loc.part, loc.place, loc.turnSeed].forEach(function (a) { gl.enableVertexAttribArray(a); });

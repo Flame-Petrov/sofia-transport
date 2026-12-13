@@ -8,6 +8,12 @@ To verify, click an off-center stop and then a vehicle in each view. Watch the m
 
 Selecting a live or estimated arrival in a stop card closes the card and starts following that vehicle at the current map zoom. The stop stays selected for progress and ETA updates. Stop buttons are rendered in `src/features/stops/popup.js`; `src/features/vehicles/focus.js` hands their selection to `src/features/vehicles/follow.js`. To verify, pick a distant arrival in each map mode, confirm the zoom stays steady throughout the pan, check that Follow is active, and watch the vehicle move. Tap the stop progress indicator for a route overview, then pick the same arrival again to resume follow.
 
+## Where a vehicle and its card sit (release 113)
+
+A tapped or tracked vehicle goes to the middle of the free map area (below the panel on phones, beside it on PC), with its card hanging below it. It is lifted only as far as the card needs to stay 12 px above the bottom of the screen (`vpTargetY()` and `vpFreeBottom()` in `src/features/vehicles/popup.js`; the follow camera, the 3D view and the focus on tap all use them). Before, the vehicle and its card were centred together, and on phones the card also stopped above the whole right-hand button stack (release 109). That left about 280 px on a 720 px phone for a 23 px marker and a 260 px card, so the vehicle sat just under the panel. Buttons the card now covers hide while it is open (`vpClearEdge()`, already the rule), and the card carries its own Follow button.
+
+Measured on a 405 × 720 phone (Android user agent): a tapped tram at 155 px with release 112, 420 px with release 113 (the middle of the free area is 426 px), card bottom at 652 px. To check, tap a vehicle near the top of the screen and one near the bottom, at phone width and on PC, then Follow: the vehicle settles in the middle with the whole card visible.
+
 ## Metro trains from the station board
 
 During a scheduled run, tap its time on a metro station board to follow that train with the station selected. Later runs become selectable at their first scheduled call. A train card identifies the position as a timetable estimate. The marker leaves the map at the final call.

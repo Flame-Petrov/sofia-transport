@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
-from browser_support import serve
+from browser_support import workspace_page, serve
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--page', default='site/index.html', help='page under the workspace to open')
@@ -35,7 +35,7 @@ ANDROID_UA = ('Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 '
 
 
 srv, _ = serve(workspace)
-url = 'http://127.0.0.1:%d/%s' % (srv.server_port, args.page)
+url = 'http://127.0.0.1:%d/%s' % (srv.server_port, workspace_page(args.page).relative_to(workspace).as_posix())
 
 passed = failed = 0
 
