@@ -26,59 +26,6 @@
     if (!shapes || !info || !info.shape_id || !shapes[info.shape_id] || shapes[info.shape_id].length < 2) return null;
     return tripShapeMeta(info);
   }
-  // Closest point on the route (to the segment, not just a vertex). The vehicle's heading and its
-  // previous position along the route break ties where the route passes the same street twice.
-  // Index segment bounding boxes once per immutable route shape. Long outliers
-  // stay in a short overflow list instead of filling thousands of grid cells.
-  function nearbySegments(m, lat, lon, cosLat) {
-    if (m.pts.length < 64 || cosLat < 0.1) return null;
-    var cellSize = 0.005;
-    if (!m.segmentGrid) {
-      var cells = new Map(), long = [];
-      for (var i = 0; i + 1 < m.pts.length; i++) {
-        var a = m.pts[i], b = m.pts[i+1];
-        var s = Math.floor(Math.min(a[0],b[0])/cellSize), n = Math.floor(Math.max(a[0],b[0])/cellSize);
-        var w = Math.floor(Math.min(a[1],b[1])/cellSize), e = Math.floor(Math.max(a[1],b[1])/cellSize);
-        if ((n-s+1)*(e-w+1) > 64) { long.push(i); continue; }
-        for (var y=s;y<=n;y++) for (var x=w;x<=e;x++) {
-          var key=y+','+x;
-          if (!cells.has(key)) cells.set(key, []);
-          cells.get(key).push(i);
-        }
-      }
-      m.segmentGrid={cells:cells,long:long};
-    }
-    var radius=150/(EARTH_RADIUS_M*Math.PI/180), ids=new Set(m.segmentGrid.long);
-    for (var y=Math.floor((lat-radius)/cellSize);y<=Math.floor((lat+radius)/cellSize);y++) {
-      for (var x=Math.floor((lon-radius/cosLat)/cellSize);x<=Math.floor((lon+radius/cosLat)/cellSize);x++) {
-        var hits=m.segmentGrid.cells.get(y+','+x);
-        if (hits) for (var i of hits) ids.add(i);
-      }
-    }
-    return Array.from(ids).sort(function(a,b){return a-b;});
-  }
-
-  function projectAlong(m, lat, lon, bearing, prevS) {
-    var pts = m.pts, R = EARTH_RADIUS_M * Math.PI / 180, cosLat = Math.cos(toRad(lat));
-    var best = null, bestScore = Infinity;
-    var candidates = nearbySegments(m, lat, lon, cosLat);
-    var length = candidates ? candidates.length : pts.length - 1;
-    for (var j = 0; j < length; j++) {
-      var i = candidates ? candidates[j] : j;
-      var a = pts[i], b = pts[i + 1];
-      var ax = (a[1] - lon) * cosLat * R, ay = (a[0] - lat) * R, bx = (b[1] - lon) * cosLat * R, by = (b[0] - lat) * R;
-      var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-      var t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-      var px = ax + dx * t, py = ay + dy * t, dist = Math.sqrt(px * px + py * py);
-      if (dist > 150) continue;
-      var sAt = m.cum[i] + t * (m.cum[i + 1] - m.cum[i]);
-      var score = dist;
-      if (typeof bearing === 'number' && len2 > 1) score += angleDiff(m.bear[i], bearing) * 0.5;
-      if (typeof prevS === 'number' && Math.abs(sAt - prevS) > 500) score += 100;
-      if (score < bestScore) { bestScore = score; best = { s: sAt, dist: dist }; }
-    }
-    return best;
-  }
   function speedMs(v, d, sRep) {
     var sp = typeof d.speed === 'number' ? d.speed / 3.6 : null;   // feed sends km/h
     if (sp === null && v.lastRep && typeof sRep === 'number' && d.ts && v.lastRep.ts && d.ts > v.lastRep.ts) {
@@ -201,6 +148,10 @@
     var k2 = k * k;
     return ((6 * k2 - 6 * k) * mo.s0 + (3 * k2 - 4 * k + 1) * mo.dur * mo.v0 +
             (-6 * k2 + 6 * k) * mo.s1 + (3 * k2 - 2 * k) * mo.dur * mo.v1) / mo.dur;
+  }
+  // The camera plans a future landing without advancing the live marker or its route.
+  function predictedPosition(v, now) {
+    return posAt({ mo: v.mo }, now) || v.pos;
   }
   function posAt(v, now) {
     var mo = v.mo;

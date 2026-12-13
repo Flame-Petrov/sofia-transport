@@ -20,9 +20,16 @@
     var vp = ent.vehicle, vd = vp.vehicle || {};
     var trip = vp.trip || {};
     var res = resolveRoute(vp.trip), via = res ? 'position' : '';
-    if (!res) {
+    if (!res || !trips[res.tripId]) {
       var tu = tuByVehicle[vd.id] || tuByVehicle[vd.label];
-      if (tu) { res = resolveRoute(tu); via = res ? 'trip-update' : ''; if (!vp.trip) trip = tu; }
+      var candidate = resolveRoute(tu);
+      // A position can identify only the line. Never replace a known trip or switch lines.
+      if (candidate && (!res || (candidate.routeId === res.routeId &&
+          trips[candidate.tripId] && trips[candidate.tripId].route_id === res.routeId))) {
+        res = candidate;
+        via = 'trip-update';
+        if (!vp.trip) trip = tu;
+      }
     }
     var r = res ? routes[res.routeId] : null;
     var label = vd.label || vd.id || '';

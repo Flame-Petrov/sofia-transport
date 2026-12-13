@@ -1108,7 +1108,7 @@
     // Follow switched on from a stop's list: the flight lands where the vehicle will be, already heading-up
     view3d.flyFollow = function (v) {
       if (!m3 || !v || !v.pos) return;
-      var dur = reduceMotion ? 0 : 900, at = posAt(v, Date.now() + dur) || v.pos, b = headingUp ? vehBearing(v) : 0;
+      var dur = reduceMotion ? 0 : 900, at = predictedPosition(v, Date.now() + dur), b = headingUp ? vehBearing(v) : 0;
       fc.off = null;
       cam({ center: [at[1], at[0]], bearing: b === null ? m3.getBearing() : b, padding: padAt(followY()).pad, duration: dur }, false);
     };

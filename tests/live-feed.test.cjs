@@ -64,7 +64,7 @@ test('glides last as long as a vehicle reports, not as long as one check takes',
   // 50 vehicles, each reporting every 5 s at its own second, checked once a second
   const vehicles = {};
   const { a } = feedApp({
-    vehicles, describe: ent => ent.d, PARK_MAX_MS: 0, nearEndOfRun: () => false, setParked: noop,
+    vehicles, trips: {}, describe: ent => ent.d, PARK_MAX_MS: 0, nearEndOfRun: () => false, setParked: noop,
     upsert: d => { if (vehicles[d.key]) vehicles[d.key].d = d; else vehicles[d.key] = { d }; }
   });
   const fleet = n => Array.from({ length: 50 }, (_, i) => {

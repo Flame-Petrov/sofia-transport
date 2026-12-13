@@ -104,9 +104,8 @@
         parked + ' waiting at the end of their line' +
         (staleUpdates ? ' · placed directly after a data gap: ' + staleUpdates + '×' : ''),
       'timings: routes ready ' + (timings.shapes || '…') + ' · last tap → route ' + (timings.route || '—') +
-        ' · stops ' + (timings.stops || '—') + ' · road snap ' + (timings.snap || '—'),
-      'shapes: ' + (shapes ? Object.keys(shapes).length : 'loading…') +
-        (snapStats.last ? ' · road snap: ' + snapStats.last : ''),
+        ' · stops ' + (timings.stops || '—'),
+      'shapes: ' + (shapes ? Object.keys(shapes).length : 'loading…'),
       'today\'s timetable: ' + ttText() + (tt ? ' · day ' + tt.day + ' · stop_times rows read ' + (tt.rows || '?') + ', kept ' + (tt.kept || '?') +
         ' · footpaths ' + tt.footTo.length + ' · zip ' + tt.id + (ttInfo.phases ? ' · build steps (ms): ' + ttInfo.phases.join(', ') : '') : ''),
       'vehicles ' + keys.length + ': line found ' + withLine + ', via position ' + viaPos + ', via trip-update ' + viaTu,
@@ -133,9 +132,7 @@
     function section(title, rows) {
       return '<div class="dg-sec"><div class="dg-sec-lbl">' + esc(title) + '</div><div class="dg-card">' + rows.join('') + '</div></div>';
     }
-    var missing = keys.length - withLine, snapRunning = Object.keys(snapping).length > 0;
-    var snapTxt = snapRunning ? 'Running…' : timings.snap === 'saved on device' ? 'Saved on device'
-      : snapStats.last ? (/^0\//.test(snapStats.last) ? 'Failed' : 'Done · ' + snapStats.last) : '—';
+    var missing = keys.length - withLine;
     drawOnce('diagSections', [
       section('Live feed', [
         kv('Vehicles', fmtN(keys.length) + ' · ' + (staticState !== 'ok' ? 'lines loading' : missing ? fmtN(missing) + ' without line' : 'all lines matched')),
@@ -163,8 +160,7 @@
           var o = offline.info();
           return kv('Offline map', o.now ? 'Downloading ' + o.now : o.ready + ' / ' + o.areas + ' areas · ' + (o.bytes / 1048576).toFixed(1) + ' MB') +
             kv('Map version', o.ver ? o.ver.slice(0, 8).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + (o.swapped ? ' (switched: old build gone)' : '') + ' · kept ' + MAP_VERSION_DAYS + ' days' : '—');
-        })(),
-        kv('Road snap', snapTxt)
+        })()
       ]),
       view3d.diagRows ? section('3D view', view3d.diagRows().map(function (r) { return kv(r[0], r[1]); })) : '',   // v100
       selected ? section('Tracked vehicle', [
@@ -183,7 +179,7 @@
         kv('Route search', routeInfo.at ? fmtN(routeInfo.ms) + ' ms · ' + routeInfo.runs + ' searches · ' + routeInfo.n + ' ways' : '—'),
         kv('Walking paths', walkInfo.n || walkInfo.fail ? fmtN(walkInfo.n) + ' worked out · last ' + fmtN(walkInfo.last) + ' ms · ' + walkInfo.tiles + ' map tiles read' +
           (walkInfo.fail ? ' · ' + walkInfo.fail + ' failed (' + (walkInfo.err || '?') + ')' : '') : '—')
-      ].concat(/\d+ ms/.test(timings.snap || '') ? [kv('Road snap', fmtMs(timings.snap))] : []))
+      ])
     ].join(''));
   }
 

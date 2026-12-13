@@ -128,22 +128,16 @@
   // Where a stop sits along the route (metres from the start), searching only after minS so
   // stops are placed in driving order even where the route passes the same street twice
   function stopAlong(m, st, minS) {
-    if (minS === 0) {
-      if (!m._stopDist) m._stopDist = {};
-      if (m._stopDist[st.id] !== undefined) return m._stopDist[st.id];
+    if (!m._stopDist) m._stopDist = Object.create(null);
+    var nearest = m._stopDist[st.id];
+    if (nearest === undefined) {
+      var hit = projectAlong(m, st.lat, st.lon, null, null, 0);
+      nearest = m._stopDist[st.id] = hit ? hit.s : null;
     }
-    var pts = m.pts, R = EARTH_RADIUS_M * Math.PI / 180, cosLat = Math.cos(toRad(st.lat)), best = null, bestD = 80;
-    for (var i = 0; i < pts.length - 1; i++) {
-      if (m.cum[i + 1] < minS) continue;
-      var a = pts[i], b = pts[i + 1];
-      var ax = (a[1] - st.lon) * cosLat * R, ay = (a[0] - st.lat) * R, bx = (b[1] - st.lon) * cosLat * R, by = (b[0] - st.lat) * R;
-      var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-      var t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-      var px = ax + dx * t, py = ay + dy * t, dist = Math.sqrt(px * px + py * py), sAt = m.cum[i] + t * Math.sqrt(len2);
-      if (sAt >= minS && dist < bestD) { bestD = dist; best = sAt; }
-    }
-    if (minS === 0) m._stopDist[st.id] = best;
-    return best;
+    if (nearest === null || nearest >= minS) return nearest;
+    // A loop may visit this same stop again later.
+    var later = projectAlong(m, st.lat, st.lon, null, null, minS);
+    return later ? later.s : null;
   }
   function vehicleAlong(v) {
     if (!flow) return null;

@@ -37,11 +37,6 @@
       if (!pts) return;
       L.polyline(pts, { renderer: pathRenderer, color: '#1a1a1a', weight: w.casing, opacity: 0.45, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(routeLayer);
       L.polyline(pts, { renderer: pathRenderer, color: color, weight: w.line, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(routeLayer);
-      var info = trips[lg.tid], rType = (routes[tt.patRoute[lg.p]] || {}).type;
-      // onto the roads, as for a tapped vehicle — not the metro (no roads to match: the service answers 400)
-      if (rType !== 1 && info && info.shape_id && shapes && shapes[info.shape_id] && snapped[info.shape_id] === undefined) {
-        snapShape(info.shape_id).then(function () { if (route && route.ways[0] === way) drawRoute(); });
-      }
       var line = (routes[tt.patRoute[lg.p]] || {}).short || '?', tone = lineTones(color);
       routeTag(ttStop(lg.from), (nRide ? t('Change') + ' → ' : t('Board') + ' ') + '<b style="background:' + color + ';color:' + tone.ink + '">' + esc(line) + '</b>', color);
       var next = way.legs[n + 1], last = !way.legs.slice(n + 1).some(function (l) { return l.kind === 'ride'; });

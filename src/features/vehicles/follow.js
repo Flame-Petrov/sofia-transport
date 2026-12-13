@@ -41,15 +41,23 @@
   // v90: it lands where the vehicle will be when the flight ends, with the look-ahead lean already applied,
   // so the follow camera carries on without a second move (before: it aimed at where the vehicle was at
   // take-off, without the lean, then glided to the vehicle and eased the lean in over ~1.2 s).
+  // The initial pan and the moving camera share one unobstructed target.
+  function followTarget(v) {
+    var size = map.getSize(), top = freeTop(), room = vpCardRoom();
+    var bottom = room ? vpFreeBottom() : freeBottom();
+    var left = followPanelLeftInset;
+    return {
+      center: L.point((left + size.x) / 2, room ? vpTargetY(bottom) : (top + bottom) / 2),
+      lean: lookAhead(v, size.x - left, Math.max(0, bottom - top - room))
+    };
+  }
   function panToFollow(v) {
     if (view3d.on && view3d.flyFollow) { view3d.flyFollow(v); return; }   // v102: the same flight on the 3D map
-    var size = map.getSize(), top = freeTop(), bottom = freeBottom(), z = map.getZoom(), room = vpCardRoom();
-    if (room) bottom = vpFreeBottom();   // v100: with its card open, the vehicle goes above the card
-    var lean = lookAhead(v, size.x, Math.max(0, bottom - top - room));   // screen px, the same at any zoom
+    var size = map.getSize(), z = map.getZoom(), frame = followTarget(v), lean = frame.lean;
     lookFor = v; lookOff = lean; lookAt = 0;
     var dur = reduceMotion ? 0 : flyDur(v.pos, z);
-    var at = posAt(v, Date.now() + dur * 1000) || v.pos;
-    var target = L.point(size.x / 2, room ? vpTargetY(bottom) : top + (bottom - top) / 2).subtract(lean);
+    var at = predictedPosition(v, Date.now() + dur * 1000);
+    var target = frame.center.subtract(lean);
     var center = map.unproject(map.project(at, z).subtract(target.subtract(size.divideBy(2))), z);
     map.panTo(center, { animate: dur > 0, duration: dur });
   }

@@ -69,20 +69,16 @@
       drawPath(v);
       timings.route = Math.round(performance.now() - tTap) + ' ms';
       refreshVehPopup(v);
-      // 2) …then, once it's on screen and the camera has landed, the stop timetable and the road snapping
+      // 2) …then, once it's on screen and the camera has landed, the stop timetable
       afterCamera(function () {
         if (selected !== v) return;
         renderDiag();
-        var info = trips[v.d.tripRef];
-        if (v.d.type !== 1 && info && info.shape_id && shapes && shapes[info.shape_id]) {
-          snapShape(info.shape_id).then(function () { if (selected === v) { planMotion(v, false); drawPath(v); drawRouteStops(); } });
-        }
         if (v.d.tripRef) {
           var tid = v.d.tripRef, cached = !!tripStopsCache[tid], t1 = performance.now();
           loadTripStops(tid).then(function () {
             timings.stops = cached ? 'already loaded' : Math.round(performance.now() - t1) + ' ms';
             renderDiag();
-            if (selected === v) drawRouteStops();
+            if (selected === v && v.d.tripRef === tid) drawRouteStops();
           });
         }
       });

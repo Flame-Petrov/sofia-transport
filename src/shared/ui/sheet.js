@@ -93,8 +93,10 @@
   }
 
   // vehicle popups on phones: never open underneath the search panel
+  var followPanelLeftInset = 0;
   function updatePopupPadding() {
-    var pb = document.getElementById('panel').getBoundingClientRect().bottom;
+    var panel = document.getElementById('panel'), rect = panel.getBoundingClientRect(), pb = rect.bottom;
+    followPanelLeftInset = isPhone() || panel.classList.contains('folded') ? 0 : rect.right;
     L.Popup.prototype.options.autoPanPaddingTopLeft = isPhone() ? L.point(12, Math.round(pb) + 12) : L.point(12, 12);
   }
   window.addEventListener('resize', updatePopupPadding);

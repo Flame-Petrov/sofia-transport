@@ -1,3 +1,16 @@
+  // Shared concurrency limit for map preloading and offline downloads.
+  function runLimited(tasks, n) {
+    var results = new Array(tasks.length), next = 0;
+    function worker() {
+      if (next >= tasks.length) return Promise.resolve();
+      var k = next++;
+      return tasks[k]().then(function (r) { results[k] = r; return worker(); });
+    }
+    var ws = [];
+    for (var i = 0; i < Math.min(n, tasks.length); i++) ws.push(worker());
+    return Promise.all(ws).then(function () { return results; });
+  }
+
   // ---------- Map preload: load the map once ----------
   // Once the loading screen is gone, the vector map's data for the starting area (the view plus a
   // margin) is downloaded at every detail level, from the starting zoom down to the most detailed

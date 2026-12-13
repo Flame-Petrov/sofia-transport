@@ -9,7 +9,7 @@ const yesterday = '20261108';
 const base = Date.parse('2026-11-08T22:00:00Z');
 
 async function network(transfers) {
-  const a = app(['features/stops/stops', 'features/vehicles/route-line',
+  const a = app(['features/stops/stops', 'shared/transit/shapes', 'features/vehicles/route-line',
     'features/stops/metro', 'shared/transit/timetable', 'features/journeys/planner',
     'shared/transit/live-feed', 'shared/transit/arrivals'], {
     Date: fixedDate('2026-11-08T22:00:00Z'), routes: { bus: { type: 3 }, rail: { type: 1 } },

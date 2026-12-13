@@ -58,7 +58,7 @@
       seen[d.key] = true;
       if (d.tripRef) tripToVeh[d.tripRef] = d.key;
       if (d.label) vehByLabel[d.label] = d.key;
-      if (d.via !== 'position') unresolvedPositions.push(ent);
+      if (d.via !== 'position' || !trips[d.tripRef]) unresolvedPositions.push(ent);
       var old = vehicles[d.key], fresh = !!(old && d.ts && old.d.ts && d.ts > old.d.ts);
       if (fresh && old.seenAt && arrived) gaps.push(arrived - old.seenAt);
       upsert(d);
@@ -122,7 +122,7 @@
     if (selected) {
       if (vehicles[selected.d.key] === selected) {
         if (shapes && (!flow || flow.m !== routeMetaFor(selected.d) || atEndOfRun(selected))) {
-          drawPath(selected); refreshVehPopup(selected);
+          drawPath(selected);
         }
         drawRouteStops(true); // The shared refresh below updates stops after the fleet filter.
       } else deselect();

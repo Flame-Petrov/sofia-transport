@@ -44,15 +44,13 @@
     if (view3d.on) { followCam.off = null; return; }   // v100: the 3D map has its own camera
     if (!following || followHold || (map._panAnim && map._panAnim._inProgress) || !selected || !selected.pos || zooming || map._animatingZoom ||
         (map.dragging && map.dragging.moving())) { followCam.off = null; return; }
-    var size = map.getSize(), top = freeTop(), bottom = freeBottom(), room = vpCardRoom();   // phones: between the panel and the sheet
-    if (room) bottom = vpFreeBottom();   // v100: the vehicle with its card below it
+    var frame = followTarget(selected);
     // ease the lean towards the look-ahead direction (starts centred for a newly followed vehicle)
     var t = performance.now(), dt = lookAt ? Math.min(100, t - lookAt) : 16;
     lookAt = t;
     if (lookFor !== selected) { lookFor = selected; lookOff = L.point(0, 0); followCam.off = null; }
-    lookOff = lookOff.add(lookAhead(selected, size.x, Math.max(0, bottom - top - room)).subtract(lookOff).multiplyBy(1 - Math.exp(-dt / LOOK_EASE_MS)));
-    var centre = L.point(size.x / 2, room ? vpTargetY(bottom) : top + (bottom - top) / 2);   // middle of the free map area
-    var target = centre.subtract(lookOff);                        // the vehicle sits behind it, the road ahead in view
+    lookOff = lookOff.add(frame.lean.subtract(lookOff).multiplyBy(1 - Math.exp(-dt / LOOK_EASE_MS)));
+    var target = frame.center.subtract(lookOff);
     // The map glides by fractions of a pixel (moving it only in whole pixels made the whole map, and every
     // icon on it, tick 1 px about 10 times a second at street zoom). The vehicle lands exactly on target.
     var icon = exactLayerPoint(selected.pos).add(map._getMapPanePos());   // where the vehicle is on screen

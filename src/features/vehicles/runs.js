@@ -5,16 +5,20 @@
     var p = v.pos || [v.d.lat, v.d.lon], pr = projectAlong(m, p[0], p[1], v.d.bearing);
     return pr ? pr.s : null;
   }
+  // The start of a loop can be metres from the final stop. Prefer progress along
+  // the trip, using straight-line distance only if the GPS fix cannot be projected.
+  function remainingRunDistance(v, m) {
+    var s = runAlong(v, m);
+    if (s !== null) return m.total - s;
+    return distM(v.pos || [v.d.lat, v.d.lon], m.pts[m.pts.length - 1]);
+  }
   function atEndOfRun(v) {
     var m = routeMetaFor(v.d);
-    if (!m) return false;
-    var p = v.pos || [v.d.lat, v.d.lon], s = runAlong(v, m);
-    return (typeof s === 'number' && m.total - s < 150) || distM(p, m.pts[m.pts.length - 1]) < 200;
+    return !!m && remainingRunDistance(v, m) < 30;
   }
   function nearEndOfRun(v) {
     var m = routeMetaFor(v.d);
-    if (!m) return false;
-    return atEndOfRun(v) || distM(v.pos || [v.d.lat, v.d.lon], m.pts[m.pts.length - 1]) < 600;
+    return !!m && remainingRunDistance(v, m) < 600;
   }
   function lastStopName(v) {
     var list = tripStopsCache[v.d.tripRef], last = list && list.length && stops[list[list.length - 1].stopId];
@@ -71,11 +75,8 @@
     clearRouteStops();
     if (shapes) drawPath(v);
     refreshVehPopup(v);
-    var tid = v.d.tripRef, info = trips[tid];
-    if (tid) loadTripStops(tid).then(function () { if (selected === v) drawRouteStops(); });
-    if (v.d.type !== 1 && info && info.shape_id && shapes && shapes[info.shape_id]) {
-      snapShape(info.shape_id).then(function () { if (selected === v) { planMotion(v, false); drawPath(v); drawRouteStops(); } });
-    }
+    var tid = v.d.tripRef;
+    if (tid) loadTripStops(tid).then(function () { if (selected === v && v.d.tripRef === tid) drawRouteStops(); });
   }
 
   function setParked(v, on) {
@@ -94,6 +95,12 @@
     var r3 = drawPath2d(v);
     if (view3d.on) view3d.pathChanged();   // v101: the same line on the 3D map
     return r3;
+  }
+  function previewRun(points, color, weight) {
+    return L.polyline(points, {
+      renderer: pathRenderer, color: color, weight: weight, opacity: 0.55,
+      dashArray: '1 12', lineCap: 'round', lineJoin: 'round', interactive: false
+    }).addTo(pathLayer);
   }
   function drawPath2d(v) {
     pathLayer.clearLayers();
@@ -115,10 +122,7 @@
       if (nr) {
         var ni = trips[nr.tripId];
         v.pathNote += ' · next run → ' + (ni.headsign || '?') + ' ≈ ' + deviceClock(nr.t) + (nr.linked ? '' : ' (best guess)');
-        pathPreview = L.polyline(tripShapeMeta(ni).pts, {
-          renderer: pathRenderer, color: d.color, weight: w.preview, opacity: 0.55,
-          dashArray: '1 12', lineCap: 'round', lineJoin: 'round', interactive: false
-        }).addTo(pathLayer);
+        pathPreview = previewRun(tripShapeMeta(ni).pts, d.color, w.preview);
       }
       if (v === selected) showTracking(v);
       return false;
@@ -129,12 +133,7 @@
     v.pathNote = '';
     // picked as the bus that comes back after this run: its way back to your stop, dashed, under this run
     var leg = returnLeg(v);
-    if (leg) {
-      pathPreview = L.polyline(leg.pts, {
-        renderer: pathRenderer, color: d.color, weight: w.preview, opacity: 0.55,
-        dashArray: '1 12', lineCap: 'round', lineJoin: 'round', interactive: false
-      }).addTo(pathLayer);
-    }
+    if (leg) pathPreview = previewRun(leg.pts, d.color, w.preview);
 
     // dark border underneath, then the coloured line on top
     pathCase = L.polyline(r.path, {

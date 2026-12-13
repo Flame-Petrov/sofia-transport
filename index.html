@@ -2389,6 +2389,86 @@
     return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   }
   function angleDiff(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
+
+  function pathMeta(pts) {
+    var cum = [0], bear = [], i;
+    for (i = 1; i < pts.length; i++) { cum.push(cum[i - 1] + distM(pts[i - 1], pts[i])); bear.push(bearingDeg(pts[i - 1], pts[i])); }
+    bear.push(bear.length ? bear[bear.length - 1] : 0);
+    return { pts: pts, cum: cum, bear: bear, total: cum[cum.length - 1] };
+  }
+
+  function pointLL(m, s, out, heading) {
+    var lo = 0, hi = m.cum.length - 1;
+    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (m.cum[mid] <= s) lo = mid; else hi = mid; }
+    var a = m.pts[lo], b = m.pts[hi], seg = m.cum[hi] - m.cum[lo], t = seg > 0 ? (s - m.cum[lo]) / seg : 0;
+    out[0] = a[0] + (b[0] - a[0]) * t;
+    out[1] = a[1] + (b[1] - a[1]) * t;
+    if (heading) heading.deg = m.bear[lo];
+    return out;
+  }
+  function pointAt(m, s) {
+    var point = { ll: [0, 0], deg: 0 };
+    pointLL(m, s, point.ll, point);
+    return point;
+  }
+
+  // Closest point on the route (to the segment, not just a vertex). The vehicle's heading and its
+  // previous position along the route break ties where the route passes the same street twice.
+  // Index segment bounding boxes once per immutable route shape. Long outliers
+  // stay in a short overflow list instead of filling thousands of grid cells.
+  function nearbySegments(m, lat, lon, cosLat) {
+    if (m.pts.length < 64 || cosLat < 0.1) return null;
+    var cellSize = 0.005;
+    if (!m.segmentGrid) {
+      var cells = new Map(), long = [];
+      for (var i = 0; i + 1 < m.pts.length; i++) {
+        var a = m.pts[i], b = m.pts[i+1];
+        var s = Math.floor(Math.min(a[0],b[0])/cellSize), n = Math.floor(Math.max(a[0],b[0])/cellSize);
+        var w = Math.floor(Math.min(a[1],b[1])/cellSize), e = Math.floor(Math.max(a[1],b[1])/cellSize);
+        if ((n-s+1)*(e-w+1) > 64) { long.push(i); continue; }
+        for (var y=s;y<=n;y++) for (var x=w;x<=e;x++) {
+          var key=y+','+x;
+          if (!cells.has(key)) cells.set(key, []);
+          cells.get(key).push(i);
+        }
+      }
+      m.segmentGrid={cells:cells,long:long};
+    }
+    var radius=150/(EARTH_RADIUS_M*Math.PI/180), ids=new Set(m.segmentGrid.long);
+    for (var y=Math.floor((lat-radius)/cellSize);y<=Math.floor((lat+radius)/cellSize);y++) {
+      for (var x=Math.floor((lon-radius/cosLat)/cellSize);x<=Math.floor((lon+radius/cosLat)/cellSize);x++) {
+        var hits=m.segmentGrid.cells.get(y+','+x);
+        if (hits) for (var i of hits) ids.add(i);
+      }
+    }
+    return Array.from(ids).sort(function(a,b){return a-b;});
+  }
+
+  function projectAlong(m, lat, lon, bearing, prevS, minS) {
+    // Stops use a tighter search radius and must follow the preceding stop in trip order.
+    var stop = typeof minS === 'number';
+    var pts = m.pts, R = EARTH_RADIUS_M * Math.PI / 180, cosLat = Math.cos(toRad(lat));
+    var best = null, bestScore = Infinity;
+    var candidates = nearbySegments(m, lat, lon, cosLat);
+    var length = candidates ? candidates.length : pts.length - 1;
+    for (var j = 0; j < length; j++) {
+      var i = candidates ? candidates[j] : j;
+      if (stop && m.cum[i + 1] < minS) continue;
+      var a = pts[i], b = pts[i + 1];
+      var ax = (a[1] - lon) * cosLat * R, ay = (a[0] - lat) * R, bx = (b[1] - lon) * cosLat * R, by = (b[0] - lat) * R;
+      var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      var t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+      var px = ax + dx * t, py = ay + dy * t, dist = Math.sqrt(px * px + py * py);
+      if (stop ? dist >= 80 : dist > 150) continue;
+      var sAt = m.cum[i] + t * (m.cum[i + 1] - m.cum[i]);
+      if (stop && sAt < minS) continue;
+      var score = dist;
+      if (typeof bearing === 'number' && len2 > 1) score += angleDiff(m.bear[i], bearing) * 0.5;
+      if (typeof prevS === 'number' && Math.abs(sAt - prevS) > 500) score += 100;
+      if (score < bestScore) { bestScore = score; best = { s: sAt, dist: dist }; }
+    }
+    return best;
+  }
   // ---------- The app's own errors ----------
   // A failure inside the app while showing data (drawing a feed update, a stop card, the new schedule's stops) is not
   // a failure of the data: it is logged with where it happened and counted for Report a problem, and the feed keeps its
@@ -3166,6 +3246,19 @@
     setTimeout(function () { fallback('timeout'); }, 15000);
   }
 
+  // Shared concurrency limit for map preloading and offline downloads.
+  function runLimited(tasks, n) {
+    var results = new Array(tasks.length), next = 0;
+    function worker() {
+      if (next >= tasks.length) return Promise.resolve();
+      var k = next++;
+      return tasks[k]().then(function (r) { results[k] = r; return worker(); });
+    }
+    var ws = [];
+    for (var i = 0; i < Math.min(n, tasks.length); i++) ws.push(worker());
+    return Promise.all(ws).then(function () { return results; });
+  }
+
   // ---------- Map preload: load the map once ----------
   // Once the loading screen is gone, the vector map's data for the starting area (the view plus a
   // margin) is downloaded at every detail level, from the starting zoom down to the most detailed
@@ -3761,9 +3854,16 @@
     var vp = ent.vehicle, vd = vp.vehicle || {};
     var trip = vp.trip || {};
     var res = resolveRoute(vp.trip), via = res ? 'position' : '';
-    if (!res) {
+    if (!res || !trips[res.tripId]) {
       var tu = tuByVehicle[vd.id] || tuByVehicle[vd.label];
-      if (tu) { res = resolveRoute(tu); via = res ? 'trip-update' : ''; if (!vp.trip) trip = tu; }
+      var candidate = resolveRoute(tu);
+      // A position can identify only the line. Never replace a known trip or switch lines.
+      if (candidate && (!res || (candidate.routeId === res.routeId &&
+          trips[candidate.tripId] && trips[candidate.tripId].route_id === res.routeId))) {
+        res = candidate;
+        via = 'trip-update';
+        if (!vp.trip) trip = tu;
+      }
     }
     var r = res ? routes[res.routeId] : null;
     var label = vd.label || vd.id || '';
@@ -4214,7 +4314,6 @@
     v.allStops = false;
     drawFocusStop();
     drawRouteStops();
-    refreshVehPopup(v);
   }
 
   function ensurePill(v) {
@@ -4272,6 +4371,112 @@
     if (hoverV === v) { hoverTip.setContent(vehHoverHtml(v)); fillFresh(hoverTip.getElement(), v); }
   }
 
+  var shapes = null, shapesLoading = null;
+
+  // Both the worker and the fallback use the same parser and keep GTFS point order.
+  async function parseShapeText(text, yieldToUI) {
+    var start = text.indexOf('\n') + 1;
+    var header = text.slice(0, start).replace(/["\r]/g, '').split(',').map(function (h) { return h.trim(); });
+    var idCol = header.indexOf('shape_id'), latCol = header.indexOf('shape_pt_lat');
+    var lonCol = header.indexOf('shape_pt_lon'), seqCol = header.indexOf('shape_pt_sequence');
+    var groups = Object.create(null), row = 0;
+    if ([idCol, latCol, lonCol, seqCol].includes(-1)) return groups;
+    // Scan one row at a time. Avoid keeping a second copy of the whole file as split lines.
+    var until = performance.now() + 5;
+    while (start < text.length) {
+      var end = text.indexOf('\n', start);
+      if (end < 0) end = text.length;
+      var cells = text.slice(start, end).replace(/"/g, '').split(',');
+      start = end + 1;
+      var id = (cells[idCol] || '').trim(), lat = +cells[latCol], lon = +cells[lonCol], seq = +cells[seqCol];
+      if (id && Number.isFinite(lat) && Number.isFinite(lon) && Number.isFinite(seq)) {
+        (groups[id] || (groups[id] = [])).push([lat, lon, seq]);
+      }
+      if (yieldToUI && ++row % 256 === 0 && performance.now() >= until) {
+        await new Promise(function (resolve) { setTimeout(resolve, 0); });
+        until = performance.now() + 5;
+      }
+    }
+    Object.keys(groups).forEach(function (id) { groups[id].sort(function (a, b) { return a[2] - b[2]; }); });
+    return groups;
+  }
+
+  async function packShapes(zip, yieldToUI) {
+    var groups = await parseShapeText(await zipFile(zip, 'shapes.txt'), yieldToUI);
+    var ids = Object.keys(groups), offsets = [0];
+    ids.forEach(function (id) { offsets.push(offsets[offsets.length - 1] + groups[id].length * 2); });
+    var points = new Float64Array(offsets[ids.length]);
+    ids.forEach(function (id, i) {
+      var at = offsets[i];
+      groups[id].forEach(function (p) { points[at++] = p[0]; points[at++] = p[1]; });
+    });
+    return { ids: ids, offsets: offsets, points: points };
+  }
+
+  function unpackShapes(data) {
+    // Existing callers consume arrays. Expand only the routes they actually use.
+    var routesById = Object.create(null);
+    data.ids.forEach(function (id, i) {
+      Object.defineProperty(routesById, id, { enumerable: true, configurable: true, get: function () {
+        var route = [], points = data.points;
+        for (var j = data.offsets[i]; j < data.offsets[i + 1]; j += 2) {
+          route.push([points[j], points[j + 1]]);
+        }
+        Object.defineProperty(routesById, id, { value: route, enumerable: true });
+        return route;
+      } });
+    });
+    return routesById;
+  }
+
+  function loadShapes() {
+    if (shapes) return Promise.resolve(shapes);
+    if (shapesLoading) return shapesLoading;
+    if (!staticZip) return Promise.resolve(null);
+    var started = performance.now();
+    shapesLoading = runArchiveJob([zipFile, parseShapeText], packShapes).then(unpackShapes).catch(function () {
+      return packShapes(staticZip, true).then(unpackShapes);
+    }).then(function (result) {
+      timings.shapes = Math.round(performance.now() - started) + ' ms';
+      return shapes = result;
+    }).catch(function (error) { console.warn('Shapes failed:', error); return shapes = {}; });
+    return shapesLoading;
+  }
+
+  // toRad, distM, bearingDeg and angleDiff live in shared/map/geo.js
+  // Per-shape lookup tables: cumulative distance and heading of each segment (built once per shape)
+  var shapeMeta = Object.create(null);
+  function tripShapeMeta(info) {
+    if ((routes[info.route_id] || {}).type !== 1) return metaFor(info.shape_id);
+    var key = 'metro|' + info.shape_id;
+    if (!shapeMeta[key]) shapeMeta[key] = smoothMetroShape(pathMeta(shapes[info.shape_id]));
+    return shapeMeta[key];
+  }
+
+  // Average by track distance so clusters of feed vertices at a station
+  // cannot pull the line sideways. Taper the window at each terminus.
+  function smoothMetroShape(raw) {
+    if (!raw.total) return raw;
+    var count = Math.ceil(raw.total / 8), points = [], sample = [0, 0];
+    for (var i = 0; i <= count; i++) {
+      var s = raw.total * (i / count), radius = Math.min(100, s, raw.total - s);
+      var lat = 0, lon = 0, weight = 0;
+      for (var j = -12; j <= 12; j++) {
+        pointLL(raw, s + j * radius / 12, sample);
+        var w = 13 - Math.abs(j);
+        lat += sample[0] * w;
+        lon += sample[1] * w;
+        weight += w;
+      }
+      points.push([lat / weight, lon / weight]);
+    }
+    return pathMeta(points);
+  }
+
+  function metaFor(id) {
+    if (!shapeMeta[id]) shapeMeta[id] = pathMeta(shapes[id]);
+    return shapeMeta[id];
+  }
   // ---------- Route ahead of the selected vehicle ----------
   map.createPane('pathPane').style.zIndex = 350;   // under the vehicles
   map.createPane('arrowPane').style.zIndex = 390;
@@ -4313,190 +4518,7 @@
     requestAnimationFrame(function () { L.DomUtil.removeClass(map.getPane('pathPane'), 'zfade'); });
   });
   var pathLayer = L.layerGroup().addTo(map);
-  var shapes = null, shapesLoading = null, selected = null;
-
-  // Both the worker and the fallback use the same parser and keep GTFS point order.
-  function parseShapeText(text) {
-    var lines = text.replace(/^\uFEFF/, '').split('\n');
-    var header = lines[0].replace(/["\r]/g, '').split(',').map(function (h) { return h.trim(); });
-    var idCol = header.indexOf('shape_id'), latCol = header.indexOf('shape_pt_lat');
-    var lonCol = header.indexOf('shape_pt_lon'), seqCol = header.indexOf('shape_pt_sequence');
-    var groups = Object.create(null), row = 1;
-    return new Promise(function (resolve) {
-      function readRows() {
-        var until = performance.now() + 5;
-        while (row < lines.length) {
-          var cells = lines[row++].replace('\r', '').split(',');
-          if (cells.length >= 3) {
-            var id = cells[idCol].replace(/"/g, '').trim();
-            (groups[id] || (groups[id] = [])).push([+cells[latCol], +cells[lonCol], +cells[seqCol]]);
-          }
-          if (row % 256 === 0 && performance.now() >= until) { setTimeout(readRows, 0); return; }
-        }
-        Object.keys(groups).forEach(function (id) { groups[id].sort(function (a, b) { return a[2] - b[2]; }); });
-        resolve(groups);
-      }
-      readRows();
-    });
-  }
-
-  async function packShapes(zip) {
-    var groups = await parseShapeText(await zipFile(zip, 'shapes.txt'));
-    var ids = Object.keys(groups), offsets = [0];
-    ids.forEach(function (id) { offsets.push(offsets[offsets.length - 1] + groups[id].length * 3); });
-    var points = new Float64Array(offsets[ids.length]);
-    ids.forEach(function (id, i) {
-      var at = offsets[i];
-      groups[id].forEach(function (p) { points.set(p, at); at += 3; });
-    });
-    return { ids: ids, offsets: offsets, points: points };
-  }
-
-  function unpackShapes(data) {
-    // Existing callers consume arrays. Expand only the routes they actually use.
-    var routesById = Object.create(null);
-    data.ids.forEach(function (id, i) {
-      Object.defineProperty(routesById, id, { enumerable: true, configurable: true, get: function () {
-        var route = [], points = data.points;
-        for (var j = data.offsets[i]; j < data.offsets[i + 1]; j += 3) {
-          route.push([points[j], points[j + 1], points[j + 2]]);
-        }
-        Object.defineProperty(routesById, id, { value: route, enumerable: true });
-        return route;
-      } });
-    });
-    return routesById;
-  }
-
-  function loadShapes() {
-    if (shapes) return Promise.resolve(shapes);
-    if (shapesLoading) return shapesLoading;
-    if (!staticZip) return Promise.resolve(null);
-    var started = performance.now();
-    shapesLoading = runArchiveJob([zipFile, parseShapeText], packShapes).then(unpackShapes).catch(function () {
-      return zipFile(staticZip, 'shapes.txt').then(parseShapeText);
-    }).then(function (result) {
-      timings.shapes = Math.round(performance.now() - started) + ' ms';
-      return shapes = result;
-    }).catch(function (error) { console.warn('Shapes failed:', error); return shapes = {}; });
-    return shapesLoading;
-  }
-
-  // toRad, distM, bearingDeg and angleDiff live in shared/map/geo.js
-  // Per-shape lookup tables: cumulative distance and heading of each segment (built once per shape)
-  var shapeMeta = {};
-  function tripShapeMeta(info) {
-    if ((routes[info.route_id] || {}).type !== 1) return metaFor(info.shape_id);
-    var key = 'metro|' + info.shape_id;
-    if (!shapeMeta[key]) shapeMeta[key] = smoothMetroShape(pathMeta(shapes[info.shape_id]));
-    return shapeMeta[key];
-  }
-
-  // Average by track distance so clusters of feed vertices at a station
-  // cannot pull the line sideways. Taper the window at each terminus.
-  function smoothMetroShape(raw) {
-    if (!raw.total) return raw;
-    var count = Math.ceil(raw.total / 8), points = [], sample = [0, 0];
-    for (var i = 0; i <= count; i++) {
-      var s = raw.total * (i / count), radius = Math.min(100, s, raw.total - s);
-      var lat = 0, lon = 0, weight = 0;
-      for (var j = -12; j <= 12; j++) {
-        pointLL(raw, s + j * radius / 12, sample);
-        var w = 13 - Math.abs(j);
-        lat += sample[0] * w;
-        lon += sample[1] * w;
-        weight += w;
-      }
-      points.push([lat / weight, lon / weight]);
-    }
-    return pathMeta(points);
-  }
-
-  function metaFor(id) {
-    var key = id + (snapped[id] ? '|snapped' : '');
-    if (shapeMeta[key]) return shapeMeta[key];
-    return (shapeMeta[key] = pathMeta((snapped[id] || shapes[id]).map(function (p) { return [p[0], p[1]]; })));
-  }
-  function pathMeta(pts) {
-    var cum = [0], bear = [], i;
-    for (i = 1; i < pts.length; i++) { cum.push(cum[i - 1] + distM(pts[i - 1], pts[i])); bear.push(bearingDeg(pts[i - 1], pts[i])); }
-    bear.push(bear.length ? bear[bear.length - 1] : 0);
-    return { pts: pts, cum: cum, bear: bear, total: cum[cum.length - 1] };
-  }
-
-  // Sofia's route shapes have few points, so straight lines between them cut corners and drift
-  // off the street. When a vehicle is tapped, its route is snapped once onto OpenStreetMap's roads
-  // with the free OSRM map-matching service, then cached. Any piece that fails, or that the
-  // snapping would turn into a detour (e.g. a bus-only road cars can't use), keeps the original line.
-  var OSRM_MATCH = 'https://router.project-osrm.org/match/v1/driving/';
-  var snapped = {}, snapping = {};
-  function pathLen(pts) { var t = 0; for (var i = 1; i < pts.length; i++) t += distM(pts[i - 1], pts[i]); return t; }
-  function matchChunk(ch) {
-    var url = OSRM_MATCH + ch.map(function (p) { return p[1].toFixed(6) + ',' + p[0].toFixed(6); }).join(';') +
-      '?geometries=geojson&overview=full&gaps=ignore&tidy=true&radiuses=' + ch.map(function () { return '30'; }).join(';');
-    return fetchWithin(url, JSON_TIMEOUT_MS, 'json')
-      .catch(function (e) { if (e && e.status) return null; throw e; })   // an answer without a match: none (no answer at all: 'fail' below)
-      .then(function (j) {
-        if (!j || j.code !== 'Ok' || !j.matchings || !j.matchings.length) return null;
-        var g = [];
-        j.matchings.forEach(function (m) { m.geometry.coordinates.forEach(function (c) { g.push([c[1], c[0]]); }); });
-        if (g.length < 2 || pathLen(g) > pathLen(ch) * 1.35 + 150) return null;  // looks like a detour
-        return g;
-      })
-      .catch(function () { return 'fail'; });   // network problem (not saved, retried next time)
-  }
-  // run at most n at once (kind to the free routing service)
-  function runLimited(tasks, n) {
-    var results = new Array(tasks.length), next = 0;
-    function worker() {
-      if (next >= tasks.length) return Promise.resolve();
-      var k = next++;
-      return tasks[k]().then(function (r) { results[k] = r; return worker(); });
-    }
-    var ws = [];
-    for (var i = 0; i < Math.min(n, tasks.length); i++) ws.push(worker());
-    return Promise.all(ws).then(function () { return results; });
-  }
-  function snapShape(id) {
-    if (snapped[id] !== undefined) return Promise.resolve(snapped[id]);
-    if (snapping[id]) return snapping[id];
-    var raw = shapes[id].map(function (p) { return [p[0], p[1]]; });
-    // saved snaps are keyed by the shape's own geometry, so a changed route is snapped afresh
-    var first = raw[0], last = raw[raw.length - 1];
-    var key = 'snap:' + id + ':' + raw.length + ':' + first[0].toFixed(5) + ',' + first[1].toFixed(5) + ':' + last[0].toFixed(5) + ',' + last[1].toFixed(5);
-    var t0 = performance.now();
-    snapping[id] = idb.get('files', key).then(function (c) {
-      if (c && c.d && Date.now() - c.t < 30 * 864e5) {
-        snapped[id] = c.d.length > 1 ? c.d : null;
-        timings.snap = 'saved on device';
-        return snapped[id];
-      }
-      var pts = [raw[0]];
-      for (var i = 1; i < raw.length; i++) if (distM(pts[pts.length - 1], raw[i]) >= 15 || i === raw.length - 1) pts.push(raw[i]);
-      var chunks = [];
-      for (i = 0; i < pts.length - 1; i += 99) chunks.push(pts.slice(i, i + 100));
-      return runLimited(chunks.map(function (ch) { return function () { return matchChunk(ch); }; }), 3).then(function (res) {
-        var out = [], ok = 0, failed = 0;
-        res.forEach(function (g, k) {
-          if (g === 'fail') { failed++; g = null; }
-          if (g) ok++;
-          var part = g || chunks[k];
-          out = out.concat(out.length ? part.slice(1) : part);
-        });
-        snapped[id] = ok > 0 && out.length > 1 ? out : null;
-        if (!failed) idb.put('files', key, { d: snapped[id] || [], t: Date.now() });
-        snapStats = { done: (snapStats.done || 0) + 1, last: ok + '/' + chunks.length + ' pieces snapped' };
-        timings.snap = Math.round(performance.now() - t0) + ' ms (' + ok + '/' + chunks.length + ' pieces)';
-        return snapped[id];
-      });
-    }).then(function (r) {
-      delete snapping[id];
-      renderDiag();
-      return r;
-    });
-    return snapping[id];
-  }
-  var snapStats = {};
+  var selected = null;
 
   function nextRouteVertex(m, along) {
     var lo = 0, hi = m.cum.length;
@@ -4539,16 +4561,20 @@
     var p = v.pos || [v.d.lat, v.d.lon], pr = projectAlong(m, p[0], p[1], v.d.bearing);
     return pr ? pr.s : null;
   }
+  // The start of a loop can be metres from the final stop. Prefer progress along
+  // the trip, using straight-line distance only if the GPS fix cannot be projected.
+  function remainingRunDistance(v, m) {
+    var s = runAlong(v, m);
+    if (s !== null) return m.total - s;
+    return distM(v.pos || [v.d.lat, v.d.lon], m.pts[m.pts.length - 1]);
+  }
   function atEndOfRun(v) {
     var m = routeMetaFor(v.d);
-    if (!m) return false;
-    var p = v.pos || [v.d.lat, v.d.lon], s = runAlong(v, m);
-    return (typeof s === 'number' && m.total - s < 150) || distM(p, m.pts[m.pts.length - 1]) < 200;
+    return !!m && remainingRunDistance(v, m) < 30;
   }
   function nearEndOfRun(v) {
     var m = routeMetaFor(v.d);
-    if (!m) return false;
-    return atEndOfRun(v) || distM(v.pos || [v.d.lat, v.d.lon], m.pts[m.pts.length - 1]) < 600;
+    return !!m && remainingRunDistance(v, m) < 600;
   }
   function lastStopName(v) {
     var list = tripStopsCache[v.d.tripRef], last = list && list.length && stops[list[list.length - 1].stopId];
@@ -4605,11 +4631,8 @@
     clearRouteStops();
     if (shapes) drawPath(v);
     refreshVehPopup(v);
-    var tid = v.d.tripRef, info = trips[tid];
-    if (tid) loadTripStops(tid).then(function () { if (selected === v) drawRouteStops(); });
-    if (v.d.type !== 1 && info && info.shape_id && shapes && shapes[info.shape_id]) {
-      snapShape(info.shape_id).then(function () { if (selected === v) { planMotion(v, false); drawPath(v); drawRouteStops(); } });
-    }
+    var tid = v.d.tripRef;
+    if (tid) loadTripStops(tid).then(function () { if (selected === v && v.d.tripRef === tid) drawRouteStops(); });
   }
 
   function setParked(v, on) {
@@ -4628,6 +4651,12 @@
     var r3 = drawPath2d(v);
     if (view3d.on) view3d.pathChanged();   // v101: the same line on the 3D map
     return r3;
+  }
+  function previewRun(points, color, weight) {
+    return L.polyline(points, {
+      renderer: pathRenderer, color: color, weight: weight, opacity: 0.55,
+      dashArray: '1 12', lineCap: 'round', lineJoin: 'round', interactive: false
+    }).addTo(pathLayer);
   }
   function drawPath2d(v) {
     pathLayer.clearLayers();
@@ -4649,10 +4678,7 @@
       if (nr) {
         var ni = trips[nr.tripId];
         v.pathNote += ' · next run → ' + (ni.headsign || '?') + ' ≈ ' + deviceClock(nr.t) + (nr.linked ? '' : ' (best guess)');
-        pathPreview = L.polyline(tripShapeMeta(ni).pts, {
-          renderer: pathRenderer, color: d.color, weight: w.preview, opacity: 0.55,
-          dashArray: '1 12', lineCap: 'round', lineJoin: 'round', interactive: false
-        }).addTo(pathLayer);
+        pathPreview = previewRun(tripShapeMeta(ni).pts, d.color, w.preview);
       }
       if (v === selected) showTracking(v);
       return false;
@@ -4663,12 +4689,7 @@
     v.pathNote = '';
     // picked as the bus that comes back after this run: its way back to your stop, dashed, under this run
     var leg = returnLeg(v);
-    if (leg) {
-      pathPreview = L.polyline(leg.pts, {
-        renderer: pathRenderer, color: d.color, weight: w.preview, opacity: 0.55,
-        dashArray: '1 12', lineCap: 'round', lineJoin: 'round', interactive: false
-      }).addTo(pathLayer);
-    }
+    if (leg) pathPreview = previewRun(leg.pts, d.color, w.preview);
 
     // dark border underneath, then the coloured line on top
     pathCase = L.polyline(r.path, {
@@ -4765,59 +4786,56 @@
     var topLeft = map.containerPointToLayerPoint([0, 0]);
     L.DomUtil.setPosition(arrowCanvas, topLeft);
   }
-  map.on('move resize viewreset', syncArrowCanvas);
+  var arrowDrawAt = -Infinity;
   map.on('zoomstart', function () {
-    if (arrowCtx) arrowCtx.clearRect(0, 0, arrowCanvas.width, arrowCanvas.height);
+    clearArrows();
   });
-  syncArrowCanvas();
+  // The canvas moves with its Leaflet pane between draws. Clear only the old glyphs.
+  var arrowPixels = [];
+  function clearArrows() {
+    for (var i = 0; i < arrowPixels.length; i += 2) {
+      arrowCtx.clearRect(arrowPixels[i] - 18, arrowPixels[i + 1] - 18, 36, 36);
+    }
+    arrowPixels.length = 0;
+    arrowDrawAt = -Infinity;
+  }
 
   function metersPerPixel(lat) { return MERCATOR_M_PER_PX_Z0 * Math.cos(toRad(lat)) / Math.pow(2, map.getZoom()); }
-  function pointAt(m, s) {
-    var lo = 0, hi = m.cum.length - 1;
-    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (m.cum[mid] <= s) lo = mid; else hi = mid; }
-    var a = m.pts[lo], b = m.pts[hi], seg = m.cum[hi] - m.cum[lo], t = seg > 0 ? (s - m.cum[lo]) / seg : 0;
-    return { ll: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], deg: m.bear[lo] };
-  }
-  function pointLL(m, s, out) {
-    var lo = 0, hi = m.cum.length - 1;
-    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (m.cum[mid] <= s) lo = mid; else hi = mid; }
-    var a = m.pts[lo], b = m.pts[hi], seg = m.cum[hi] - m.cum[lo], t = seg > 0 ? (s - m.cum[lo]) / seg : 0;
-    out[0] = a[0] + (b[0] - a[0]) * t;
-    out[1] = a[1] + (b[1] - a[1]) * t;
-    return out;
-  }
   function arrowFrame(now) {
     arrowRaf = 0;
     if (!flow || view3d.on) return;
-    if (zooming) { arrowRaf = requestAnimationFrame(arrowFrame); return; }   // v101: 3D has its own arrows
+    arrowRaf = requestAnimationFrame(arrowFrame);
+    // 30 px/s needs only one new picture per pixel of motion.
+    if (zooming || now - arrowDrawAt < 1000 / ARROW_SPEED_PX - 1) return;
     syncArrowCanvas();
     var size = map.getSize(), w = size.x, h = size.y;
     arrowCtx.setTransform(arrowDpr, 0, 0, arrowDpr, 0, 0);
-    arrowCtx.clearRect(0, 0, w, h);
+    clearArrows();
+    arrowDrawAt = now;
     var m = flow.m, mpp = metersPerPixel(m.pts[0][0]);
     var gap = Math.max(ARROW_GAP_PX * mpp, m.total / ARROW_MAX);
     var offset = ((now / 1000) * ARROW_SPEED_PX * mpp) % gap;
-    var n = 0;
+    var n = 0, p = { ll: [0, 0], deg: 0 };
     for (var s = Math.floor((flow.along - offset) / gap) * gap + offset; s < m.total && n < ARROW_MAX; s += gap) {
       if (s <= flow.along) continue;
-      var p = pointAt(m, s);
+      pointLL(m, s, p.ll, p);
       var pt = map.latLngToContainerPoint(p.ll);
       n++;
       if (pt.x < -15 || pt.x > w + 15 || pt.y < -15 || pt.y > h + 15) continue;
       var rad = (p.deg - 90) * Math.PI / 180;
+      arrowPixels.push(pt.x, pt.y);
       arrowCtx.save();
       arrowCtx.translate(pt.x, pt.y);
       arrowCtx.rotate(rad);
       arrowCtx.drawImage(arrowGlyph, -12, -12, 24, 24);
       arrowCtx.restore();
     }
-    arrowRaf = requestAnimationFrame(arrowFrame);
   }
   function startArrows() { if (!arrowRaf) arrowRaf = requestAnimationFrame(arrowFrame); }
   function stopArrows() {
     if (arrowRaf) { cancelAnimationFrame(arrowRaf); arrowRaf = 0; }
     flow = null;
-    if (arrowCtx) arrowCtx.clearRect(0, 0, arrowCanvas.width, arrowCanvas.height);
+    clearArrows();
   }
   function clearPath() { pathLayer.clearLayers(); headCase = headLine = pathCase = pathLine = pathEnd = pathPreview = null; stopArrows(); if (view3d.on) view3d.pathChanged(); }
 
@@ -4996,20 +5014,16 @@
       drawPath(v);
       timings.route = Math.round(performance.now() - tTap) + ' ms';
       refreshVehPopup(v);
-      // 2) …then, once it's on screen and the camera has landed, the stop timetable and the road snapping
+      // 2) …then, once it's on screen and the camera has landed, the stop timetable
       afterCamera(function () {
         if (selected !== v) return;
         renderDiag();
-        var info = trips[v.d.tripRef];
-        if (v.d.type !== 1 && info && info.shape_id && shapes && shapes[info.shape_id]) {
-          snapShape(info.shape_id).then(function () { if (selected === v) { planMotion(v, false); drawPath(v); drawRouteStops(); } });
-        }
         if (v.d.tripRef) {
           var tid = v.d.tripRef, cached = !!tripStopsCache[tid], t1 = performance.now();
           loadTripStops(tid).then(function () {
             timings.stops = cached ? 'already loaded' : Math.round(performance.now() - t1) + ' ms';
             renderDiag();
-            if (selected === v) drawRouteStops();
+            if (selected === v && v.d.tripRef === tid) drawRouteStops();
           });
         }
       });
@@ -5245,22 +5259,16 @@
   // Where a stop sits along the route (metres from the start), searching only after minS so
   // stops are placed in driving order even where the route passes the same street twice
   function stopAlong(m, st, minS) {
-    if (minS === 0) {
-      if (!m._stopDist) m._stopDist = {};
-      if (m._stopDist[st.id] !== undefined) return m._stopDist[st.id];
+    if (!m._stopDist) m._stopDist = Object.create(null);
+    var nearest = m._stopDist[st.id];
+    if (nearest === undefined) {
+      var hit = projectAlong(m, st.lat, st.lon, null, null, 0);
+      nearest = m._stopDist[st.id] = hit ? hit.s : null;
     }
-    var pts = m.pts, R = EARTH_RADIUS_M * Math.PI / 180, cosLat = Math.cos(toRad(st.lat)), best = null, bestD = 80;
-    for (var i = 0; i < pts.length - 1; i++) {
-      if (m.cum[i + 1] < minS) continue;
-      var a = pts[i], b = pts[i + 1];
-      var ax = (a[1] - st.lon) * cosLat * R, ay = (a[0] - st.lat) * R, bx = (b[1] - st.lon) * cosLat * R, by = (b[0] - st.lat) * R;
-      var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-      var t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-      var px = ax + dx * t, py = ay + dy * t, dist = Math.sqrt(px * px + py * py), sAt = m.cum[i] + t * Math.sqrt(len2);
-      if (sAt >= minS && dist < bestD) { bestD = dist; best = sAt; }
-    }
-    if (minS === 0) m._stopDist[st.id] = best;
-    return best;
+    if (nearest === null || nearest >= minS) return nearest;
+    // A loop may visit this same stop again later.
+    var later = projectAlong(m, st.lat, st.lon, null, null, minS);
+    return later ? later.s : null;
   }
   function vehicleAlong(v) {
     if (!flow) return null;
@@ -6252,8 +6260,10 @@
   }
 
   // vehicle popups on phones: never open underneath the search panel
+  var followPanelLeftInset = 0;
   function updatePopupPadding() {
-    var pb = document.getElementById('panel').getBoundingClientRect().bottom;
+    var panel = document.getElementById('panel'), rect = panel.getBoundingClientRect(), pb = rect.bottom;
+    followPanelLeftInset = isPhone() || panel.classList.contains('folded') ? 0 : rect.right;
     L.Popup.prototype.options.autoPanPaddingTopLeft = isPhone() ? L.point(12, Math.round(pb) + 12) : L.point(12, 12);
   }
   window.addEventListener('resize', updatePopupPadding);
@@ -6876,15 +6886,23 @@
   // v90: it lands where the vehicle will be when the flight ends, with the look-ahead lean already applied,
   // so the follow camera carries on without a second move (before: it aimed at where the vehicle was at
   // take-off, without the lean, then glided to the vehicle and eased the lean in over ~1.2 s).
+  // The initial pan and the moving camera share one unobstructed target.
+  function followTarget(v) {
+    var size = map.getSize(), top = freeTop(), room = vpCardRoom();
+    var bottom = room ? vpFreeBottom() : freeBottom();
+    var left = followPanelLeftInset;
+    return {
+      center: L.point((left + size.x) / 2, room ? vpTargetY(bottom) : (top + bottom) / 2),
+      lean: lookAhead(v, size.x - left, Math.max(0, bottom - top - room))
+    };
+  }
   function panToFollow(v) {
     if (view3d.on && view3d.flyFollow) { view3d.flyFollow(v); return; }   // v102: the same flight on the 3D map
-    var size = map.getSize(), top = freeTop(), bottom = freeBottom(), z = map.getZoom(), room = vpCardRoom();
-    if (room) bottom = vpFreeBottom();   // v100: with its card open, the vehicle goes above the card
-    var lean = lookAhead(v, size.x, Math.max(0, bottom - top - room));   // screen px, the same at any zoom
+    var size = map.getSize(), z = map.getZoom(), frame = followTarget(v), lean = frame.lean;
     lookFor = v; lookOff = lean; lookAt = 0;
     var dur = reduceMotion ? 0 : flyDur(v.pos, z);
-    var at = posAt(v, Date.now() + dur * 1000) || v.pos;
-    var target = L.point(size.x / 2, room ? vpTargetY(bottom) : top + (bottom - top) / 2).subtract(lean);
+    var at = predictedPosition(v, Date.now() + dur * 1000);
+    var target = frame.center.subtract(lean);
     var center = map.unproject(map.project(at, z).subtract(target.subtract(size.divideBy(2))), z);
     map.panTo(center, { animate: dur > 0, duration: dur });
   }
@@ -8495,11 +8513,6 @@
       if (!pts) return;
       L.polyline(pts, { renderer: pathRenderer, color: '#1a1a1a', weight: w.casing, opacity: 0.45, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(routeLayer);
       L.polyline(pts, { renderer: pathRenderer, color: color, weight: w.line, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(routeLayer);
-      var info = trips[lg.tid], rType = (routes[tt.patRoute[lg.p]] || {}).type;
-      // onto the roads, as for a tapped vehicle — not the metro (no roads to match: the service answers 400)
-      if (rType !== 1 && info && info.shape_id && shapes && shapes[info.shape_id] && snapped[info.shape_id] === undefined) {
-        snapShape(info.shape_id).then(function () { if (route && route.ways[0] === way) drawRoute(); });
-      }
       var line = (routes[tt.patRoute[lg.p]] || {}).short || '?', tone = lineTones(color);
       routeTag(ttStop(lg.from), (nRide ? t('Change') + ' → ' : t('Board') + ' ') + '<b style="background:' + color + ';color:' + tone.ink + '">' + esc(line) + '</b>', color);
       var next = way.legs[n + 1], last = !way.legs.slice(n + 1).some(function (l) { return l.kind === 'ride'; });
@@ -9133,59 +9146,6 @@
     if (!shapes || !info || !info.shape_id || !shapes[info.shape_id] || shapes[info.shape_id].length < 2) return null;
     return tripShapeMeta(info);
   }
-  // Closest point on the route (to the segment, not just a vertex). The vehicle's heading and its
-  // previous position along the route break ties where the route passes the same street twice.
-  // Index segment bounding boxes once per immutable route shape. Long outliers
-  // stay in a short overflow list instead of filling thousands of grid cells.
-  function nearbySegments(m, lat, lon, cosLat) {
-    if (m.pts.length < 64 || cosLat < 0.1) return null;
-    var cellSize = 0.005;
-    if (!m.segmentGrid) {
-      var cells = new Map(), long = [];
-      for (var i = 0; i + 1 < m.pts.length; i++) {
-        var a = m.pts[i], b = m.pts[i+1];
-        var s = Math.floor(Math.min(a[0],b[0])/cellSize), n = Math.floor(Math.max(a[0],b[0])/cellSize);
-        var w = Math.floor(Math.min(a[1],b[1])/cellSize), e = Math.floor(Math.max(a[1],b[1])/cellSize);
-        if ((n-s+1)*(e-w+1) > 64) { long.push(i); continue; }
-        for (var y=s;y<=n;y++) for (var x=w;x<=e;x++) {
-          var key=y+','+x;
-          if (!cells.has(key)) cells.set(key, []);
-          cells.get(key).push(i);
-        }
-      }
-      m.segmentGrid={cells:cells,long:long};
-    }
-    var radius=150/(EARTH_RADIUS_M*Math.PI/180), ids=new Set(m.segmentGrid.long);
-    for (var y=Math.floor((lat-radius)/cellSize);y<=Math.floor((lat+radius)/cellSize);y++) {
-      for (var x=Math.floor((lon-radius/cosLat)/cellSize);x<=Math.floor((lon+radius/cosLat)/cellSize);x++) {
-        var hits=m.segmentGrid.cells.get(y+','+x);
-        if (hits) for (var i of hits) ids.add(i);
-      }
-    }
-    return Array.from(ids).sort(function(a,b){return a-b;});
-  }
-
-  function projectAlong(m, lat, lon, bearing, prevS) {
-    var pts = m.pts, R = EARTH_RADIUS_M * Math.PI / 180, cosLat = Math.cos(toRad(lat));
-    var best = null, bestScore = Infinity;
-    var candidates = nearbySegments(m, lat, lon, cosLat);
-    var length = candidates ? candidates.length : pts.length - 1;
-    for (var j = 0; j < length; j++) {
-      var i = candidates ? candidates[j] : j;
-      var a = pts[i], b = pts[i + 1];
-      var ax = (a[1] - lon) * cosLat * R, ay = (a[0] - lat) * R, bx = (b[1] - lon) * cosLat * R, by = (b[0] - lat) * R;
-      var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-      var t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-      var px = ax + dx * t, py = ay + dy * t, dist = Math.sqrt(px * px + py * py);
-      if (dist > 150) continue;
-      var sAt = m.cum[i] + t * (m.cum[i + 1] - m.cum[i]);
-      var score = dist;
-      if (typeof bearing === 'number' && len2 > 1) score += angleDiff(m.bear[i], bearing) * 0.5;
-      if (typeof prevS === 'number' && Math.abs(sAt - prevS) > 500) score += 100;
-      if (score < bestScore) { bestScore = score; best = { s: sAt, dist: dist }; }
-    }
-    return best;
-  }
   function speedMs(v, d, sRep) {
     var sp = typeof d.speed === 'number' ? d.speed / 3.6 : null;   // feed sends km/h
     if (sp === null && v.lastRep && typeof sRep === 'number' && d.ts && v.lastRep.ts && d.ts > v.lastRep.ts) {
@@ -9308,6 +9268,10 @@
     var k2 = k * k;
     return ((6 * k2 - 6 * k) * mo.s0 + (3 * k2 - 4 * k + 1) * mo.dur * mo.v0 +
             (-6 * k2 + 6 * k) * mo.s1 + (3 * k2 - 2 * k) * mo.dur * mo.v1) / mo.dur;
+  }
+  // The camera plans a future landing without advancing the live marker or its route.
+  function predictedPosition(v, now) {
+    return posAt({ mo: v.mo }, now) || v.pos;
   }
   function posAt(v, now) {
     var mo = v.mo;
@@ -9459,15 +9423,13 @@
     if (view3d.on) { followCam.off = null; return; }   // v100: the 3D map has its own camera
     if (!following || followHold || (map._panAnim && map._panAnim._inProgress) || !selected || !selected.pos || zooming || map._animatingZoom ||
         (map.dragging && map.dragging.moving())) { followCam.off = null; return; }
-    var size = map.getSize(), top = freeTop(), bottom = freeBottom(), room = vpCardRoom();   // phones: between the panel and the sheet
-    if (room) bottom = vpFreeBottom();   // v100: the vehicle with its card below it
+    var frame = followTarget(selected);
     // ease the lean towards the look-ahead direction (starts centred for a newly followed vehicle)
     var t = performance.now(), dt = lookAt ? Math.min(100, t - lookAt) : 16;
     lookAt = t;
     if (lookFor !== selected) { lookFor = selected; lookOff = L.point(0, 0); followCam.off = null; }
-    lookOff = lookOff.add(lookAhead(selected, size.x, Math.max(0, bottom - top - room)).subtract(lookOff).multiplyBy(1 - Math.exp(-dt / LOOK_EASE_MS)));
-    var centre = L.point(size.x / 2, room ? vpTargetY(bottom) : top + (bottom - top) / 2);   // middle of the free map area
-    var target = centre.subtract(lookOff);                        // the vehicle sits behind it, the road ahead in view
+    lookOff = lookOff.add(frame.lean.subtract(lookOff).multiplyBy(1 - Math.exp(-dt / LOOK_EASE_MS)));
+    var target = frame.center.subtract(lookOff);
     // The map glides by fractions of a pixel (moving it only in whole pixels made the whole map, and every
     // icon on it, tick 1 px about 10 times a second at street zoom). The vehicle lands exactly on target.
     var icon = exactLayerPoint(selected.pos).add(map._getMapPanePos());   // where the vehicle is on screen
@@ -9579,7 +9541,7 @@
       seen[d.key] = true;
       if (d.tripRef) tripToVeh[d.tripRef] = d.key;
       if (d.label) vehByLabel[d.label] = d.key;
-      if (d.via !== 'position') unresolvedPositions.push(ent);
+      if (d.via !== 'position' || !trips[d.tripRef]) unresolvedPositions.push(ent);
       var old = vehicles[d.key], fresh = !!(old && d.ts && old.d.ts && d.ts > old.d.ts);
       if (fresh && old.seenAt && arrived) gaps.push(arrived - old.seenAt);
       upsert(d);
@@ -9643,7 +9605,7 @@
     if (selected) {
       if (vehicles[selected.d.key] === selected) {
         if (shapes && (!flow || flow.m !== routeMetaFor(selected.d) || atEndOfRun(selected))) {
-          drawPath(selected); refreshVehPopup(selected);
+          drawPath(selected);
         }
         drawRouteStops(true); // The shared refresh below updates stops after the fleet filter.
       } else deselect();
@@ -10209,9 +10171,8 @@
         parked + ' waiting at the end of their line' +
         (staleUpdates ? ' · placed directly after a data gap: ' + staleUpdates + '×' : ''),
       'timings: routes ready ' + (timings.shapes || '…') + ' · last tap → route ' + (timings.route || '—') +
-        ' · stops ' + (timings.stops || '—') + ' · road snap ' + (timings.snap || '—'),
-      'shapes: ' + (shapes ? Object.keys(shapes).length : 'loading…') +
-        (snapStats.last ? ' · road snap: ' + snapStats.last : ''),
+        ' · stops ' + (timings.stops || '—'),
+      'shapes: ' + (shapes ? Object.keys(shapes).length : 'loading…'),
       'today\'s timetable: ' + ttText() + (tt ? ' · day ' + tt.day + ' · stop_times rows read ' + (tt.rows || '?') + ', kept ' + (tt.kept || '?') +
         ' · footpaths ' + tt.footTo.length + ' · zip ' + tt.id + (ttInfo.phases ? ' · build steps (ms): ' + ttInfo.phases.join(', ') : '') : ''),
       'vehicles ' + keys.length + ': line found ' + withLine + ', via position ' + viaPos + ', via trip-update ' + viaTu,
@@ -10238,9 +10199,7 @@
     function section(title, rows) {
       return '<div class="dg-sec"><div class="dg-sec-lbl">' + esc(title) + '</div><div class="dg-card">' + rows.join('') + '</div></div>';
     }
-    var missing = keys.length - withLine, snapRunning = Object.keys(snapping).length > 0;
-    var snapTxt = snapRunning ? 'Running…' : timings.snap === 'saved on device' ? 'Saved on device'
-      : snapStats.last ? (/^0\//.test(snapStats.last) ? 'Failed' : 'Done · ' + snapStats.last) : '—';
+    var missing = keys.length - withLine;
     drawOnce('diagSections', [
       section('Live feed', [
         kv('Vehicles', fmtN(keys.length) + ' · ' + (staticState !== 'ok' ? 'lines loading' : missing ? fmtN(missing) + ' without line' : 'all lines matched')),
@@ -10268,8 +10227,7 @@
           var o = offline.info();
           return kv('Offline map', o.now ? 'Downloading ' + o.now : o.ready + ' / ' + o.areas + ' areas · ' + (o.bytes / 1048576).toFixed(1) + ' MB') +
             kv('Map version', o.ver ? o.ver.slice(0, 8).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + (o.swapped ? ' (switched: old build gone)' : '') + ' · kept ' + MAP_VERSION_DAYS + ' days' : '—');
-        })(),
-        kv('Road snap', snapTxt)
+        })()
       ]),
       view3d.diagRows ? section('3D view', view3d.diagRows().map(function (r) { return kv(r[0], r[1]); })) : '',   // v100
       selected ? section('Tracked vehicle', [
@@ -10288,7 +10246,7 @@
         kv('Route search', routeInfo.at ? fmtN(routeInfo.ms) + ' ms · ' + routeInfo.runs + ' searches · ' + routeInfo.n + ' ways' : '—'),
         kv('Walking paths', walkInfo.n || walkInfo.fail ? fmtN(walkInfo.n) + ' worked out · last ' + fmtN(walkInfo.last) + ' ms · ' + walkInfo.tiles + ' map tiles read' +
           (walkInfo.fail ? ' · ' + walkInfo.fail + ' failed (' + (walkInfo.err || '?') + ')' : '') : '—')
-      ].concat(/\d+ ms/.test(timings.snap || '') ? [kv('Road snap', fmtMs(timings.snap))] : []))
+      ])
     ].join(''));
   }
 
@@ -17657,7 +17615,7 @@
     // Follow switched on from a stop's list: the flight lands where the vehicle will be, already heading-up
     view3d.flyFollow = function (v) {
       if (!m3 || !v || !v.pos) return;
-      var dur = reduceMotion ? 0 : 900, at = posAt(v, Date.now() + dur) || v.pos, b = headingUp ? vehBearing(v) : 0;
+      var dur = reduceMotion ? 0 : 900, at = predictedPosition(v, Date.now() + dur), b = headingUp ? vehBearing(v) : 0;
       fc.off = null;
       cam({ center: [at[1], at[0]], bearing: b === null ? m3.getBearing() : b, padding: padAt(followY()).pad, duration: dur }, false);
     };

@@ -31,6 +31,8 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 <!-- AGENT-HANDOFF:START -->
 
+**2026-12-13 - [Follow and performance review](docs/follow-performance.md).** Rebuilt 114. Trip shapes moved to `src/shared/transit/shapes.js`, projection and sampling to `src/shared/map/geo.js`. Vehicles and rides share the published path. Both builds, launcher and 134 tests passed. Live bus 11 retained its route on resize and through a 3D round trip. Next measure cold start and frame times on a low-end PC with a fixed fleet replay.
+
 **2026-12-13 — [Workspace organization and release lookup](docs/README.md).** The primary checkout now builds release 114. Its source came from the local frustum-culling worktree, including zoom, card positioning and 3D changes. The separate location browser test is in `tests/location-browser.py`. Work here in `site/`. The two sibling worktrees hold earlier work. Release 114 is packaged for main. Check the linked worktrees separately before switching branches.
 
 Both builds verified, 129 Node tests passed and the launcher served 114 and archived versions by number. Live browser interactions and hardware performance were not retested. For the earlier refactor and remaining device checks see [previous handoffs](docs/handoff-history.md).

@@ -14,9 +14,9 @@ function take(source, name) {
   assert.ok(line, 'missing ' + name);
   return line[0];
 }
-const view = src('features/view3d/view.js'), geo = src('shared/map/geo.js'), arrows = src('features/vehicles/direction-arrows.js');
+const view = src('features/view3d/view.js'), geo = src('shared/map/geo.js');
 const context = vm.createContext({});
-vm.runInContext([take(geo, 'toRad'), take(geo, 'bearingDeg'), take(arrows, 'pointAt'),
+vm.runInContext([take(geo, 'toRad'), take(geo, 'bearingDeg'), take(geo, 'pointLL'), take(geo, 'pointAt'),
   take(view, 'MODEL_TURN_MS'), take(view, 'shapeHeading'), take(view, 'easedHeadings')].join('\n'), context);
 const { shapeHeading, easedHeadings, bearingDeg } = context;
 

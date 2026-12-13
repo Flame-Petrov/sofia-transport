@@ -364,7 +364,6 @@
     v.allStops = false;
     drawFocusStop();
     drawRouteStops();
-    refreshVehPopup(v);
   }
 
   function ensurePill(v) {
