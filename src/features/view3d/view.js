@@ -100,7 +100,7 @@
     bindSwitch(treeBox, 'sofia_3d_trees', true, function (on) { trees.setShown(on); if (m3) m3.triggerRepaint(); });
     trees.setShown(treeBox.checked);
     var roadBox = document.getElementById('v3Roads'), roads = null;   // the 3D road layer while the 3D map is open
-    bindSwitch(roadBox, 'sofia_3d_roads', true, function (on) { if (roads) roads.setShown(on); });
+    bindSwitch(roadBox, 'sofia_3d_roads', true, function (on) { if (roads) roads.setShown(on && debug3d.roads); });
     bindSwitch(houseBox, 'sofia_3d_house_designs', false, function () { refresh(); applyBuildingTextures(); });
     var userMoving = false, pointerDown = false, dragFrom = null, dragAt = 0, selfMove = false, lastRender = 0, rtSig = '', rtAt = 0, rtMks = {}, dimNow = null;
     // ---- after a crash: 3D is paused for VIEW3D_RETRY_MS ----
@@ -153,6 +153,8 @@
     function refresh() {
       var issue = !view3d.on && canDraw() && !!memo();
       var show = view3d.on || canDraw(), a = box3d.querySelector('a'), relayout = false;
+      // Detailed buildings on: paint the façade sheets in idle moments now, so opening 3D does not wait for them.
+      if (show && !view3d.on && textureBox.checked && buildingBox && buildingBox.checked) facadeStyles.warm();
       if (box3d.hidden === show) { box3d.hidden = !show; relayout = true; }
       if (northBox.inert === view3d.on) { northBox.inert = !view3d.on; relayout = true; }
       box3d.classList.toggle('on', view3d.on);
@@ -242,7 +244,21 @@
       g.jumpTo({pitch:0,bearing:0,padding:PAD0,zoom:Math.min(18,g.getZoom())});
       flatInteractions(g);
       map.followZoom(following);
+      removeCustomLayers(g);
+      buildingMaterials.release(g);
       g.setStyle(builtStyle,{diff:false});
+    }
+    // MapLibre 4.7's setStyle() drops custom layers without calling their onRemove. The 2D and 3D views share one
+    // map, so each open would leave its layers' GL buffers, programs, façade textures and map listeners behind.
+    // removeLayer() runs onRemove. getStyle() leaves custom layers out, so they are found by id.
+    function removeCustomLayers(g) {
+      var ids = [];
+      try { ids = g.getLayersOrder(); } catch (e) { return; }   // the 3D style had not loaded yet: nothing was added
+      ids.forEach(function (id) {
+        var layer = g.getLayer(id);
+        if (!layer || layer.type !== 'custom') return;
+        try { g.removeLayer(id); } catch (e) { reportAppError('Removing a 3D layer', e); }
+      });
     }
     function open(quiet) {
       cancelFocusCard();
@@ -352,6 +368,9 @@
       syncPins();
       drawMe3();
       listenOnce('render', reveal);
+      debug3d.attach({ map: m3, applyBuildings: applyBuildingTextures,
+        roadsChanged: function () { if (roads) roads.setShown(roadBox.checked && debug3d.roads); },
+        vehiclesChanged: function () { fleetDirty = true; vehDue = 0; farDue = 0; } });
     }
 
     // ---- v101: images, sources and layers for vehicles and the tracked route ----
@@ -407,11 +426,11 @@
       // The street and rail lines they replace are hidden while the meshes cover the view (tunnels and paths stay).
       if (roadStore.available()) {
         try {
-          roads = roadLayer({ id: 'v3-roads', minzoom: VIEW3D_ROAD_ZOOM - 1, budget: (IS_IOS ? 12 : 24) * 1048576,
+          roads = debug3d.tag(roadLayer({ id: 'v3-roads', minzoom: VIEW3D_ROAD_ZOOM - 1, budget: (IS_IOS ? 12 : 24) * 1048576,
             flat: m3.getStyle().layers.filter(function (l) {
               return l.type === 'line' && l['source-layer'] === 'transportation' && !/tunnel|path|pedestrian|ferry|pier|aeroway/.test(l.id);
-            }).map(function (l) { return l.id; }) });
-          roads.setShown(roadBox.checked);
+            }).map(function (l) { return l.id; }) }), debug3d.P.ROADS);
+          roads.setShown(roadBox.checked && debug3d.roads);
           m3.addLayer(roads, under);
         } catch (e) { roads = null; console.warn('3D roads failed:', e); }
       }
@@ -441,13 +460,13 @@
       m3.addSource('v3-veh', { type: 'geojson', data: EMPTY, buffer: 16 });
       var transport = m3.getStyle().layers.find(function (l) { return l['source-layer'] === 'transportation'; });
       railSource = transport && transport.source;
-      railsDirty = true; railRefreshAt = 0; railSegments = [];
+      railsDirty = true; railRefreshAt = 0; railNet.clear();
       listen('sourcedata', function (e) { if (e.sourceId === railSource) { railsDirty = true; fleetDirty=true; } });
       listen('moveend', function () { if (!selfMove) railsDirty = true; });
       // Trees: under the vehicles, depth-tested against the buildings.
-      try { m3.addLayer(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 })); } catch (e) { console.warn('3D trees failed:', e); }
+      try { m3.addLayer(debug3d.tag(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 }), debug3d.P.TREES)); } catch (e) { console.warn('3D trees failed:', e); }
       // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
-      try { m3.addLayer(vehicleModelLayer(function () { return drawn; })); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
+      try { m3.addLayer(debug3d.tag(vehicleModelLayer(function () { return drawn; }), debug3d.P.VEHICLES)); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
       // v103: all stops (from street level, as in 2D; a searched line's stops at any zoom, in its colour).
       // Above the vehicle models and trees, so a bus or tram standing at a stop never hides its icon.
       m3.addSource('v3-stops', { type: 'geojson', data: EMPTY });
@@ -508,23 +527,29 @@
     }
     // The heading of a vehicle's body on its trip shape: the chord between points 5 m behind and ahead of its
     // middle, so the body swings through a corner instead of snapping at each vertex of the shape.
+    // These run every frame for every moving model: points go into kept arrays, never into new objects.
+    var shapeBack = [0, 0], shapeAhead = [0, 0], shapeAt = [0, 0], shapeDeg = { deg: 0 };
     function shapeHeading(route, s) {
-      var back = pointAt(route, Math.max(0, s - 5)), ahead = pointAt(route, Math.min(route.total, s + 5));
-      if (!(route.total > 0) || (back.ll[0] === ahead.ll[0] && back.ll[1] === ahead.ll[1])) return pointAt(route, s).deg;
-      return bearingDeg(back.ll, ahead.ll);
+      pointLL(route, Math.max(0, s - 5), shapeBack);
+      pointLL(route, Math.min(route.total, s + 5), shapeAhead);
+      if (!(route.total > 0) || (shapeBack[0] === shapeAhead[0] && shapeBack[1] === shapeAhead[1])) { pointLL(route, s, shapeAt, shapeDeg); return shapeDeg.deg; }
+      return bearingDeg(shapeBack, shapeAhead);
     }
     // Drawn headings ease toward their targets (one for a bus, three for an articulated model), so a new GPS
     // report or a junction turns the model over about half a second. Reversals and long gaps snap.
+    // `targets` holds `count` headings in a scratch array; the eased ones stay in v.turn.h, which is returned and
+    // which the vehicle's pose keeps as its sections.
     var MODEL_TURN_MS = 260;
-    function easedHeadings(v, targets, now) {
-      var state = v.turn;
-      if (!state || state.h.length !== targets.length || now - state.at > 1500) {
-        v.turn = { h: targets.slice(), at: now, moving: false };
-        return targets;
+    function easedHeadings(v, targets, count, now) {
+      var state = v.turn, i;
+      if (!state || state.h.length !== count || now - state.at > 1500) {
+        state = v.turn = { h: new Array(count), at: now, moving: false };
+        for (i = 0; i < count; i++) state.h[i] = targets[i];
+        return state.h;
       }
       var share = 1 - Math.exp(-Math.max(0, now - state.at) / MODEL_TURN_MS);
       state.at = now; state.moving = false;
-      for (var i = 0; i < targets.length; i++) {
+      for (i = 0; i < count; i++) {
         var d = ((targets[i] - state.h[i]) % 360 + 540) % 360 - 180;
         if (!Number.isFinite(d) || Math.abs(d) > 120) state.h[i] = targets[i];
         else {
@@ -532,7 +557,7 @@
           if (Math.abs(d) > 0.3) state.moving = true;
         }
       }
-      return state.h.slice();
+      return state.h;
     }
     function modelBearing(v) {
       var motion = v.mo, bearing = v.d.bearing;
@@ -564,9 +589,12 @@
       }
       return v.modelTrip === v.d.tripRef ? v.modelHeading : null;
     }
-    var railSource, railSegments = [], railsDirty = true, railRefreshAt = 0;
-    var railNeighbors = new Map();
-    var modelPoses = new Map();
+    // Tram tracks (rail-snap.js): the road tiles' drawn centrelines while the road meshes cover the view, else the
+    // street tiles' tram lines. `railHit` is a scratch result; a pose that animates on the rails keeps its own copy.
+    var railSource, railsDirty = true, railRefreshAt = 0;
+    var railNet = railNetwork(), railHit = railNet.hit(), turnTargets = [0, 0, 0], coveredAt = [0, 0];
+    // The modelled vehicles of this fleet update and of the last one, by vehicle: two maps that swap.
+    var modelPoses = new Map(), spareModelPoses = new Map();
     var roadRailVersion = -1;   // the road tiles' centreline version the rails were last built from, or -1
     function refreshRails(now) {
       // While the road meshes cover the view, trams follow the centrelines stored in the road tiles:
@@ -575,9 +603,8 @@
         var drawnRails = roadStore.centrelines();
         if (drawnRails.version === roadRailVersion) return;
         roadRailVersion = drawnRails.version;
-        railSegments = [];
-        railNeighbors.clear();
-        drawnRails.lines.forEach(function (line) { if (line.kind === 0) addLine(line.points); });
+        railNet.clear();
+        drawnRails.lines.forEach(function (line) { if (line.kind === 0) railNet.addLine(line.points); });
         fleetDirty = true;
         return;
       }
@@ -585,266 +612,209 @@
       if (!railSource || !railsDirty || now < railRefreshAt) return;
       railsDirty = false;
       railRefreshAt = now + 350;
-      railSegments = [];
-      railNeighbors.clear();
+      railNet.clear();
       var tracks = m3.querySourceFeatures(railSource, { sourceLayer: 'transportation',
         filter: ['any', ['==', 'subclass', 'tram'], ['==', 'class', 'tram']] });
       tracks.forEach(function (track) {
         var g = track.geometry;
         var lines = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
-        lines.forEach(addLine);
+        lines.forEach(railNet.addLine);
       });
-      function addLine(line) {
-        for (var i = 1; i < line.length; i++) {
-          var a = line[i-1], b = line[i];
-          if (a[0] === b[0] && a[1] === b[1]) continue;
-          railSegments.push([a, b]);
-          connect(a, b);
-          connect(b, a);
-        }
-      }
-      function connect(a, b) {
-        var key = a.join(',');
-        if (!railNeighbors.has(key)) railNeighbors.set(key, new Map());
-        railNeighbors.get(key).set(b.join(','), b);
-      }
     }
-    // Work in local metres. At crossings prefer the tangent of the current trip.
-    function railPosition(lng, lat, heading, segments, distanceOnly) {
-      var east = M_PER_DEG * Math.cos(toRad(lat)), north = M_PER_DEG, best = null, score = Infinity;
-      for (var i = 0; i < segments.length; i++) {
-        var a = segments[i][0], b = segments[i][1];
-        if (lng < Math.min(a[0], b[0]) - 50/east || lng > Math.max(a[0], b[0]) + 50/east ||
-            lat < Math.min(a[1], b[1]) - 50/north || lat > Math.max(a[1], b[1]) + 50/north) continue;
-        var x = (a[0]-lng)*east, y = (a[1]-lat)*north;
-        var dx = (b[0]-a[0])*east, dy = (b[1]-a[1])*north, length2 = dx*dx + dy*dy;
-        if (!length2) continue;
-        var t = Math.max(0, Math.min(1, -(x*dx+y*dy)/length2));
-        var distance = Math.hypot(x+t*dx, y+t*dy);
-        if (distance > 50) continue;
-        var bearing = (Math.atan2(dx,dy)*180/Math.PI + 360) % 360;
-        var diff = angleDiff(heading, bearing);
-        var reversed = diff > 90;
-        if (reversed) { bearing = (bearing+180)%360; diff = 180-diff; }
-        var cost = distanceOnly ? distance : distance + diff * 0.25;
-        if (cost < score) {
-          score = cost;
-          best = { at: [a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1])], bearing: bearing, forward: reversed ? a : b, backward: reversed ? b : a,
-            endpoint: t === 0 ? a : t === 1 ? b : null };
-        }
-      }
-      // A GPS chord through a bend can favor the next segment before the
-      // center reaches it. At a simple joint use the closer of the two rails.
-      if (!distanceOnly && best && best.endpoint) {
-        var neighbors = railNeighbors.get(best.endpoint.join(','));
-        if (neighbors && neighbors.size === 2) {
-          var joint = Array.from(neighbors.values(), function (next) { return [best.endpoint, next]; });
-          return railPosition(lng, lat, heading, joint, true);
-        }
-      }
-      return best;
-    }
-    // Sample each end of the carriages on connected rails. Distances follow the
-    // rendered footprint in metres, independent of the camera zoom.
-    function tramHeadings(rail, v, metresPerUnit) {
-      var east = M_PER_DEG * Math.cos(toRad(rail.at[1])), north = M_PER_DEG;
-      function direction(a, b) {
-        return Math.atan2((b[0]-a[0])*east, (b[1]-a[1])*north)*180/Math.PI;
-      }
-      function ends(forward) {
-        var here = rail.at, next = forward ? rail.forward : rail.backward;
-        var prev = forward ? rail.backward : rail.forward;
-        var heading = rail.bearing + (forward ? 0 : 180), walked = 0;
-        return [vehicleModelPivotUnits, vehicleModelEndUnits].map(function (offset) {
-          var distance = offset * metresPerUnit;
-          while (next) {
-            var length = Math.hypot((next[0]-here[0])*east, (next[1]-here[1])*north);
-            if (length > 0.001) heading = direction(here, next);
-            if (walked + length >= distance) {
-              var t = (distance-walked)/length;
-              return [here[0]+(next[0]-here[0])*t, here[1]+(next[1]-here[1])*t];
-            }
-            walked += length;
-            var node = next, neighbors = railNeighbors.get(node.join(','));
-            var target = heading, best = Infinity;
-            if (neighbors && neighbors.size > 2 && v.mo && v.mo.kind === 'route' && Number.isFinite(v.along)) {
-              var m = v.mo.m, sign = forward ? 1 : -1;
-              target = pointAt(m, Math.max(0, Math.min(m.total, v.along + sign*(walked+5)))).deg + (forward ? 0 : 180);
-            }
-            next = null;
-            if (neighbors) neighbors.forEach(function (candidate, key) {
-              if (key === prev.join(',')) return;
-              var h = direction(node, candidate);
-              var turn = angleDiff(h, heading), cost = angleDiff(h, target) + turn*.2;
-              if (turn < 100 && cost < best) { best = cost; next = candidate; }
-            });
-            prev = node; here = node;
-          }
-          var r = toRad(heading);
-          return [here[0]+Math.sin(r)*(distance-walked)/east, here[1]+Math.cos(r)*(distance-walked)/north];
-        });
-      }
-      var front = ends(true), rear = ends(false);
-      return [direction(rear[1], rear[0]), direction(rear[0], front[0]), direction(front[0], front[1])];
-    }
-    var coveredMetroRails = [];
+    // Metro trains under the covered sections ride the roofs' centre line, so they stay inside the canopy.
+    var coveredMetro = railNetwork(), coveredHit = coveredMetro.hit();
     metroRoofSections.forEach(function (rows) {
-      var previous;
-      rows.forEach(function (row) {
-        var center = [(row[0]+row[2])/2, (row[1]+row[3])/2];
-        if (previous) coveredMetroRails.push([previous, center]);
-        previous = center;
-      });
+      coveredMetro.addLine(rows.map(function (row) { return [(row[0]+row[2])/2, (row[1]+row[3])/2]; }));
     });
-    function coveredMetroPosition(lon, lat, heading) {
-      var rail = railPosition(lon, lat, heading, coveredMetroRails, true);
-      if (!rail || angleDiff(heading, rail.bearing) > 45) return [lon, lat];
-      var direction = toRad(rail.bearing), east = M_PER_DEG*Math.cos(toRad(lat));
-      var dx = (lon-rail.at[0])*east, dy = (lat-rail.at[1])*M_PER_DEG;
+    function coveredMetroPosition(lon, lat, heading, out) {
+      if (!coveredMetro.position(lon, lat, heading, null, 0, true, coveredHit) || angleDiff(heading, coveredHit.bearing) > 45) { out[0] = lon; out[1] = lat; return out; }
+      var direction = toRad(coveredHit.bearing), east = M_PER_DEG*Math.cos(toRad(lat));
+      var dx = (lon-coveredHit.lng)*east, dy = (lat-coveredHit.lat)*M_PER_DEG;
       // Keep the longitudinal motion through each portal. Blend out onto the timetable path.
       var along = dx*Math.sin(direction) + dy*Math.cos(direction);
       var cross = dx*Math.cos(direction) - dy*Math.sin(direction);
       var blend = Math.min(1, Math.max(0, (40-Math.abs(along))/30),
         Math.max(0, (32-Math.abs(cross))/10));
       var shift = (1.65-cross)*blend;
-      return [lon + shift*Math.cos(direction)/east, lat - shift*Math.sin(direction)/M_PER_DEG];
+      out[0] = lon + shift*Math.cos(direction)/east; out[1] = lat - shift*Math.sin(direction)/M_PER_DEG;
+      return out;
     }
     function vehicleAnchor(v) {
       var pose = modelPoses.get(v);
       return pose ? pose.c : [v.pos[1], v.pos[0]];
     }
-    // Use the same carriage pivots as the tram mesh, measured along the metro trip.
-    function metroHeadings(v) {
-      var plan = v.d.metroPlan, path = plan.m;
-      var center = Number.isFinite(v.along) ? v.along : plan.s0;
-      function sample(offset) {
-        return pointAt(path, Math.max(0, Math.min(path.total, center + offset * vehicleModelMetresPerUnit)));
+    // Use the same carriage pivots as the tram mesh, measured along the metro trip: rear, middle and front section
+    // headings into out[0..2].
+    var METRO_OFFSETS = [-vehicleModelEndUnits, -vehicleModelPivotUnits, vehicleModelPivotUnits, vehicleModelEndUnits];
+    var metroAt = [[0, 0], [0, 0], [0, 0], [0, 0]], metroDeg = [{ deg: 0 }, { deg: 0 }, { deg: 0 }, { deg: 0 }];
+    function metroHeadings(v, out) {
+      var plan = v.d.metroPlan, path = plan.m, center = Number.isFinite(v.along) ? v.along : plan.s0, i;
+      for (i = 0; i < 4; i++) pointLL(path, Math.max(0, Math.min(path.total, center + METRO_OFFSETS[i] * vehicleModelMetresPerUnit)), metroAt[i], metroDeg[i]);
+      for (i = 0; i < 3; i++) {
+        var a = metroAt[i], b = metroAt[i + 1];
+        out[i] = a[0] === b[0] && a[1] === b[1] ? metroDeg[i].deg : bearingDeg(a, b);
       }
-      var tail = sample(-vehicleModelEndUnits), rearPivot = sample(-vehicleModelPivotUnits), frontPivot = sample(vehicleModelPivotUnits), nose = sample(vehicleModelEndUnits);
-      function heading(a, b) {
-        if (a.ll[0] === b.ll[0] && a.ll[1] === b.ll[1]) return a.deg;
-        return bearingDeg(a.ll, b.ll);
-      }
-      return [heading(tail, rearPivot), heading(rearPivot, frontPivot), heading(frontPivot, nose)];
+      return out;
     }
-    // Between fleet updates a tram only needs its current rail and the branches
-    // touching either end. Refresh that neighborhood when it crosses a vertex.
-    function localRails(rail) {
-      var segments = [[rail.backward, rail.forward]];
-      function adjacent(node, other) {
-        var neighbors = railNeighbors.get(node.join(','));
-        if (neighbors) neighbors.forEach(function (next, key) {
-          if (key !== other.join(',')) segments.push([node, next]);
-        });
-      }
-      adjacent(rail.forward, rail.backward);
-      adjacent(rail.backward, rail.forward);
-      return segments;
-    }
-    // Project the number on the frame MapLibre actually paints, including camera-only moves.
+    // A line-number badge, drawn once per look. A vehicle keeps its last badge (badge3, badgeBig3 when hovered), so
+    // most frames find it without building the cache key.
     function numberBadge(pose, ratio, cache, big) {
-      var key = [pose.number,pose.color,pose.ink,pose.m,ui,ratio,big ? 1 : 0].join('|');
-      if (cache.has(key)) return cache.get(key);
-      var u=ui*(big ? HOVER_GROW : 1), size=(pose.m ? 14 : 11)*u, h=size+6*u, pad=2*u;
-      var canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
-      var font='bold '+size+'px sans-serif';
-      ctx.font=font;
-      var w=Math.max(h,ctx.measureText(pose.number).width+10*u);
-      canvas.width=Math.ceil((w+2*pad)*ratio);
-      canvas.height=Math.ceil((h+2*pad)*ratio);
-      ctx.scale(ratio,ratio);
-      ctx.font=font; ctx.textAlign='center'; ctx.textBaseline='middle';
-      rr(ctx,pad,pad,w,h,6*u);
-      ctx.fillStyle=pose.color; ctx.fill();
-      ctx.lineWidth=(big ? 2.5 : 1.5)*ui; ctx.strokeStyle='#fff'; ctx.stroke();
-      ctx.fillStyle=pose.ink; ctx.fillText(pose.number,pad+w/2,pad+h/2);
-      var badge={canvas:canvas,width:canvas.width/ratio,height:canvas.height/ratio};
-      if (cache.size >= 256) cache.delete(cache.keys().next().value);
-      cache.set(key,badge);
+      var v = pose.vehicle, held = big ? v.badgeBig3 : v.badge3;
+      if (held && held.number === pose.number && held.color === pose.color && held.ink === pose.ink && held.m === pose.m && held.ui === ui && held.ratio === ratio) return held;
+      var key = [pose.number,pose.color,pose.ink,pose.m,ui,ratio,big ? 1 : 0].join('|'), badge = cache.get(key);
+      if (!badge) {
+        var u=ui*(big ? HOVER_GROW : 1), size=(pose.m ? 14 : 11)*u, h=size+6*u, pad=2*u;
+        var canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
+        var font='bold '+size+'px sans-serif';
+        ctx.font=font;
+        var w=Math.max(h,ctx.measureText(pose.number).width+10*u);
+        canvas.width=Math.ceil((w+2*pad)*ratio);
+        canvas.height=Math.ceil((h+2*pad)*ratio);
+        ctx.scale(ratio,ratio);
+        ctx.font=font; ctx.textAlign='center'; ctx.textBaseline='middle';
+        rr(ctx,pad,pad,w,h,6*u);
+        ctx.fillStyle=pose.color; ctx.fill();
+        ctx.lineWidth=(big ? 2.5 : 1.5)*ui; ctx.strokeStyle='#fff'; ctx.stroke();
+        ctx.fillStyle=pose.ink; ctx.fillText(pose.number,pad+w/2,pad+h/2);
+        badge={canvas:canvas,width:canvas.width/ratio,height:canvas.height/ratio,number:pose.number,color:pose.color,ink:pose.ink,m:pose.m,ui:ui,ratio:ratio};
+        if (cache.size >= 256) cache.delete(cache.keys().next().value);
+        cache.set(key,badge);
+      }
+      if (big) v.badgeBig3 = badge; else v.badge3 = badge;
       return badge;
     }
+    function poseGrow(pose) { return hov.cur || hov.prev ? hoverGrow('v:' + pose.k) : 0; }
+    // The line numbers over the vehicles, on a canvas above the map. Projected on the frame MapLibre actually paints
+    // (camera-only moves included) through its pixel matrix, without a Point per label. The canvas is cleared and
+    // drawn again only when a label moved by half a pixel or more, or its look, hover or the label set changed.
     function addNumberOverlay() {
       var map3 = m3, base = map3.getCanvas(), canvas = document.createElement('canvas');
       canvas.className = 'v3-vehicle-numbers';
       canvas.setAttribute('aria-hidden', 'true');
       base.after(canvas);
       var g = canvas.getContext('2d'), painted = false, badges = new Map();
+      var sx = new Float64Array(0), sy = sx, sg = sx, sa = sx, lastX = sx, lastY = sx, lastG = sx, lastA = sx;
+      var lastPose = [], lastNumber = [], lastColor = [], lastCount = -1, lastW = 0, lastH = 0, onTop = new Int32Array(0);
+      function grow(n) {
+        sx = new Float64Array(n); sy = new Float64Array(n); sg = new Float64Array(n); sa = new Float64Array(n);
+        lastX = new Float64Array(n); lastY = new Float64Array(n); lastG = new Float64Array(n); lastA = new Float64Array(n);
+        onTop = new Int32Array(n); lastCount = -1;
+      }
+      function paint(i, ratio) {
+        var pose = numberPoses[i], x = sx[i], y = sy[i], grown = sg[i];
+        if (x < -60 || y < -30 || x > lastW + 60 || y > lastH + 30) return;
+        // hovered (as 2D's .pill:hover): drawn from the crisp 1.3x badge, scaled while it grows or shrinks
+        var badge=numberBadge(pose,ratio,badges,grown > 0), s = grown > 0 ? (1 + (HOVER_GROW - 1) * grown) / HOVER_GROW : 1;
+        g.globalAlpha=sa[i];
+        if (grown > 0) { g.shadowColor = 'rgba(0,0,0,' + (0.5 * grown).toFixed(3) + ')'; g.shadowBlur = 10 * ui * grown; g.shadowOffsetY = 3 * ui * grown; }
+        g.drawImage(badge.canvas,x-badge.width*s/2,y-badge.height*s/2,badge.width*s,badge.height*s);
+        if (grown > 0) { g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0; }
+      }
       listen('render', function () {
-        if (map3 !== m3 || (!painted && !numberPoses.length)) return;
-        if (canvas.width !== base.width) canvas.width = base.width;
-        if (canvas.height !== base.height) canvas.height = base.height;
-        var width = base.clientWidth, height = base.clientHeight;
-        if (!width || !height) return;
-        g.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-        g.clearRect(0, 0, width, height);
-        painted = numberPoses.length > 0;
-        g.textAlign = 'center'; g.textBaseline = 'middle';
-        var ratio = canvas.width / width, onTop = [];
-        function paint(pose, grow) {
-          var point = map3.project(pose.c), x = point.x, y = point.y - (pose.model ? LABEL_LIFT_PX * ui : 0);
-          if (x < -60 || y < -30 || x > width + 60 || y > height + 30) return;
-          // hovered (as 2D's .pill:hover): drawn from the crisp 1.3x badge, scaled while it grows or shrinks
-          var badge=numberBadge(pose,ratio,badges,grow > 0), s = grow > 0 ? (1 + (HOVER_GROW - 1) * grow) / HOVER_GROW : 1;
-          g.globalAlpha=pose.m ? 1 : pose.opacity;
-          if (grow > 0) { g.shadowColor = 'rgba(0,0,0,' + (0.5 * grow).toFixed(3) + ')'; g.shadowBlur = 10 * ui * grow; g.shadowOffsetY = 3 * ui * grow; }
-          g.drawImage(badge.canvas,x-badge.width*s/2,y-badge.height*s/2,badge.width*s,badge.height*s);
-          if (grow > 0) { g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0; }
+        if (map3 !== m3) return;
+        if (!debug3d.overlay) {   // switched off in the 3D debug HUD
+          if (painted) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); painted = false; lastCount = -1; }
+          return;
         }
-        numberPoses.forEach(function (pose) {
-          var grow = hoverGrow('v:' + pose.k);
-          if (grow > 0) onTop.push([pose, grow]); else paint(pose, 0);
-        });
-        onTop.forEach(function (h) { paint(h[0], h[1]); });
+        if (!painted && !numberPoses.length) return;
+        var t0 = debug3d.clock();
+        if (canvas.width !== base.width) { canvas.width = base.width; lastCount = -1; }   // resizing clears the canvas
+        if (canvas.height !== base.height) { canvas.height = base.height; lastCount = -1; }
+        var width = base.clientWidth, height = base.clientHeight, n = numberPoses.length, i;
+        if (!width || !height) return;
+        if (sx.length < n) grow(n * 2 + 16);
+        var tr = map3.transform, pm = tr && tr.pixelMatrix, world = tr && tr.worldSize, exact = !!map3.getTerrain() || !pm;
+        var changed = n !== lastCount || width !== lastW || height !== lastH;
+        for (i = 0; i < n; i++) {
+          var pose = numberPoses[i], c = pose.c, x, y;
+          if (exact) { var point = map3.project(c); x = point.x; y = point.y; }
+          else {
+            var mx = (180 + c[0]) / 360 * world, my = (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + c[1] * Math.PI / 360))) / 360 * world;
+            var w = pm[3] * mx + pm[7] * my + pm[15];
+            x = (pm[0] * mx + pm[4] * my + pm[12]) / w; y = (pm[1] * mx + pm[5] * my + pm[13]) / w;
+          }
+          if (pose.model) y -= LABEL_LIFT_PX * ui;
+          sx[i] = x; sy[i] = y; sg[i] = poseGrow(pose); sa[i] = pose.m ? 1 : pose.opacity;
+          if (!changed && (lastPose[i] !== pose || Math.abs(x - lastX[i]) >= 0.5 || Math.abs(y - lastY[i]) >= 0.5 || sg[i] !== lastG[i] ||
+              sa[i] !== lastA[i] || pose.number !== lastNumber[i] || pose.color !== lastColor[i])) changed = true;
+        }
+        if (changed) {
+          for (i = 0; i < n; i++) {
+            lastX[i] = sx[i]; lastY[i] = sy[i]; lastG[i] = sg[i]; lastA[i] = sa[i];
+            lastPose[i] = numberPoses[i]; lastNumber[i] = numberPoses[i].number; lastColor[i] = numberPoses[i].color;
+          }
+          for (i = n; i < lastPose.length; i++) lastPose[i] = null;   // hold no vehicle that left
+          lastCount = n; lastW = width; lastH = height;
+          g.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+          g.clearRect(0, 0, width, height);
+          painted = n > 0;
+          var ratio = canvas.width / width, raised = 0;
+          for (i = 0; i < n; i++) { if (sg[i] > 0) onTop[raised++] = i; else paint(i, ratio); }
+          for (i = 0; i < raised; i++) paint(onTop[i], ratio);
+        }
+        debug3d.cpu(debug3d.C.OVERLAY, t0);
       });
     }
     var numberPoses = [], fleetDirty = true, nearMoving = false;
     view3d.vehicleSceneChanged = function () { fleetDirty=true; farDue=0; };
+    // Between fleet updates, every frame: the labelled vehicles in view move along their motion plans, models along
+    // the rails or the metro path. Nothing here allocates: poses, rails and headings are updated in place.
     function advanceVehicles(frameTime) {
-      var repaint = false;
-      numberPoses.forEach(function (pose) {
-        var v = pose.vehicle;
-        if (!pose.animate || !movingVehicles.has(v)) return;
+      var repaint = false, now = performance.now(), version = railNet.version();
+      for (var p = 0; p < numberPoses.length; p++) {
+        var pose = numberPoses[p], v = pose.vehicle;
+        if (!pose.animate || !movingVehicles.has(v)) continue;
         var pos = posAt(v, frameTime);
-        if (pos[0] === pose.lat && pos[1] === pose.lon && !(v.turn && v.turn.moving)) return;
+        if (pos[0] === pose.lat && pos[1] === pose.lon && !(v.turn && v.turn.moving)) continue;
         pose.lat = pos[0]; pose.lon = pos[1];
-        var heading = pose.model ? modelBearing(v) : null;
+        var heading = pose.model ? modelBearing(v) : null, count = 1;
         if (pose.rail) {
-          var rail = railPosition(pose.lon, pose.lat, heading, pose.localRails);
-          if (!rail) return; // The fleet update will reacquire a track or show the marker.
-          if (rail.forward !== pose.rail.forward || rail.backward !== pose.rail.backward) pose.localRails = localRails(rail);
-          pose.rail = rail;
-          pose.sections = tramHeadings(rail, v, vehicleModelMetresPerUnit);
-          pose.bearing = pose.sections[1];
-          pose.c = rail.at;
+          if (pose.railVersion !== version) continue;   // the tracks were rebuilt: the next fleet update snaps again
+          if (!railNet.position(pose.lon, pose.lat, heading, pose.localRails, pose.localCount, false, railHit)) continue;   // the fleet update will reacquire a track or show the marker
+          if (railHit.fwd !== pose.rail.fwd || railHit.bwd !== pose.rail.bwd) pose.localCount = railNet.local(railHit, pose.localRails);
+          railNet.copy(railHit, pose.rail);
+          railNet.headings(pose.rail, v, vehicleModelMetresPerUnit, turnTargets); count = 3;
+          pose.bearing = turnTargets[1];
+          pose.c[0] = pose.rail.lng; pose.c[1] = pose.rail.lat;
+        } else if (pose.model && v.d.metroPlan) {
+          metroHeadings(v, turnTargets); count = 3;
+          pose.bearing = turnTargets[1];
+          coveredMetroPosition(pose.lon, pose.lat, pose.bearing, pose.c);
         } else {
-          if (pose.model && v.d.metroPlan) pose.sections = metroHeadings(v);
           pose.bearing = pose.sections ? pose.sections[1] : heading;
-          pose.c = pose.model && v.d.metroPlan ? coveredMetroPosition(pose.lon, pose.lat, pose.bearing) : [pose.lon, pose.lat];
+          if (pose.sections) { turnTargets[0] = pose.sections[0]; turnTargets[1] = pose.sections[1]; turnTargets[2] = pose.sections[2]; count = 3; }
+          pose.c[0] = pose.lon; pose.c[1] = pose.lat;
         }
         if (pose.model && Number.isFinite(pose.bearing)) {
-          var eased = easedHeadings(v, pose.sections || [pose.bearing], performance.now());
-          if (pose.sections) { pose.sections = eased; pose.bearing = eased[1]; } else pose.bearing = eased[0];
+          if (count === 1) turnTargets[0] = pose.bearing;
+          var eased = easedHeadings(v, turnTargets, count, now);
+          if (count === 3) { pose.sections = eased; pose.bearing = eased[1]; } else pose.bearing = eased[0];
         }
         repaint = true;
-      });
+      }
       if (repaint) m3.triggerRepaint();
     }
+    // Each vehicle keeps one pose object from update to update (v.pose3): the drawn, labelled and modelled lists hold
+    // these, so a fleet update writes into them instead of building new ones. GeoJSON features are still new: the
+    // source compares them with the ones it last submitted.
+    var buildTick = 0;
     function buildVeh(frameTime) {
       if (!m3 || !m3.getSource('v3-veh')) return;
       var t0 = performance.now(), nb = view3d.bounds(0.3), b = m3.getBounds(), now = performance.now(), doFar = now >= farDue;
-      var s = nb.getSouth(), n = nb.getNorth(), w = nb.getWest(), e = nb.getEast(), feats = [], far = [], seen = {};
+      var s = nb.getSouth(), n = nb.getNorth(), w = nb.getWest(), e = nb.getEast(), feats = [], far = [];
       var fs = b.getSouth(), fn = b.getNorth(), fw = b.getWest(), fe = b.getEast();
-      drawn = []; numberPoses = []; nearMoving = false;
+      buildTick++;
+      drawn.length = 0; numberPoses.length = 0; nearMoving = false;
       if (doFar) { farDue = now + 500; farPending=false; farDrawn = []; }
       var close = vehicleModelBox.checked && m3.getZoom() >= vehicleModelZoom;
       var previousPoses = modelPoses, repaint = false;
-      modelPoses = new Map();
+      modelPoses = spareModelPoses; modelPoses.clear(); spareModelPoses = previousPoses;
 
       function add(v) {
-        if (!v || !v.pos || seen[v.d.key]) return;
+        if (!v || !v.pos || v.seen3 === buildTick) return;
         var model = close && !!vehicleMeshes[vehicleMeshType(v.d.type)];
         if (v === selected && !model) return;
-        seen[v.d.key] = 1;
+        v.seen3 = buildTick;
         var d = v.d, rv = routeVeh[d.key], la = v.pos[0], lo = v.pos[1];
         if (v !== selected && !rv && !labelsBySearch && (la < s || la > n || lo < w || lo > e)) {   // (a search's few vehicles: all labelled)
           if (doFar && la >= fs && la <= fn && lo >= fw && lo <= fe) {
@@ -861,43 +831,50 @@
           posAt(v, frameTime);
           la = v.pos[0]; lo = v.pos[1];
         }
-        var heading = model ? modelBearing(v) : null;
+        var heading = model ? modelBearing(v) : null, count = 1, rail = false;
         model = model && Number.isFinite(heading);
         if (v === selected && !model) return;
         if (model && d.type === 0) {
           refreshRails(now);
-          var rail = railPosition(lo, la, heading, railSegments);
-          if (rail) {
-            lo = rail.at[0]; la = rail.at[1]; heading = rail.bearing;
-            var sections = tramHeadings(rail, v, vehicleModelMetresPerUnit);
-            heading = sections[1];
+          if (railNet.position(lo, la, heading, null, 0, false, railHit)) {
+            lo = railHit.lng; la = railHit.lat;
+            railNet.headings(railHit, v, vehicleModelMetresPerUnit, turnTargets); count = 3; rail = true;
+            heading = turnTargets[1];
           } else {
             model = false;
             if (v === selected) return;
           }
         }
         if (model && d.metroPlan) {
-          sections = metroHeadings(v);
-          heading = sections[1];
-          var covered = coveredMetroPosition(lo, la, heading);
-          lo = covered[0]; la = covered[1];
+          metroHeadings(v, turnTargets); count = 3;
+          heading = turnTargets[1];
+          coveredMetroPosition(lo, la, heading, coveredAt);
+          lo = coveredAt[0]; la = coveredAt[1];
         }
+        var sections;
         if (model) {
-          var eased = easedHeadings(v, sections || [heading], now);
-          if (sections) { sections = eased; heading = eased[1]; } else heading = eased[0];
+          if (count === 1) turnTargets[0] = heading;
+          var eased = easedHeadings(v, turnTargets, count, now);
+          if (count === 3) { sections = eased; heading = eased[1]; } else heading = eased[0];
         }
         var ink = inkOf[d.color] || (inkOf[d.color] = lineTones(d.color).ink);
-        var pose = { k: d.key, c: [lo, la], m: !!rv, type: d.type, color: d.color, bearing: heading, sections: sections, model: model, opacity: (dimNow && !rv && v !== selected ? VEH_DIM : 1) * (v.parked ? 0.6 : 1) };
+        var pose = v.pose3 || (v.pose3 = { c: [0, 0], rail: null, railHit: railNet.hit(), railVersion: -1, localRails: [], localCount: 0 });
+        var had = previousPoses.get(v) === pose, oldLo = pose.c[0], oldLa = pose.c[1], oldBearing = pose.bearing;
+        pose.k = d.key; pose.c[0] = lo; pose.c[1] = la; pose.m = !!rv; pose.type = d.type; pose.color = d.color;
+        pose.bearing = heading; pose.sections = sections; pose.model = model; pose.rail = null;
+        pose.opacity = (dimNow && !rv && v !== selected ? VEH_DIM : 1) * (v.parked ? 0.6 : 1);
         drawn.push(pose);
         if (numbered) {
-          pose.vehicle = v; pose.number = String(d.shown); pose.ink = ink;
+          pose.vehicle = v; pose.number = typeof d.shown === 'string' ? d.shown : String(d.shown); pose.ink = ink;
           pose.animate = animate; pose.lat = v.pos[0]; pose.lon = v.pos[1];
           numberPoses.push(pose);
         }
         if (model) {
-          var prev = previousPoses.get(v);
-          if (!prev || lo !== prev.c[0] || la !== prev.c[1] || heading !== prev.bearing) repaint = true;
-          if (rail && animate) { pose.rail = rail; pose.localRails = localRails(rail); }
+          if (!had || lo !== oldLo || la !== oldLa || heading !== oldBearing) repaint = true;
+          if (rail && animate) {
+            pose.rail = railNet.copy(railHit, pose.railHit); pose.railVersion = railNet.version();
+            pose.localCount = railNet.local(pose.rail, pose.localRails);
+          }
           modelPoses.set(v, pose);
         }
         if (model && !rv) return; // Mesh, canvas label and tap target already use the pose.
@@ -911,8 +888,10 @@
       if (repaint || previousPoses.size !== modelPoses.size) m3.triggerRepaint();
       var halfPixel = 180 / (512 * Math.pow(2, m3.getZoom()));
       var tolerance = { lng: halfPixel, lat: halfPixel * Math.cos(toRad(m3.getCenter().lat)) };
-      submitPointSource('v3-veh', feats, tolerance);
-      if (doFar) submitPointSource('v3-veh-far', far, tolerance);
+      if (debug3d.vehData) {   // the 3D debug HUD can pause the layer updates
+        submitPointSource('v3-veh', feats, tolerance);
+        if (doFar) submitPointSource('v3-veh-far', far, tolerance);
+      }
       vehN = drawn.length; farN = farDrawn.length;
       hoverRecheck();
       vehMs.push(performance.now() - t0);
@@ -926,6 +905,7 @@
     }
     view3d.feedChanged = function (list) { shown = list || []; fleetDirty=true; vehDue = 0; farDue = 0; };
     view3d.drawn = function () { return drawn; };
+    view3d.numbered = function () { return numberPoses; };   // the labelled poses (tests and the debug HUD)
     function trackFrame() {
       var v = selected;
       if (!v || !v.pos) { if (trkMk) { trkMk.remove(); trkMk = null; } return; }
@@ -1371,11 +1351,12 @@
           try { daylightMap.detach(); } catch(err){reportAppError('Removing daylight',err);}
           try { landmarkLift.detach(); } catch(err){reportAppError('Removing landmarks',err);}
           hoverReset();
+          debug3d.detach();
           releaseTilt(mm);
           m3 = null; el = null; viewBounds01 = null;
           meMk = beamMk = null; meKey = accKey = ''; pinMks = {}; pop = null;
           roads = null; roadRailVersion = -1;
-          numberPoses = []; modelPoses.clear(); railNeighbors.clear(); railSegments = []; trkMk = null; stopMks = {}; stopsDrawn = []; shown = []; drawn = []; farDrawn = []; labelsBy = null; rtMks = {}; rtSig = ''; fc.off = lc.off = null; userMoving = pointerDown = false;
+          numberPoses = []; modelPoses.clear(); spareModelPoses.clear(); railNet.clear(); trkMk = null; stopMks = {}; stopsDrawn = []; shown = []; drawn = []; farDrawn = []; labelsBy = null; rtMks = {}; rtSig = ''; fc.off = lc.off = null; userMoving = pointerDown = false;
           window.removeEventListener('mouseup', pointerOff, true); window.removeEventListener('touchend', pointerOff, true); window.removeEventListener('touchcancel', pointerOff, true);
         } catch (err) { reportAppError('Closing the 3D view', err); }
         finally {
@@ -1515,9 +1496,15 @@
         var dirty = fleetDirty;
         fleetDirty=false;
         vehDue=now+1000/(renderBudget.slow ? 10 : VIEW3D_VEH_HZ);
+        var t0 = debug3d.clock();
         buildVeh(frameTime);
+        debug3d.cpu(debug3d.C.VEHICLES, t0);
         if (dirty) m3.triggerRepaint();
-      } else if (nearMoving) advanceVehicles(frameTime);
+      } else if (nearMoving) {
+        t0 = debug3d.clock();
+        advanceVehicles(frameTime);
+        debug3d.cpu(debug3d.C.ADVANCE, t0);
+      }
       trackFrame();
       followCam3();   // v102
       locCam3();
@@ -1747,7 +1734,6 @@
           var sorted = vehMs.slice().sort(function (x, y) { return x - y; }), med = sorted[sorted.length >> 1], worst = sorted[sorted.length - 1];
           rows.push(['Vehicles drawn', fmtN(vehN) + ' near + ' + fmtN(farN) + ' far · layer update ' + med.toFixed(2) + ' ms median, ' + worst.toFixed(1) + ' ms worst (' + VIEW3D_VEH_HZ + '×/s)']);
         }
-        rows.push(['2D map while open', freed ? 'freed (VIEW3D_FREE_2D)' : 'kept (instant return)']);
         rows.push(['Terrain', terrainOn ? 'on (Mapterhorn)' : 'off']);   // v103
         if (roads) {
           var rc = roads.counters, gov = roadStore.governor.step();

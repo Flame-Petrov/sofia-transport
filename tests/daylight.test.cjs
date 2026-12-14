@@ -106,7 +106,7 @@ test('a low sun stretches shadows to at most three heights', () => {
   assert.ok(noon <= real + 1e-9 && noon > 1.2, 'noon reach ' + noon);
   let longest = 0;
   for (let m = 6 * 60; m <= 18 * 60; m += 10) { clock.preview(m); longest = Math.max(longest, Math.hypot(...shadows.reach())); }
-  assert.ok(longest > 2.5 && longest <= 3 + 1e-9, 'longest reach ' + longest);
+  assert.ok(longest > 2.5 && longest <= 3 + 1e-6, 'longest reach ' + longest);   // float32, as the shaders receive it
   clock.preview(null);
   clock.setEnabled(false);
 });

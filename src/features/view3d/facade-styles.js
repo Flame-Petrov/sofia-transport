@@ -2,21 +2,23 @@
   // window bays wide: a ground floor, two repeating middle floors and a top floor with its
   // cornice or parapet. Wall pixels are grey detail at alpha 255 and take the building's tint
   // in the shader. Glass, frames and doors keep their own colour at alpha 0.
+  // The painters draw in design units, CELL per bay and per floor. The sheets hold SCALE pixels per unit (256 × 128 per
+  // floor since 2026-12-14), then get soft edges and a faint, slow variation of the wall shade (finish()).
   var facadeStyles = (function () {
-    var CELL = 64;
+    var CELL = 64, SCALE = 2;
     var WHITE = [232, 229, 222], DARK = [62, 64, 68], GLASS = [74, 86, 100];
     var CONCRETE = [204, 199, 189], IRON = [58, 58, 60];
 
     function sheet(floors) {
-      var image = new ImageData(2 * CELL, floors * CELL), data = image.data, w = image.width, h = image.height;
+      var image = new ImageData(2 * CELL * SCALE, floors * CELL * SCALE), data = image.data, w = image.width, h = image.height;
       return {
         image: image, floors: floors,
-        // A rectangle clipped to cell (bay, floor), measured from the cell's bottom-left corner.
+        // A rectangle clipped to cell (bay, floor), measured in design units from the cell's bottom-left corner.
         // Row 0 of the image is the bottom of the wall, matching the wall's v coordinate.
         box: function (bay, floor, x, y, bw, bh, paint, alpha) {
           var wall = typeof paint === 'number';
-          var x0 = bay * CELL + Math.max(0, x), x1 = bay * CELL + Math.min(CELL, x + bw);
-          var y0 = floor * CELL + Math.max(0, y), y1 = floor * CELL + Math.min(CELL, y + bh);
+          var x0 = Math.round((bay * CELL + Math.max(0, x)) * SCALE), x1 = Math.round((bay * CELL + Math.min(CELL, x + bw)) * SCALE);
+          var y0 = Math.round((floor * CELL + Math.max(0, y)) * SCALE), y1 = Math.round((floor * CELL + Math.min(CELL, y + bh)) * SCALE);
           for (var py = y0; py < y1; py++) {
             for (var px = x0; px < x1; px++) {
               var o = (py * w + px) * 4;
@@ -35,8 +37,64 @@
               data[o] += n; data[o + 1] += n; data[o + 2] += n;
             }
           }
+        },
+        // Soft edges, then the grain and a slow variation of the wall shade. The middle sheet repeats upward.
+        finish: function (amount, seed) {
+          soften(data, w, h, floors > 1);
+          this.grain(amount);
+          vary(data, w, h, seed);
         }
       };
+    }
+    // Every edge is painted on whole pixels. Blending each pixel half-and-half with a 3 × 3 blur of itself softens
+    // the edges by about half a pixel, as an anti-aliased drawing would. Sheets wrap sideways (bays repeat).
+    function soften(data, w, h, wrapUp) {
+      var a = new Uint8ClampedArray(data), b = new Uint8Array(data.length), row = w * 4, x, y, o, l, r, end;
+      for (y = 0; y < h; y++) {
+        var start = y * row;
+        end = start + row;
+        for (o = start; o < end; o++) {
+          l = o - 4 < start ? o - 4 + row : o - 4;   // the neighbours of the same channel, wrapping at the sides
+          r = o + 4 >= end ? o + 4 - row : o + 4;
+          b[o] = (a[l] + 2 * a[o] + a[r] + 2) >> 2;
+        }
+      }
+      for (y = 0; y < h; y++) {
+        var up = (y < h - 1 ? y + 1 : wrapUp ? 0 : h - 1) * row - y * row, down = (y ? y - 1 : wrapUp ? h - 1 : 0) * row - y * row;
+        end = (y + 1) * row;
+        for (o = y * row; o < end; o++) data[o] = (a[o] + ((b[o + down] + 2 * b[o] + b[o + up] + 2) >> 2) + 1) >> 1;
+      }
+    }
+    // A faint, slow change of the wall shade (two octaves of value noise, 8 and 32 design units across, at most
+    // about ±6 grey levels), so a large wall is not one flat tint. The noise repeats with the sheet, so bays and
+    // floors still join without a seam. Glass and frames (alpha 0) keep their colour.
+    function vary(data, w, h, seed) {
+      var field = new Float32Array(w * h);
+      [[8 * SCALE, 3.5, 1], [32 * SCALE, 2.5, 2]].forEach(function (o) { octave(field, w, h, o[0], o[1], seed, o[2]); });
+      for (var p = 0, o = 0; p < field.length; p++, o += 4) {
+        var a = data[o + 3];
+        if (!a) continue;
+        var n = Math.round(field[p] * a / 255);
+        data[o] += n; data[o + 1] += n; data[o + 2] += n;
+      }
+    }
+    // One octave of smooth value noise added into field: a lattice `size` pixels apart that wraps with the sheet,
+    // interpolated across each row first (columns), then along the row.
+    function octave(field, w, h, size, amp, seed, salt) {
+      var nx = Math.max(1, Math.round(w / size)), ny = Math.max(1, Math.round(h / size)), i, j, x, y;
+      var lattice = new Float32Array(nx * ny), column = new Float32Array(nx);
+      for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) lattice[j * nx + i] = (noise(i + 131 * seed + salt, j + 17 * salt) - 0.5) * 2 * amp;
+      var left = new Int32Array(w), right = new Int32Array(w), along = new Float32Array(w);
+      for (x = 0; x < w; x++) {
+        var fx = x * nx / w, k = Math.floor(fx), t = fx - k;
+        left[x] = k % nx; right[x] = (k + 1) % nx; along[x] = t * t * (3 - 2 * t);
+      }
+      for (y = 0; y < h; y++) {
+        var fy = y * ny / h, r = Math.floor(fy), u = fy - r, r0 = (r % ny) * nx, r1 = ((r + 1) % ny) * nx;
+        u = u * u * (3 - 2 * u);
+        for (i = 0; i < nx; i++) column[i] = lattice[r0 + i] + (lattice[r1 + i] - lattice[r0 + i]) * u;
+        for (x = 0, j = y * w; x < w; x++, j++) field[j] += column[left[x]] + (column[right[x]] - column[left[x]]) * along[x];
+      }
     }
 
     function cells(p, paint) {
@@ -61,12 +119,13 @@
     // A window or door with a round head.
     function arch(p, b, f, x, y, w, h, fill, surround) {
       var radius = w / 2;
+      // the round head in rows of one sheet pixel, each as wide as the circle at the row's middle
       function shape(px, py, pw, ph, paint) {
-        var r = pw / 2;
+        var r = pw / 2, row = 1 / SCALE;
         p.box(b, f, px, py, pw, ph - r, paint);
-        for (var d = 0; d < r; d++) {
-          var half = Math.round(Math.sqrt(r * r - d * d));
-          p.box(b, f, px + r - half, py + ph - r + d, 2 * half, 1, paint);
+        for (var d = 0; d < r; d += row) {
+          var mid = d + row / 2, half = Math.round(Math.sqrt(Math.max(0, r * r - mid * mid)) * SCALE) / SCALE;
+          p.box(b, f, px + r - half, py + ph - r + d, 2 * half, row, paint);
         }
       }
       if (surround) shape(x - 3, y, w + 6, h + 3, surround);
@@ -404,7 +463,7 @@
       if (!sheets[index]) {
         var g = sheet(1), m = sheet(2), t = sheet(1);
         painters[styles[index].name](g, m, t);
-        [g, m, t].forEach(function (p) { p.grain(styles[index].name === 'garage' ? 5 : 2); });
+        [g, m, t].forEach(function (p, k) { p.finish(styles[index].name === 'garage' ? 5 : 2, index * 3 + k); });
         sheets[index] = { ground: g.image, middle: m.image, crown: t.image };
       }
       return sheets[index];
@@ -443,7 +502,7 @@
     // One bay of a style in a given tint, for previews and the model catalog.
     function swatch(name, tint, size) {
       var index = names.indexOf(name), source = images(index).middle, out = new ImageData(size, size);
-      var step = CELL / size;
+      var step = CELL * SCALE / size;
       for (var y = 0; y < size; y++) {
         for (var x = 0; x < size; x++) {
           var sum = [0, 0, 0];
@@ -460,5 +519,16 @@
       return out;
     }
 
-    return { styles: styles, names: names, images: images, look: look, swatch: swatch };
+    // Paint every style's sheets ahead of use, one style per idle slice (about 20 ms each on a desktop). The façade
+    // layer paints any style still missing when it is added.
+    var warming = false;
+    function warm() {
+      if (warming || typeof window === 'undefined') return;
+      warming = true;
+      var idle = window.requestIdleCallback ? function (f) { window.requestIdleCallback(f, { timeout: 2000 }); } : function (f) { setTimeout(f, 60); };
+      (function next() {
+        for (var i = 0; i < names.length; i++) if (!sheets[i]) { images(i); idle(next); return; }
+      })();
+    }
+    return { styles: styles, names: names, images: images, look: look, swatch: swatch, warm: warm };
   })();

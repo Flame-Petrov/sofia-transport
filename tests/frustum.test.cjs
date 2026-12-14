@@ -244,7 +244,7 @@ test('the house layer draws only the houses in view, and all of them with cullin
   const map = { getCenter: () => Object.assign([0, 0], { lng: 0, lat: 0 }), getZoom: () => 16.35, getPitch: () => 0, getBearing: () => 0,
     getCanvas: () => ({ clientWidth: 1280, clientHeight: 800 }), project: () => ({ x: 0, y: 0 }), getLayoutProperty: () => 'visible',
     getLayer: () => ({ minzoom: 14 }), on: noop, getTerrain: () => null, queryTerrainElevation: () => 0,
-    queryRenderedFeatures: () => features, triggerRepaint: noop };
+    queryRenderedFeatures: () => features, triggerRepaint: noop, getSource: () => ({}), setFeatureState: noop };
   // The fake context keeps a copy of the vertex buffer, so a drawn range tells which houses it holds.
   const draws = [];
   let mirror = new Float32Array(0);
@@ -254,6 +254,7 @@ test('the house layer draws only the houses in view, and all of them with cullin
     drawArrays: (mode, first, count) => draws.push([first, count]) }, { get: (t, k) => k in t ? t[k] : noop });
   let ms = 1000;
   a.performance = { now: () => ms };
+  a.buildingView(map, 'material').bandOf = () => 0;   // all near (the bands have their own test in rendering.test.cjs)
   const layer = a.bulgarianHouseLayer('material', 'tiles', false);
   layer.onAdd(map, gl);
   // Looking straight down at the origin from MapLibre zoom 16.35: about 300 m by 190 m of the 1 km grid.

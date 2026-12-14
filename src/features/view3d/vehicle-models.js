@@ -49,6 +49,15 @@
   // per-vertex data, and each vehicle adds one row of position, headings, scale and colour.
   var VEHICLE_INSTANCE = [['anchor', 4], ['heading', 2], ['endHeadings', 4], ['scale', 1], ['color', 4]];
   var VEHICLE_INSTANCE_FLOATS = 15;
+  var MESH_TYPES = Object.keys(vehicleMeshes).map(Number);   // the mesh types, drawn in this order
+  var EARTH_CIRCUMFERENCE_M = 2 * Math.PI * MERCATOR_EARTH_RADIUS_M;   // as MapLibre's MercatorCoordinate
+  // A line colour '#rrggbb' as one number, worked out once per colour.
+  var vehicleColors = new Map();
+  function colorOf(hex) {
+    var rgb = vehicleColors.get(hex);
+    if (rgb === undefined) { rgb = parseInt(String(hex).slice(1), 16) || 0; vehicleColors.set(hex, rgb); }
+    return rgb;
+  }
   // Frustum culling (frustum.js): a vehicle is drawn when a sphere round it reaches the screen. Its radius in mesh units
   // is the farthest vertex plus both bellows (an articulated end swings about them) and, while shadows are cast, the
   // shadow's reach from the roof.
@@ -68,6 +77,15 @@
   function vehicleModelLayer(points) {
     var map, program, buffers = {}, loc = {}, rows, instanced, ready = false, scratch = new Float32Array(VEHICLE_INSTANCE_FLOATS * 16);
     var screen = new Float64Array(24), counted = { vehicles: 0, drawn: 0 };
+    // Kept from frame to frame, grown when needed: the vehicles in view, their mesh type and Mercator position,
+    // and each mesh type's first row and row count in the instance buffer.
+    var kept = [], keptType = new Int8Array(0), px = new Float64Array(0), py = new Float64Array(0), pz = new Float64Array(0), pu = new Float64Array(0);
+    var groupFirst = new Int32Array(MESH_TYPES.length), groupCount = new Int32Array(MESH_TYPES.length), rowsCapacity = 0, instanceLocs = [], webgl2 = false;
+    function grow(size) {
+      var t = new Int8Array(size); t.set(keptType); keptType = t;
+      [px, py, pz, pu] = [px, py, pz, pu].map(function (old) { var a = new Float64Array(size); a.set(old); return a; });
+      kept.length = size;
+    }
     return {
       id: 'v3-models', type: 'custom', renderingMode: '3d',
       culling: counted,   // the last frame: modelled vehicles, and how many of them were in view
@@ -98,70 +116,91 @@
         ].join('\n'), 'precision mediump float; uniform float strength; varying vec4 paint; varying vec3 light, glow; varying float onGround; void main(){ gl_FragColor=onGround>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4((paint.rgb*light+glow)*paint.a,paint.a); }');
         ['matrix','sunDir','sunColor','ambient','lamp','shadow','reach','strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program,k); });
         ['pos','normal','tone'].concat(VEHICLE_INSTANCE.map(function (a) { return a[0]; })).forEach(function (k) { loc[k] = gl.getAttribLocation(program,k); });
-        rows = gl.createBuffer();
+        rows = gl.createBuffer(); rowsCapacity = 0;
+        webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+        instanceLocs = VEHICLE_INSTANCE.map(function (a) { return loc[a[0]]; });
         ready = true;   // only now: MapLibre keeps a layer whose onAdd threw and renders it every frame
       },
       render: function (gl, matrix) {
         if (!ready || map.getZoom() < vehicleModelZoom) return;
-        var groups = {}, any = false, terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null;
-        var cull = frustum.enabled() && frustum.planes(matrix, 1, screen);
+        var list = points(), terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null;
+        var cull = frustum.enabled() && frustum.planes(matrix, 1, screen), n = 0, i;
         counted.vehicles = counted.drawn = 0;
-        points().forEach(function (f) {
-          if (!f.model) return;
-          var type = vehicleMeshType(f.type);
+        // The modelled vehicles in view: their Mercator position, worked out here (no MercatorCoordinate per vehicle).
+        for (i = 0; i < list.length; i++) {
+          var f = list[i];
+          if (!f.model) continue;
+          var type = vehicleMeshType(f.type), lat = f.c[1], cosLat = Math.cos(lat * Math.PI / 180);
           counted.vehicles++;
-          var altitude = terrain ? map.queryTerrainElevation(f.c) || 0 : 0;
-          var p = maplibregl.MercatorCoordinate.fromLngLat(f.c,altitude);
-          if (cull && !frustum.sphere(screen, p.x, p.y, p.z, vehicleModelRadius(type, reach) * vehicleModelMetresPerUnit * p.meterInMercatorCoordinateUnits())) return;
+          var unit = 1 / (EARTH_CIRCUMFERENCE_M * cosLat), x = (180 + f.c[0]) / 360;
+          var y = (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))) / 360;
+          var z = terrain ? (map.queryTerrainElevation(f.c) || 0) * unit : 0;
+          if (cull && !frustum.sphere(screen, x, y, z, vehicleModelRadius(type, reach) * vehicleModelMetresPerUnit * unit)) continue;
           counted.drawn++;
-          (groups[type] || (groups[type] = [])).push({ f: f, p: p }); any = true;
-        });
-        if (!any) return;
+          if (n === kept.length) grow(n * 2 + 16);
+          kept[n] = f; keptType[n] = type; px[n] = x; py[n] = y; pz[n] = z; pu[n] = unit; n++;
+        }
+        if (!n) return;
+        // One instance row per vehicle, grouped by mesh type, written into one array and uploaded once.
+        var need = n * VEHICLE_INSTANCE_FLOATS, row = 0;
+        if (scratch.length < need) scratch = new Float32Array(need * 2);
+        for (var t = 0; t < MESH_TYPES.length; t++) {
+          var meshType = MESH_TYPES[t];
+          groupFirst[t] = row; groupCount[t] = 0;
+          for (i = 0; i < n; i++) {
+            if (keptType[i] !== meshType) continue;
+            var g = kept[i], h = (g.bearing || 0) * Math.PI / 180, o = row * VEHICLE_INSTANCE_FLOATS;
+            // Translate in double precision before uploading the small clip-space offset.
+            for (var k = 0; k < 4; k++) scratch[o+k] = matrix[k]*px[i] + matrix[k+4]*py[i] + matrix[k+8]*pz[i] + matrix[k+12];
+            var rear = g.sections ? g.sections[0] * Math.PI / 180 : h, front = g.sections ? g.sections[2] * Math.PI / 180 : h;
+            scratch[o+4] = Math.cos(h); scratch[o+5] = Math.sin(h);
+            scratch[o+6] = Math.cos(rear); scratch[o+7] = Math.sin(rear); scratch[o+8] = Math.cos(front); scratch[o+9] = Math.sin(front);
+            scratch[o+10] = vehicleModelMetresPerUnit * pu[i];
+            var rgb = colorOf(g.color);
+            scratch[o+11] = (rgb >> 16)/255; scratch[o+12] = ((rgb >> 8)&255)/255; scratch[o+13] = (rgb&255)/255; scratch[o+14] = g.opacity;
+            row++; groupCount[t]++;
+          }
+        }
+        for (i = 0; i < n; i++) kept[i] = null;   // no vehicle is held past this frame
+        // A persistent instance buffer: it is reallocated (with headroom) only when the rows outgrow it.
+        gl.bindBuffer(gl.ARRAY_BUFFER, rows);
+        if (rowsCapacity < need) { rowsCapacity = need * 2; gl.bufferData(gl.ARRAY_BUFFER, rowsCapacity * 4, gl.DYNAMIC_DRAW); }
+        if (webgl2) gl.bufferSubData(gl.ARRAY_BUFFER, 0, scratch, 0, need);
+        else gl.bufferSubData(gl.ARRAY_BUFFER, 0, scratch.subarray(0, need));   // WebGL 1 has no offset and length
         gl.useProgram(program); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
         gl.uniformMatrix4fv(loc.matrix,false,matrix);
         var daylit = daylight.lighting();
         gl.uniform3fv(loc.sunDir,daylit.dir); gl.uniform3fv(loc.sunColor,daylit.color); gl.uniform3fv(loc.ambient,daylit.ambient); gl.uniform1f(loc.lamp,daylit.lamp); gl.uniform2fv(loc.reach,shadows.reach());
         gl.uniform1f(loc.shadow,0);
         gl.enableVertexAttribArray(loc.tone); gl.enableVertexAttribArray(loc.pos); gl.enableVertexAttribArray(loc.normal);
-        VEHICLE_INSTANCE.forEach(function (a) { gl.enableVertexAttribArray(loc[a[0]]); instanced.divisor(loc[a[0]],1); });
-        Object.keys(groups).forEach(function (type) {
-          var list = groups[type], mesh = buffers[type];
+        for (i = 0; i < VEHICLE_INSTANCE.length; i++) { gl.enableVertexAttribArray(instanceLocs[i]); instanced.divisor(instanceLocs[i],1); }
+        for (t = 0; t < MESH_TYPES.length; t++) {
+          var count = groupCount[t];
+          if (!count) continue;
+          var mesh = buffers[MESH_TYPES[t]];
           if (!mesh) {
-            var data = decodedMeshes[type], buf = gl.createBuffer();
+            var data = decodedMeshes[MESH_TYPES[t]], buf = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER,buf);
             gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
-            mesh = buffers[type] = { buf: buf, count: data.length / 7 };
+            mesh = buffers[MESH_TYPES[t]] = { buf: buf, count: data.length / 7 };
           }
-          if (scratch.length < list.length * VEHICLE_INSTANCE_FLOATS) scratch = new Float32Array(list.length * VEHICLE_INSTANCE_FLOATS * 2);
-          list.forEach(function (item, i) {
-            var f = item.f, p = item.p, h = (f.bearing || 0) * Math.PI / 180, o = i * VEHICLE_INSTANCE_FLOATS;
-            // Translate in double precision before uploading the small clip-space offset.
-            for (var k = 0; k < 4; k++) scratch[o+k] = matrix[k]*p.x + matrix[k+4]*p.y + matrix[k+8]*p.z + matrix[k+12];
-            var rear = f.sections ? toRad(f.sections[0]) : h, front = f.sections ? toRad(f.sections[2]) : h;
-            scratch[o+4] = Math.cos(h); scratch[o+5] = Math.sin(h);
-            scratch[o+6] = Math.cos(rear); scratch[o+7] = Math.sin(rear); scratch[o+8] = Math.cos(front); scratch[o+9] = Math.sin(front);
-            scratch[o+10] = vehicleModelMetresPerUnit * p.meterInMercatorCoordinateUnits();
-            var rgb = parseInt(f.color.slice(1),16);
-            scratch[o+11] = (rgb >> 16)/255; scratch[o+12] = ((rgb >> 8)&255)/255; scratch[o+13] = (rgb&255)/255; scratch[o+14] = f.opacity;
-          });
           gl.bindBuffer(gl.ARRAY_BUFFER,rows);
-          gl.bufferData(gl.ARRAY_BUFFER,scratch.subarray(0,list.length * VEHICLE_INSTANCE_FLOATS),gl.DYNAMIC_DRAW);
-          var offset = 0;
-          VEHICLE_INSTANCE.forEach(function (a) {
-            gl.vertexAttribPointer(loc[a[0]],a[1],gl.FLOAT,false,VEHICLE_INSTANCE_FLOATS*4,offset); offset += a[1]*4;
-          });
+          var offset = groupFirst[t] * VEHICLE_INSTANCE_FLOATS * 4;
+          for (i = 0; i < VEHICLE_INSTANCE.length; i++) {
+            gl.vertexAttribPointer(instanceLocs[i],VEHICLE_INSTANCE[i][1],gl.FLOAT,false,VEHICLE_INSTANCE_FLOATS*4,offset); offset += VEHICLE_INSTANCE[i][1]*4;
+          }
           gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buf);
           gl.vertexAttribPointer(loc.pos,3,gl.FLOAT,false,28,0); gl.vertexAttribPointer(loc.normal,3,gl.FLOAT,false,28,12);
           gl.vertexAttribPointer(loc.tone,1,gl.FLOAT,false,28,24);
           if (cast) {
             gl.uniform1f(loc.shadow,1); gl.uniform1f(loc.strength,cast);
-            shadows.begin(gl); instanced.draw(mesh.count,list.length); shadows.end(gl);
+            shadows.begin(gl); instanced.draw(mesh.count,count); shadows.end(gl);
             gl.uniform1f(loc.shadow,0);
           }
-          instanced.draw(mesh.count,list.length);
-        });
+          instanced.draw(mesh.count,count);
+        }
         // Other layers share these attribute slots, so none may stay per-instance.
-        VEHICLE_INSTANCE.forEach(function (a) { instanced.divisor(loc[a[0]],0); gl.disableVertexAttribArray(loc[a[0]]); });
+        for (i = 0; i < VEHICLE_INSTANCE.length; i++) { instanced.divisor(instanceLocs[i],0); gl.disableVertexAttribArray(instanceLocs[i]); }
         gl.disableVertexAttribArray(loc.tone); gl.disableVertexAttribArray(loc.pos); gl.disableVertexAttribArray(loc.normal);
       },
       onRemove: function (_, gl) {

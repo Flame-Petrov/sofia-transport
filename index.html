@@ -1435,6 +1435,15 @@
 @media (prefers-reduced-motion: reduce) { .lm-card { transition: none; } }
 /* release 110: an HTML marker under a model in the air (landmark-lift.js) fades out, so the model covers it */
 .maplibregl-marker.lm-under { opacity: 0 !important; pointer-events: none !important; transition: opacity .15s ease; }
+/* 3D debug HUD (debug-hud.js): only on screen with ?debug3d=1 or after Shift+D in 3D */
+.d3hud { position: fixed; top: 8px; left: 8px; z-index: 10000; max-width: min(440px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto;
+  background: rgba(17, 20, 24, .86); color: #e8eaed; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.35); font: 11px/1.35 ui-monospace, Consolas, monospace; }
+.d3hud[hidden] { display: none; }
+.d3hud-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; padding: 8px 10px 6px; border-bottom: 1px solid rgba(255,255,255,.15); }
+.d3hud-controls label { display: flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+.d3hud-controls input { margin: 0; }
+.d3hud-controls select { font: inherit; padding: 0 2px; }
+.d3hud pre { margin: 0; padding: 6px 10px 8px; font: inherit; white-space: pre; }
   /* =====================================================================================================
      v100 — The selected vehicle's card (design images/selected-vehicle-popup-reference.png). A warm ivory
      card hangs below the vehicle, its pointer rising to the round marker: line badge and destination with
@@ -3176,38 +3185,72 @@
   })();
   // Back off after sustained frame pressure. Keep text/controls at native scale
   // and leave all of the rider's feature switches untouched.
+  // Levels: 0 full resolution (up to MAP_DPR_MAX), 1 pixel ratio 1, 2 pixel ratio 0.75. A desktop GPU never goes
+  // below 1. Level 2 is for software WebGL, or a phone in an emergency (under about 20 frames a second).
+  // A step down needs two slow 1.8 s windows in a row. A step up needs RECOVER windows at 60 frames a second;
+  // a step down soon after a step up doubles that wait, so the resolution does not see-saw.
   var renderBudget=(function(){
-    let g=null,software=false,level=0,last=0,elapsed=0,samples=0,fast=0;
+    const WINDOW_MS=1800, SLOW_MS=34, EMERGENCY_MS=50, FAST_MS=20, RECOVER=3, RECOVER_MAX=24;
+    let g=null,software=false,phone=false,level=0,last=0,elapsed=0,samples=0,fast=0,slow=0,locked=false;
+    let recover=RECOVER,raisedAt=-Infinity,loweredAt=-Infinity;
+    const changed=[];
+    function softwareRenderer(ctx){
+      const ext=ctx && ctx.getExtension('WEBGL_debug_renderer_info');
+      return !!ext && /swiftshader|llvmpipe|software|basic render/i.test(ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+    }
+    function ratioFor(lv){ return Math.min(mapPixelRatio(),lv===2 ? .75 : lv===1 ? 1 : 2); }
     function apply(){
       if(!g)return;
-      const ratio=Math.min(mapPixelRatio(),level===2 ? .75 :level===1?1:2);
-      if(g.setPixelRatio && g.getPixelRatio()!==ratio)g.setPixelRatio(ratio);
+      const lv=locked?0:level;   // the 3D debug HUD's "Lock DPR at max" keeps the full resolution
+      const ratio=ratioFor(lv);
+      if(g.setPixelRatio && g.getPixelRatio()!==ratio){
+        g.setPixelRatio(ratio);
+        for(let i=0;i<changed.length;i++)changed[i](ratio);
+      }
     }
     function attach(mapGL){
       g=mapGL;
-      last=elapsed=samples=fast=0;
+      last=elapsed=samples=fast=slow=0;recover=RECOVER;raisedAt=loweredAt=-Infinity;
       if(!g){software=true;level=1;return;}
       const ctx=g.getCanvas().getContext('webgl2') || g.getCanvas().getContext('webgl');
-      const ext=ctx?.getExtension('WEBGL_debug_renderer_info');
-      software=!!ext && /swiftshader|llvmpipe|software|basic render/i.test(ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+      software=softwareRenderer(ctx);
+      phone=typeof isPhone==='function' && isPhone();
       level=software?1:0;
       apply();
     }
+    function floor(){ return software?1:0; }
+    function lowest(average){ return software || (phone && average>EMERGENCY_MS) ? 2 : 1; }
     function sample(ts){
       const dt=ts-last;last=ts;
       if(!g)return;
-      if(document.hidden || dt<=0 || dt>300){elapsed=samples=fast=0;return;}
+      if(document.hidden || dt<=0 || dt>300){elapsed=samples=0;return;}
       elapsed+=dt;samples++;
-      if(elapsed<1800)return;
-      const average=elapsed/samples, before=level;
+      if(elapsed<WINDOW_MS)return;
+      const average=elapsed/samples, before=level, now=ts;
       elapsed=samples=0;
-      if(average>34){level=Math.min(2,level+1);fast=0;}
-      else if(average<20 && (g.isMoving() || following || loc.follow)){
-        if(++fast>=4){level=Math.max(software?1:0,level-1);fast=0;}
-      } else fast=0;
+      if(average>SLOW_MS){
+        fast=0;
+        if(++slow>=2){
+          slow=0;
+          const next=Math.min(lowest(average),level+1);
+          if(next>level){
+            level=next;loweredAt=now;
+            if(now-raisedAt<20000)recover=Math.min(RECOVER_MAX,recover*2);   // it was raised too soon
+          }
+        }
+      } else if(average<FAST_MS){
+        slow=0;
+        if(level>floor() && ++fast>=recover){level--;fast=0;raisedAt=now;}
+      } else {slow=0;fast=0;}
+      if(now-loweredAt>60000)recover=RECOVER;
       if(before!==level)apply();
     }
-    return {attach,sample,get software(){return software;},get slow(){return level>0;},get level(){return level;}};
+    function lock(on){locked=!!on;apply();}
+    // fn(ratio) runs after the map's pixel ratio changed (overlays drawn at the map's resolution follow it).
+    function onChange(fn){changed.push(fn);}
+    return {attach,sample,lock,onChange,softwareRenderer,ratioFor,
+      get software(){return software;},get slow(){return level>0;},get level(){return level;},get locked(){return locked;},
+      get recover(){return recover;}};
   })();
   // ---------- Map ----------
   var sofiaCenter = [42.6977, 23.3219], overviewZoom = 13;
@@ -3412,6 +3455,25 @@
   }
   function mapPixelRatio() {
     return Math.min(window.devicePixelRatio || 1, isPhone() ? 1.5 : MAP_DPR_MAX);
+  }
+  // Multisample anti-aliasing smooths the edges of buildings, roads and vehicles. It is chosen when the WebGL
+  // context is made, so a throwaway context asks for the renderer first. Off for software WebGL and for devices
+  // that report little memory or few cores, where it costs most, and when the map draws at pixel ratio 2: those
+  // pixels are already small, and 4x MSAA on four times the pixels costs most (2.3 ms a frame at ratio 1 on an Intel
+  // UHD laptop GPU, docs/rendering-performance.md). ?msaa=1 or ?msaa=0 forces it (measurements).
+  function mapAntialias() {
+    var forced = /[?&]msaa=([01])/.exec(location.search || '');
+    if (forced) return forced[1] === '1';
+    if (navigator.deviceMemory && navigator.deviceMemory < 4) return false;
+    if (navigator.hardwareConcurrency && navigator.hardwareConcurrency < 4) return false;
+    if (mapPixelRatio() >= 2) return false;
+    try {
+      var probe = document.createElement('canvas'), gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      if (!gl) return false;
+      var soft = renderBudget.softwareRenderer(gl), lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      return !soft;
+    } catch (e) { return false; }
   }
   var OFM_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
   var OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';   // the style's vector source
@@ -3662,7 +3724,7 @@
       var glMap=vectorMap=new maplibregl.Map({
         container:map.surface,style:style,center:[c.lng,c.lat],zoom:map.getZoom()-1,
         minZoom:8,maxZoom:18,maxPitch:VIEW3D_MAX_PITCH,renderWorldCopies:false,
-        pixelRatio:mapPixelRatio(),fadeDuration:0,maxTileCacheZoomLevels:4,attributionControl:false
+        pixelRatio:mapPixelRatio(),antialias:mapAntialias(),fadeDuration:0,maxTileCacheZoomLevels:4,attributionControl:false
       });
       // Give a suspended tab time to restore its context before dropping to tiles.
       var lostTimer;
@@ -11208,6 +11270,314 @@
   document.getElementById('perfToggle').onchange = function () { setPerf(this.checked); };
   if (store('sofia_perf_overlay') === '1') setPerf(true);
 
+  // ---------- 3D debug HUD: ?debug3d=1, or Shift+D while the 3D view is open ----------
+  // Baseline numbers for the tilted view, written into one <pre> four times a second: frame times, resolution and
+  // WebGL context, CPU time of the vehicle, number-overlay and building work, draw calls and triangles of each custom
+  // layer in the last frame, and cache sizes that show leaks. Its switches leave out one part of the scene at a time.
+  // Off, it measures nothing: the hooks in the layers read one flag, and the WebGL draw calls are wrapped only while
+  // the HUD is on. Measuring never allocates per frame: counters are typed arrays, swapped at each map frame.
+  // Guide: docs/3d-debug-hud.md.
+  var debug3d = (function () {
+    var P = { FACADES: 0, HOUSES: 1, LANDMARKS: 2, METRO: 3, ROADS: 4, TREES: 5, VEHICLES: 6, SHADOWS: 7, MAPLIBRE: 8 };
+    var PASS_NAMES = ['facades', 'houses', 'landmarks', 'metro-roofs', 'roads', 'trees', 'vehicles', 'shadows', 'maplibre'];
+    var C = { ADVANCE: 0, VEHICLES: 1, OVERLAY: 2, QUERY: 3, REBUILD: 4 };
+    var CPU_NAMES = ['advanceVehicles', 'buildVeh + setData', 'number overlay', 'building query', 'building rebuild'];
+    var NP = PASS_NAMES.length, NC = CPU_NAMES.length, RING = 120, TEXT_MS = 250, ANISOTROPY_DEFAULT = '0';   // 0: the façade layer's own default
+    // The isolation switches: [key, label, on by default]
+    var SWITCHES = [
+      ['extrusions', 'Base building extrusions', true],
+      ['facades', 'Textured walls', true],
+      ['houses', 'House models', true],
+      ['landmarks', 'Landmarks & metro roofs', true],
+      ['roads', 'Custom roads', true],
+      ['trees', 'Trees', true],
+      ['vehicles', '3D vehicle models', true],
+      ['vehData', '15 Hz vehicle setData', true],
+      ['overlay', 'Line-number overlay', true],
+      ['detail', 'Block detail (near)', true],
+      ['lockDpr', 'Lock DPR at max', false]
+    ];
+
+    // Read by the hooks in the layers and view.js. `anisotropy` 0 keeps the façade default.
+    var api = { P: P, C: C, active: false, vehData: true, overlay: true, roads: true, detail: true, anisotropy: 0 };
+    var shown = new Uint8Array(NP).fill(1);   // custom layers drawn (P index)
+    var current = P.MAPLIBRE;                 // the pass the next draw call belongs to
+    var accDraws = new Int32Array(NP), accTris = new Float64Array(NP), accInst = new Float64Array(NP);
+    var lastDraws = new Int32Array(NP), lastTris = new Float64Array(NP), lastInst = new Float64Array(NP);
+    var cpuMs = new Float64Array(NC), cpuN = new Int32Array(NC);
+    var ring = new Float32Array(RING), sorted = new Float32Array(RING), ringAt = 0, ringN = 0, lastTs = 0, lastText = 0;
+    var mapFrames = 0, raf = 0;
+    var view = null, gl = null, info = null, wrapped = null;   // view: what view.js passes to attach()
+    var live = [];   // the tagged layers currently in the map's style: { layer, pass }
+    var wanted = /[?&]debug3d=1(?:&|#|$)/.test(location.search);
+    var root = null, pre = null, boxes = {}, anisotropyBox = null;
+
+    // A custom layer's draw calls count for `pass`, and its switch can leave it out. The wrapper also keeps `live`,
+    // which shows whether closing 3D really removes the layers.
+    function tag(layer, pass) {
+      var render = layer.render, add = layer.onAdd, remove = layer.onRemove, entry = { layer: layer, pass: pass };
+      layer.render = function (g, matrix, options) {
+        if (!shown[pass]) return;
+        if (!api.active) { render.call(layer, g, matrix, options); return; }
+        current = pass;
+        try { render.call(layer, g, matrix, options); } finally { current = P.MAPLIBRE; }
+      };
+      layer.onAdd = function (map, g) {
+        live.push(entry);
+        if (add) add.call(layer, map, g);
+        if (!shown[pass] && layer.pauseMarks) layer.pauseMarks(true);   // added while its switch is off
+      };
+      layer.onRemove = function (map, g) {
+        var i = live.indexOf(entry);
+        if (i >= 0) live.splice(i, 1);
+        if (remove) remove.call(layer, map, g);
+      };
+      return layer;
+    }
+    // Sets the pass for the draw calls that follow and returns the previous one (shadows.js wraps its passes).
+    function swap(pass) { var before = current; current = pass; return before; }
+    function clock() { return api.active ? performance.now() : 0; }
+    function cpu(slot, t0) { if (t0) { cpuMs[slot] += performance.now() - t0; cpuN[slot]++; } }
+
+    // ---- counting draw calls (only while the HUD is on) ----
+    function count(mode, vertices, instances) {
+      var p = current;
+      accDraws[p]++;
+      if (instances >= 0) accInst[p] += instances; else instances = 1;
+      accTris[p] += (mode === 4 ? vertices / 3 : mode === 5 || mode === 6 ? Math.max(0, vertices - 2) : 0) * instances;
+    }
+    function wrapGl() {
+      if (wrapped || !gl) return;
+      wrapped = [];
+      function wrap(target, name, make) {
+        if (!target || typeof target[name] !== 'function') return;
+        var original = target[name];
+        wrapped.push([target, name, original, Object.prototype.hasOwnProperty.call(target, name)]);
+        target[name] = make(original);
+      }
+      wrap(gl, 'drawArrays', function (f) { return function (mode, first, n) { count(mode, n, -1); f.call(gl, mode, first, n); }; });
+      wrap(gl, 'drawElements', function (f) { return function (mode, n, type, offset) { count(mode, n, -1); f.call(gl, mode, n, type, offset); }; });
+      wrap(gl, 'drawArraysInstanced', function (f) { return function (mode, first, n, k) { count(mode, n, k); f.call(gl, mode, first, n, k); }; });
+      wrap(gl, 'drawElementsInstanced', function (f) { return function (mode, n, type, offset, k) { count(mode, n, k); f.call(gl, mode, n, type, offset, k); }; });
+      var angle = gl.drawArraysInstanced ? null : gl.getExtension('ANGLE_instanced_arrays');
+      wrap(angle, 'drawArraysInstancedANGLE', function (f) { return function (mode, first, n, k) { count(mode, n, k); f.call(angle, mode, first, n, k); }; });
+      // One multi-draw call counts as one draw with the triangles of all its ranges.
+      var multi = frustum.multi(gl);
+      wrap(multi, 'multiDrawArraysWEBGL', function (f) {
+        return function (mode, firsts, firstsOffset, counts, countsOffset, n) {
+          var vertices = 0;
+          for (var i = 0; i < n; i++) vertices += counts[countsOffset + i];
+          count(mode, vertices, -1);
+          f.call(multi, mode, firsts, firstsOffset, counts, countsOffset, n);
+        };
+      });
+    }
+    function unwrapGl() {
+      if (!wrapped) return;
+      wrapped.forEach(function (w) { if (w[3]) w[0][w[1]] = w[2]; else delete w[0][w[1]]; });
+      wrapped = null;
+    }
+    // The end of a map frame: its counts become "last frame" and the next frame starts from zero.
+    function onRender() {
+      mapFrames++;
+      for (var i = 0; i < NP; i++) {
+        lastDraws[i] = accDraws[i]; lastTris[i] = accTris[i]; lastInst[i] = accInst[i];
+        accDraws[i] = 0; accTris[i] = 0; accInst[i] = 0;
+      }
+    }
+    function tick(ts) {
+      raf = requestAnimationFrame(tick);
+      if (lastTs) { ring[ringAt] = ts - lastTs; ringAt = (ringAt + 1) % RING; if (ringN < RING) ringN++; }
+      lastTs = ts;
+      if (!lastText) lastText = ts;
+      else if (ts - lastText >= TEXT_MS) { write(ts - lastText); lastText = ts; }
+    }
+
+    // ---- the text ----
+    function pad(s, n) { return String(s).padEnd(n); }
+    function num(x, n) { return String(x).padStart(n); }
+    function short(x) { return x >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : x >= 1e4 ? Math.round(x / 1e3) + 'k' : String(Math.round(x)); }
+    function write(windowMs) {
+      var n = ringN, sum = 0, worst = 0, i;
+      for (i = 0; i < RING; i++) {
+        var d = i < n ? ring[i] : Infinity;
+        sorted[i] = d;
+        if (i < n) { sum += d; if (d > worst) worst = d; }
+      }
+      sorted.sort();
+      var avg = n ? sum / n : 0, p95 = n ? sorted[Math.floor(0.95 * (n - 1))] : 0, map3 = view.map;
+      var canvas = map3.getCanvas(), ratio = map3.getPixelRatio(), cap = renderBudget.level === 2 ? 0.75 : renderBudget.level === 1 ? 1 : 2;
+      var facades = live.filter(function (e) { return e.pass === P.FACADES; }), aniso = facades.length ? facades[0].layer.anisotropy() : 0;
+      var lines = [
+        '3D debug HUD · Shift+D closes',
+        'FPS ' + (avg ? (1000 / avg).toFixed(1) : '-') + ' · avg ' + avg.toFixed(2) + ' ms · p95 ' + p95.toFixed(1) + ' · max ' + worst.toFixed(1) + ' (' + n + ' frames)',
+        'map frames ' + Math.round(mapFrames * 1000 / windowMs) + '/s',
+        'DPR native ' + (window.devicePixelRatio || 1) + ' · map ' + ratio + ' · budget level ' + renderBudget.level + ' (cap ' + cap + '×' + (renderBudget.locked ? ', locked' : '') + ')',
+        'canvas ' + canvas.width + '×' + canvas.height + ' px for ' + canvas.clientWidth + '×' + canvas.clientHeight + ' CSS px',
+        info.version + ' · antialias ' + (info.antialias ? 'on' : 'off') + ' · multi-draw ' + (info.multiDraw ? 'yes' : 'no') +
+          ' · façade anisotropy ' + (info.anisotropyMax ? (aniso || '-') + ' / max ' + info.anisotropyMax : 'unsupported'),
+        '',
+        pad('CPU', 20) + num('ms/call', 8) + num('calls/s', 9) + num('ms/s', 7)
+      ];
+      for (i = 0; i < NC; i++) {
+        lines.push(pad(CPU_NAMES[i], 20) + num(cpuN[i] ? (cpuMs[i] / cpuN[i]).toFixed(2) : '-', 8) + num(Math.round(cpuN[i] * 1000 / windowMs), 9) + num((cpuMs[i] * 1000 / windowMs).toFixed(1), 7));
+        cpuMs[i] = 0; cpuN[i] = 0;
+      }
+      lines.push('', pad('GPU (last frame)', 20) + num('draws', 8) + num('triangles', 11) + num('instances', 11));
+      var draws = 0, tris = 0;
+      for (i = 0; i < NP; i++) {
+        lines.push(pad(PASS_NAMES[i], 20) + num(lastDraws[i], 8) + num(short(lastTris[i]), 11) + num(lastInst[i] ? short(lastInst[i]) : '', 11));
+        draws += lastDraws[i]; tris += lastTris[i];
+      }
+      lines.push(pad('total', 20) + num(draws, 8) + num(short(tris), 11));
+      var slots = 0, walled = 0, modelled = 0;
+      live.forEach(function (e) {
+        if (e.layer.slots) slots += e.layer.slots();
+        if (e.layer.walled) walled += e.layer.walled();
+        if (e.layer.modelled) modelled += e.layer.modelled();
+      });
+      var treeStats = trees.stats();
+      lines.push('', 'building slots ' + slots + ' · landmark layers ' + buildingMaterials.landmarkLayerCount(map3) + ' · custom layers ' + live.length,
+        'tree tiles ' + treeStats.tiles + ' · road tiles ' + (roadStore.available() ? roadStore.ready.length : '-'),
+        'extrusion left out: walled ' + walled + ' · modelled ' + modelled);
+      var lod = buildingLod(map3);
+      if (lod) {
+        var t = lod.triangles;
+        lines.push('LOD near ' + lod.counts[0] + ' · middle ' + lod.counts[1] + ' · far ' + lod.counts[2] + ' · past ' + lod.counts[3] +
+            ' · radii ' + lod.near + '/' + lod.mid + ' m · step ' + lod.step,
+          'LOD triangles near ' + short(t.walls[0] + t.houses) + ' · middle ' + short(t.walls[1]) +
+            ' · estimate ' + short(lod.estimate[0] + lod.estimate[1]) + ' / ' + short(BUILDING_TRIANGLE_BUDGET));
+      }
+      mapFrames = 0;
+      pre.textContent = lines.join('\n');
+    }
+
+    // ---- switches ----
+    // Walls and houses mark the buildings they draw so the extrusion leaves them out (building-view.js). While a
+    // switch stops one of them drawing, its marks are cleared, so those buildings show their plain extrusion.
+    function pauseMarks(pass, off) {
+      for (var i = 0; i < live.length; i++) if (live[i].pass === pass && live[i].layer.pauseMarks) live[i].layer.pauseMarks(off);
+    }
+    function applySwitch(key, on) {
+      if (key === 'extrusions') { buildingMaterials.setExtrusionsShown(on); if (view) view.applyBuildings(); }
+      else if (key === 'facades') { shown[P.FACADES] = on ? 1 : 0; pauseMarks(P.FACADES, !on); }
+      else if (key === 'houses') { shown[P.HOUSES] = on ? 1 : 0; pauseMarks(P.HOUSES, !on); }
+      else if (key === 'landmarks') shown[P.LANDMARKS] = shown[P.METRO] = on ? 1 : 0;
+      // Roads switch through the layer itself: it shows the flat street lines again while it is off.
+      else if (key === 'roads') { api.roads = on; if (view) view.roadsChanged(); }
+      else if (key === 'trees') shown[P.TREES] = on ? 1 : 0;
+      else if (key === 'vehicles') shown[P.VEHICLES] = on ? 1 : 0;
+      else if (key === 'vehData') { api.vehData = on; if (on && view) view.vehiclesChanged(); }
+      else if (key === 'overlay') api.overlay = on;
+      else if (key === 'detail') { if (api.detail !== on) { api.detail = on; for (var i = 0; i < live.length; i++) if (live[i].layer.redraw) live[i].layer.redraw(); } }
+      else if (key === 'lockDpr') renderBudget.lock(on);
+      if (view) view.map.triggerRepaint();
+    }
+    function applyAnisotropy() {
+      var v = anisotropyBox.value;
+      api.anisotropy = v === 'max' ? Infinity : +v;
+      if (view) view.map.triggerRepaint();
+    }
+    function applyAll() {
+      SWITCHES.forEach(function (s) { applySwitch(s[0], boxes[s[0]].checked); });
+      applyAnisotropy();
+    }
+    function resetAll() {
+      SWITCHES.forEach(function (s) { boxes[s[0]].checked = s[2]; });
+      anisotropyBox.value = ANISOTROPY_DEFAULT;
+      applyAll();
+      api.anisotropy = 0;
+    }
+    function build() {
+      if (root) return;
+      root = document.createElement('div');
+      root.className = 'd3hud';
+      root.setAttribute('role', 'region');
+      root.setAttribute('aria-label', '3D debug HUD');
+      var controls = document.createElement('div');
+      controls.className = 'd3hud-controls';
+      SWITCHES.forEach(function (s) {
+        var label = document.createElement('label'), box = document.createElement('input');
+        box.type = 'checkbox'; box.checked = s[2];
+        box.onchange = function () { applySwitch(s[0], box.checked); };
+        label.appendChild(box); label.appendChild(document.createTextNode(' ' + s[1]));
+        controls.appendChild(label);
+        boxes[s[0]] = box;
+      });
+      var label = document.createElement('label');
+      anisotropyBox = document.createElement('select');
+      [['0', 'Default'], ['1', '1x'], ['4', '4x'], ['max', 'Max']].forEach(function (o) {
+        var option = document.createElement('option');
+        option.value = o[0]; option.textContent = o[1];
+        anisotropyBox.appendChild(option);
+      });
+      anisotropyBox.value = ANISOTROPY_DEFAULT;
+      anisotropyBox.onchange = applyAnisotropy;
+      label.appendChild(document.createTextNode('Façade anisotropy '));
+      label.appendChild(anisotropyBox);
+      controls.appendChild(label);
+      pre = document.createElement('pre');
+      root.appendChild(controls);
+      root.appendChild(pre);
+      root.hidden = true;
+      document.body.appendChild(root);
+    }
+
+    // ---- on and off ----
+    function start() {
+      if (api.active || !view) return;
+      build();
+      ringN = ringAt = 0; lastTs = lastText = 0; mapFrames = 0;
+      cpuMs.fill(0); cpuN.fill(0);
+      wrapGl();
+      view.map.on('render', onRender);
+      api.active = true;
+      applyAll();
+      pre.textContent = '3D debug HUD · measuring…';
+      root.hidden = false;
+      raf = requestAnimationFrame(tick);
+    }
+    function stop() {
+      if (!api.active) return;
+      api.active = false;
+      cancelAnimationFrame(raf); raf = 0;
+      if (view) view.map.off('render', onRender);
+      unwrapGl();
+      current = P.MAPLIBRE;
+      root.hidden = true;
+    }
+    // view.js, once the 3D layers are in: { map, applyBuildings(), roadsChanged(), vehiclesChanged() }
+    function attach(v) {
+      view = v;
+      var canvas = v.map.getCanvas();
+      gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+      var attrs = gl && gl.getContextAttributes(), sharp = gl && gl.getExtension('EXT_texture_filter_anisotropic');
+      info = { version: typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? 'WebGL 2' : 'WebGL 1',
+        antialias: !!(attrs && attrs.antialias), multiDraw: !!(gl && frustum.multi(gl)),
+        anisotropyMax: sharp ? gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 0 };
+      if (wanted) start();
+    }
+    // 3D is closing. The switches keep their state for the next open while the HUD stays wanted; only the
+    // resolution lock reaches the flat map, so it is released here.
+    function detach() {
+      stop();
+      if (root) renderBudget.lock(false);
+      view = null; gl = null;
+    }
+    document.addEventListener('keydown', function (e) {
+      if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat || (e.key !== 'D' && e.key !== 'd')) return;
+      var target = e.target;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (!view) return;   // only while the 3D view is open
+      e.preventDefault();
+      wanted = !wanted;
+      if (wanted) start();
+      else { resetAll(); stop(); }
+    });
+
+    api.tag = tag; api.swap = swap; api.clock = clock; api.cpu = cpu; api.attach = attach; api.detach = detach;
+    return api;
+  })();
   // ---------- WebGL helpers shared by the 3D view's custom layers ----------
   // A linked program from vertex and fragment source. `attributes` (optional) fixes their locations 0, 1, 2…
   // before linking. Throws with the driver's log when a shader does not compile or the program does not link.
@@ -11576,19 +11946,24 @@
       'void main(){vec3 p=pos; p.xy-=reach*p.z; gl_Position=anchor+offsets*vec4(p.xy,0.,0.);}';
     var FRAGMENT = 'precision mediump float; uniform float strength; void main(){gl_FragColor=vec4(0.,0.,0.,strength);}';
     var on = true;   // the Shadows switch in the 3D menu
+    var outerPass = 0;   // the 3D debug HUD counts draws between begin() and end() as shadows
+    var painter = null;   // the MapLibre painter of the map that last asked for shadows (see end())
     function strength(map) {
+      if (map && map.painter) painter = map.painter;
       if (!on || !daylight.enabled() || (map && map.getTerrain && map.getTerrain())) return 0;
       var s = daylight.lighting().color[1] * 1.1;
       return s < 0.02 ? 0 : Math.min(0.42, s);
     }
     // East and south ground offset per unit of height, away from the light.
-    var KNEE = 1.5, LIMIT = 3;
+    // One array, refilled on every call: callers read it at once (frame loops call this several times a frame).
+    var KNEE = 1.5, LIMIT = 3, reachOut = new Float32Array(2);
     function reach() {
       var d = daylight.lighting().dir, flat = Math.hypot(d[0], d[1]);
-      if (!flat) return [0, 0];
+      if (!flat) { reachOut[0] = reachOut[1] = 0; return reachOut; }
       var raw = flat / Math.max(d[2], 1e-3);
       var len = raw <= KNEE ? raw : KNEE + (LIMIT - KNEE) * (1 - Math.exp(-(raw - KNEE) / (LIMIT - KNEE)));
-      return [d[0] / flat * len, d[1] / flat * len];
+      reachOut[0] = d[0] / flat * len; reachOut[1] = d[1] / flat * len;
+      return reachOut;
     }
     function compile(gl) {
       var program = glProgram(gl, VERTEX, FRAGMENT);
@@ -11598,15 +11973,23 @@
     }
     // Begin and end a shadow pass: blending, a clean stencil, no depth writes.
     function begin(gl) {
+      outerPass = debug3d.swap(debug3d.P.SHADOWS);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false); gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
       gl.enable(gl.STENCIL_TEST); gl.stencilMask(0xFF); gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
       gl.stencilFunc(gl.EQUAL, 0, 0xFF); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
     }
+    // MapLibre clips fill and line layers to their tiles with stencil masks that it draws once and reuses for the
+    // next layer of the same source (painter.currentStencilSource). This pass cleared the stencil and wrote its own
+    // counts, so it clears the stencil again and makes MapLibre draw fresh masks for the next clipped layer.
+    // Without that a line or fill layer drawn after a shadowing custom layer could be clipped away or leak past its tile.
     function end(gl) {
-      gl.disable(gl.STENCIL_TEST); gl.stencilMask(0xFF); gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.stencilMask(0xFF); gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
+      if (painter) painter.currentStencilSource = undefined;
+      gl.disable(gl.STENCIL_TEST); gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.depthMask(true);
+      debug3d.swap(outerPass);
     }
     // Draw one layer's buffer (already bound) as shadows. `draw` issues the layer's drawArrays calls.
     function pass(gl, sp, map, anchor, offsets, stride, draw) {
@@ -11634,6 +12017,52 @@
   var buildingViews = new WeakMap();
   var BUILDING_QUERY_PAD = 0.3;        // extra margin on each side, as a share of the longer screen edge
   var BUILDING_QUERY_INTERVAL = 200;   // ms between queries while the camera keeps leaving the margin
+  // Levels of detail by ground distance from the camera (docs/rendering-performance.md):
+  //   band 0, near: house models and block detail (plinth, cornice, parapet, balconies), from MapLibre zoom 15.5
+  //   band 1, middle: textured walls on the extrusion's flat roof
+  //   band 2, far, and band 3 past the detail radius: MapLibre's own untextured extrusion, nothing built here
+  // A building keeps its band until it is LOD_HYSTERESIS_M past a boundary. Walking out from the camera, buildings
+  // that would push the estimated triangles past BUILDING_TRIANGLE_BUDGET drop a band, and a frame-time governor
+  // shrinks the near and middle radii under load (like road-store.js).
+  var BUILDING_DETAIL_RADIUS_M = 2400, LOD_NEAR_M = 550, LOD_MID_M = 1500, LOD_HYSTERESIS_M = 75, LOD_NEAR_ZOOM = 15.5;
+  var BUILDING_TRIANGLE_BUDGET = 300000;
+  var LOD_SCALE = [1, 0.85, 0.7, 0.55, 0.45];
+  var LOD_REBAND_M = 60;   // the camera moved this far on the ground: bands are worked out again (each change rebuilds)
+  // Estimated triangles of one building in band 0 and band 1 (walls: 2 a wall; block detail: about 16 more a wall,
+  // and up to 160 balconies of 14).
+  function lodCost(f, band) {
+    if (band >= 2) return 0;
+    if (band === 1) return 2 * f.lod.edges;
+    var floors = Math.max(0, Math.round(f.lod.height / 3.2) - 2);
+    return 18 * f.lod.edges + 14 * Math.min(160, Math.floor(f.lod.perimeter / 3.4 / 2) * floors);
+  }
+  // The frame-time governor: two seconds in a row whose frames' p95 is above 20 ms take a step down, three below
+  // 18 ms a step back (a 60 Hz display never goes below 16.7 ms, so a lower mark would never recover). Each step moves many buildings to another band, which costs a rebuild, so it reacts slowly.
+  function lodGovernor() {
+    var samples = new Float32Array(120), scratch = new Float32Array(120), count = 0, last = 0, windowAt = 0, step = 0, slow = 0, fast = 0;
+    return {
+      frame: function (now) {
+        var dt = now - last;
+        last = now;
+        if (dt > 0 && dt < 250 && count < samples.length) samples[count++] = dt;
+        if (!windowAt) windowAt = now;
+        if (now - windowAt < 1000) return false;
+        var before = step;
+        if (count >= 20) {
+          for (var i = 0; i < count; i++) scratch[i] = samples[i];
+          for (var j = count; j < scratch.length; j++) scratch[j] = Infinity;
+          scratch.sort();
+          var p95 = scratch[Math.min(count - 1, Math.floor(count * 0.95))];
+          if (p95 > 20) { fast = 0; if (++slow >= 2 && step < LOD_SCALE.length - 1) { step++; slow = 0; } }
+          else if (p95 < 18) { slow = 0; if (++fast >= 3 && step > 0) { step--; fast = 0; } }
+          else slow = fast = 0;
+        }
+        count = 0; windowAt = now;
+        return step !== before;
+      },
+      step: function () { return step; }
+    };
+  }
 
   function mercatorX(lng) { return (lng + 180) / 360; }
   function mercatorY(lat) {
@@ -11676,6 +12105,8 @@
     var slots = new Map(), used = 0, capacity = 0, holes = 0, stale = false, blank = new Float32Array(0), version = 0;
     return {
       count: function () { return used / stride; },
+      // Buildings held, written or blank-pending (the 3D debug HUD's cache check).
+      slots: function () { return slots.size; },
       // Changes whenever a building is written, blanked or the buffer rewritten.
       version: function () { return version; },
       // fn(first vertex, vertex count, box [x0, y0, z0, x1, y1, z1]) for each building, in buffer order.
@@ -11724,6 +12155,37 @@
     };
   }
 
+  // One feature-state flag ('walled' or 'modelled') on the buildings a layer currently draws. The material
+  // extrusion (building-materials.js) reads it to leave out what the layer already covers. sync() sets the flag
+  // on new ids and clears it from ids that left; clear() releases them all (layer removed or asleep).
+  function buildingMarks(sourceId, flag) {
+    var marked = new Set(), on = {}, off = {};
+    on[flag] = true; off[flag] = false;
+    function set(map, id, state) {
+      try { map.setFeatureState({ source: sourceId, sourceLayer: 'building', id: id }, state); } catch (e) {}
+    }
+    return {
+      sync: function (map, ids) {
+        if (!map.getSource(sourceId)) { marked = new Set(); return; }
+        ids.forEach(function (id) { if (!marked.has(id)) set(map, id, on); });
+        marked.forEach(function (id) { if (!ids.has(id)) set(map, id, off); });
+        marked = ids;
+      },
+      clear: function (map) {
+        if (marked.size && map && map.getSource(sourceId)) marked.forEach(function (id) { set(map, id, off); });
+        marked = new Set();
+      },
+      size: function () { return marked.size; }
+    };
+  }
+
+  // The bands of the map's busiest building view, for the 3D debug HUD (null before any query).
+  function buildingLod(map) {
+    var views = buildingViews.get(map), best = null;
+    if (views) views.forEach(function (v) { if (!best || v.features.length > best.features.length) best = v; });
+    return best && best.lod;
+  }
+
   function buildingView(map, layerId) {
     var views = buildingViews.get(map);
     if (!views) buildingViews.set(map, views = new Map());
@@ -11738,8 +12200,17 @@
       var focal = h / 2 / Math.tan(fov / 2);
       // Screen distance from the centre up to the horizon. The padded top edge stays below it.
       var horizon = pitch > 0.01 ? focal / Math.tan(pitch) : Infinity;
-      var top = Math.max(0, Math.min(pad, (horizon - h / 2) / 2));
-      view.features = map.queryRenderedFeatures([[-pad, -top], [w + pad, h + pad]], { layers: [layerId] });
+      var top = pitch > Math.PI / 4 ? 0 : Math.max(0, Math.min(pad, (horizon - h / 2) / 2));   // steep: no band above the screen
+      // Nothing past the detail radius: the screen row where the ground is that far from the camera (rows above it
+      // look farther away). `ahead` is the distance in screen pixels at the centre's scale, from the centre on.
+      var centre = map.getCenter(), worldPx = 512 * Math.pow(2, map.getZoom());
+      var metrePx = worldPx / (2 * Math.PI * MERCATOR_EARTH_RADIUS_M * Math.cos(centre.lat * Math.PI / 180));
+      var ahead = BUILDING_DETAIL_RADIUS_M * metrePx - focal * Math.sin(pitch), y0 = -top;
+      if (pitch > 0.01) y0 = Math.max(y0, ahead <= 0 ? h / 2 : h / 2 - ahead * focal * Math.cos(pitch) / (focal + ahead * Math.sin(pitch)));
+      view.features = y0 < h + pad ? map.queryRenderedFeatures([[-pad, y0], [w + pad, h + pad]], { layers: [layerId] }) : [];
+      measure(view.features);
+      view.queryTop = y0;
+      bands(true);
       view.version++;
 
       // Ground points under the screen corners and centre. Their later screen positions
@@ -11759,6 +12230,78 @@
       });
     }
 
+    // Each feature's middle (Mercator), walls, perimeter and height, for its band and its cost.
+    function measure(features) {
+      for (var i = 0; i < features.length; i++) {
+        var f = features[i], g = f.geometry, rings = g.type === 'Polygon' ? g.coordinates : g.type === 'MultiPolygon' ? g.coordinates[0] : null;
+        if (!rings || !rings[0] || !rings[0].length) { f.lod = { x: NaN, y: NaN, edges: 0, perimeter: 0, height: 0, key: '' }; continue; }
+        var ring = rings[0], x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, edges = 0, perimeter = 0;
+        var east = M_PER_DEG * Math.cos(ring[0][1] * Math.PI / 180);
+        for (var r = 0; r < rings.length; r++) edges += Math.max(0, rings[r].length - 1);
+        for (var k = 0; k < ring.length; k++) {
+          var p = ring[k];
+          if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+          if (k) perimeter += Math.hypot((p[0] - ring[k - 1][0]) * east, (p[1] - ring[k - 1][1]) * M_PER_DEG);
+        }
+        f.lod = { x: mercatorX((x0 + x1) / 2), y: mercatorY((y0 + y1) / 2), edges: edges, perimeter: perimeter,
+          height: Number(f.properties.render_height) || 0, key: f.id != null ? f.id : ring[0][0] + ',' + ring[0][1] };
+      }
+    }
+    // The camera's foot on the ground, in Mercator units.
+    function eyeGround() {
+      var c = map.getCenter(), pitch = map.getPitch() * Math.PI / 180, bearing = map.getBearing() * Math.PI / 180;
+      var h = map.getCanvas().clientHeight || 600, fov = (map.transform && map.transform.fov || 36.87) * Math.PI / 180;
+      var back = h / 2 / Math.tan(fov / 2) * Math.sin(pitch) / (512 * Math.pow(2, map.getZoom()));
+      eye.x = mercatorX(c.lng) - Math.sin(bearing) * back; eye.y = mercatorY(c.lat) + Math.cos(bearing) * back;
+      eye.metre = 1 / (2 * Math.PI * MERCATOR_EARTH_RADIUS_M * Math.cos(c.lat * Math.PI / 180));
+      return eye;
+    }
+    // Gives every feature its band (lod.band). Returns whether any building changed band.
+    var eye = { x: 0, y: 0, metre: 1 }, bandedAt = { x: NaN, y: NaN, zoom: NaN, step: -1 }, held = new Map(), order = [];
+    function bands(force) {
+      var features = view.features, zoom = map.getZoom(), step = governor.step();
+      eyeGround();
+      if (!force && Math.hypot(eye.x - bandedAt.x, eye.y - bandedAt.y) / eye.metre < LOD_REBAND_M &&
+          (zoom >= LOD_NEAR_ZOOM) === (bandedAt.zoom >= LOD_NEAR_ZOOM) && step === bandedAt.step) return false;
+      bandedAt.x = eye.x; bandedAt.y = eye.y; bandedAt.zoom = zoom; bandedAt.step = step;
+      var scale = LOD_SCALE[step], near = zoom >= LOD_NEAR_ZOOM ? LOD_NEAR_M * scale : -Infinity, mid = LOD_MID_M * scale;
+      var limits = [near, mid, BUILDING_DETAIL_RADIUS_M], i, changed = false, spent = 0, stats = view.lod;
+      stats.counts[0] = stats.counts[1] = stats.counts[2] = stats.counts[3] = 0; stats.estimate[0] = stats.estimate[1] = 0;
+      order.length = features.length;
+      for (i = 0; i < features.length; i++) {
+        var lod = features[i].lod;
+        lod.distance = Math.hypot(lod.x - eye.x, lod.y - eye.y) / eye.metre;
+        order[i] = features[i];
+      }
+      order.sort(function (a, b) { return a.lod.distance - b.lod.distance || 0; });
+      var given = new Map();
+      for (i = 0; i < order.length; i++) {
+        var f = order[i], d = f.lod.distance, band;
+        if (!(d === d)) band = 3;
+        else if (given.has(f.lod.key)) band = given.get(f.lod.key);   // another piece of the same building
+        else {
+          band = d < limits[0] ? 0 : d < limits[1] ? 1 : d < limits[2] ? 2 : 3;
+          var before = held.get(f.lod.key);
+          if (before !== undefined && before !== band) {
+            // stay in the old band until LOD_HYSTERESIS_M past the boundary between them
+            var edge = limits[Math.min(before, band)];
+            if (Math.abs(d - edge) < LOD_HYSTERESIS_M) band = before;
+          }
+          while (band < 2 && spent + lodCost(f, band) > BUILDING_TRIANGLE_BUDGET) band++;
+          spent += lodCost(f, band);
+          if (band < 2) stats.estimate[band] += lodCost(f, band);
+          if (before !== band) changed = true;
+          given.set(f.lod.key, band);
+        }
+        f.lod.band = band;
+        stats.counts[band]++;
+      }
+      held = given;
+      order.length = 0;
+      stats.near = near > 0 ? Math.round(near) : 0; stats.mid = Math.round(mid); stats.step = step;
+      return changed;
+    }
+
     function covered() {
       if (!anchors || Math.abs(map.getZoom() - zoom) > 0.5) return false;
       return anchors.every(function (a) {
@@ -11767,17 +12310,29 @@
       });
     }
 
+    var governor = lodGovernor();
     var view = {
-      features: [], version: 0, queriedAt: -Infinity,
+      features: [], version: 0, queriedAt: -Infinity, queryTop: 0,
+      // band counts (0-3), estimated triangles of bands 0 and 1, the radii in metres and the governor step;
+      // `triangles` holds what the wall and house layers actually built per band (3D debug HUD)
+      lod: { counts: [0, 0, 0, 0], estimate: [0, 0], near: 0, mid: 0, step: 0, triangles: { walls: [0, 0], houses: 0 } },
+      // A feature's band (from this view's features): 0 near, 1 middle, 2 far, 3 past the detail radius.
+      bandOf: function (f) { return f.lod && f.lod.band !== undefined ? f.lod.band : 1; },
       invalidate: function () { stale = true; },
       cameraMoved: function () { moved = true; },
       // Returns the version of `features`, querying again first when it is due.
       refresh: function (now) {
+        var stepped = governor.frame(now);
         if (moved && !stale) stale = !covered();
         moved = false;
-        if (!stale) return view.version;
+        if (!stale) {
+          if ((stepped || view.features.length) && bands(stepped)) view.version++;   // the camera crossed band edges
+          return view.version;
+        }
         if (now - queried < BUILDING_QUERY_INTERVAL) { map.triggerRepaint(); return view.version; }
+        var t0 = debug3d.clock();
         query();
+        debug3d.cpu(debug3d.C.QUERY, t0);
         stale = false; queried = view.queriedAt = now;
         return view.version;
       }
@@ -13307,8 +13862,12 @@
     // Builders in other files (monument-models.js) register here; meshes are built on first use.
     function define(kind, builder) { builders[kind] = builder; }
     // The fixed-model layer reports its projection each frame it draws, and asks which sites are moving and how.
-    var lastFrame = null;
-    function frame(matrix, map) { lastFrame = { matrix: Float64Array.from(matrix), at: performance.now(), map: map }; }
+    // The last frame's camera, for picking and placing the lift-off card (landmark-lift.js): one object, refilled.
+    var lastFrame = null, frameMatrix = new Float64Array(16);
+    function frame(matrix, map) {
+      if (!lastFrame) lastFrame = { matrix: frameMatrix, at: 0, map: null };
+      frameMatrix.set(matrix); lastFrame.at = performance.now(); lastFrame.map = map;
+    }
     return { suffix: '-landmarks', minZoom: 12, visible: visible, vertices: vertices, filter: filter, mesh: mesh, sites: landmarkSites, define: define,
       frame: frame, lastFrame: function () { return lastFrame; }, shown: function () { return shownNow; },
       liftLayers: [],   // ids of the layers that draw lifted models over everything (building-materials.js)
@@ -14539,11 +15098,12 @@
   // `canopy` is a fixed-model source (metro roofs, landmarks): { suffix, minZoom, visible(bounds), vertices(map, origin, visible) }.
   // A source with awake() decides for itself whether it is drawn; the others follow the building layer's visibility.
   function bulgarianHouseLayer(materialLayer, sourceId, canopy) {
-    var map, program, buffer, matrixLoc, anchorLoc, spinLoc, raiseLoc, position, color, normal, emitLoc, lightLocs, shadowProgram, origin;
+    var map, program, buffer, matrixLoc, anchorLoc, spinLoc, raiseLoc, position, color, normal, emitLoc, lightLocs, shadowProgram, origin, attribs=[];
     var anchorBuf=new Float32Array(4), offsetsBuf=new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
     var ranges = null;   // fixed models: where each site sits in the buffer (landmarks.js), for turning one alone
-    var dirty=true, count=0, lastBuild=0, terrain, view, built=-1, asleep=false;
+    var dirty=true, count=0, lastBuild=0, terrain, view, built=-1, asleep=false, marksPaused=false;
     var previousKeys = null, meshCache = new Map(), batch = buildingBuffer(10);
+    var marks = canopy ? null : buildingMarks(sourceId, 'modelled');   // their extrusion boxes are left out (building-materials.js)
     // What is in view (frustum.js): houses from the building buffer; fixed models per site (landmarks.js ranges) or,
     // without ranges (metro roofs), the whole upload as one piece.
     var inView = frustum.pieces(1.15), sites = [], uploads = 0;
@@ -14582,6 +15142,7 @@
       view.features.forEach(function(f){
         var material=f.properties.material;
         if ((material!=='green' && material!=='purple') || usedIds.has(f.id)) return;
+        if (view.bandOf(f)!==0) return;   // near footprints only (building-view.js); farther ones get walls
         var shape=f.geometry, polygons=shape.type==='Polygon' ? [shape.coordinates] : shape.coordinates;
         var key=f.id+'/'+f.properties.render_height+'/'+f.properties.render_min_height+'/'+polygons.map(footprintKey).join('|');
         if (!meshCache.has(key)) {
@@ -14596,6 +15157,11 @@
       previousKeys=seen;
       meshCache.forEach(function(_,key){if (!seen.has(key)) meshCache.delete(key);});
       batch.sync(gl,drawn,function(key){return meshCache.get(key);});
+      var houseTriangles=0;
+      drawn.forEach(function(key){houseTriangles+=meshCache.get(key).length/30;});   // 10 floats a corner
+      view.lod.triangles.houses=houseTriangles;
+      usedIds.delete(undefined); usedIds.delete(null);
+      if (!marksPaused) marks.sync(map,usedIds);
       count=batch.count();
       return null;
     }
@@ -14607,16 +15173,29 @@
       gl.uniformMatrix4fv(matrixLoc,false,glOffsets(matrix,origin.unit,offsetsBuf));
       var light=daylight.lighting();
       gl.uniform3fv(lightLocs[0],light.dir);gl.uniform3fv(lightLocs[1],light.color);gl.uniform3fv(lightLocs[2],light.ambient);gl.uniform1f(lightLocs[3],light.lit);
-      [position,color,normal,emitLoc].forEach(function(a){gl.enableVertexAttribArray(a);});
+      for (var i=0;i<attribs.length;i++) gl.enableVertexAttribArray(attribs[i]);
       gl.vertexAttribPointer(position,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(color,3,gl.FLOAT,false,40,12);
       gl.vertexAttribPointer(normal,3,gl.FLOAT,false,40,24);gl.vertexAttribPointer(emitLoc,1,gl.FLOAT,false,40,36);
       return anchor;
     }
     // Fixed models that are moving (landmark-lift.js): their buffer range and pose, in buffer order.
+    // Nearly every frame nothing moves: then the same empty list comes back, so a frame allocates nothing.
+    var NONE_MOVING=[];
     function movingList(){
-      var moving=[], poses=canopy && canopy.poses ? canopy.poses() : null;
-      if (poses && ranges) poses.forEach(function(pose,i){var r=ranges.get(i); if(r) moving.push({r:r,pose:pose});});
-      return moving.sort(function(a,b){return a.r.first-b.r.first;});
+      var poses=canopy && canopy.poses ? canopy.poses() : null;
+      if (!poses || !ranges) return NONE_MOVING;
+      var moving=[];
+      poses.forEach(function(pose,i){var r=ranges.get(i); if(r) moving.push({r:r,pose:pose});});
+      return moving.length ? moving.sort(function(a,b){return a.r.first-b.r.first;}) : NONE_MOVING;
+    }
+    // This frame's draw of the models standing still, kept as one function (render() sets what it draws).
+    var stillGl=null, stillShown=null, stillMoving=NONE_MOVING;
+    function drawStillRange(first,n){ stillGl.drawArrays(stillGl.TRIANGLES,first,n); }
+    function drawStill(){
+      if (stillShown) { frustum.draw(stillGl,stillShown); return; }
+      var at=0;
+      for (var i=0;i<stillMoving.length;i++) { var r=stillMoving[i].r; if (r.first>at) drawStillRange(at,r.first-at); at=r.first+r.count; }
+      if (count>at) drawStillRange(at,count-at);
     }
     function drawPoses(gl,moving){
       moving.forEach(function(m){
@@ -14640,9 +15219,13 @@
         gl.depthMask(true);gl.clearDepth(1);gl.clear(gl.DEPTH_BUFFER_BIT);
         begin(gl,matrix);
         drawPoses(gl,moving);
-        [position,color,normal,emitLoc].forEach(function(a){gl.disableVertexAttribArray(a);});
+        for (var i=0;i<attribs.length;i++) gl.disableVertexAttribArray(attribs[i]);
       },
       refresh:function(){dirty=true;},   // the fixed-model source changed what it shows
+      slots:function(){return canopy ? 0 : batch.slots();},
+      modelled:function(){return marks ? marks.size() : 0;},   // houses held in the buffer (3D debug HUD)
+      // The 3D debug HUD stops drawing the houses: their footprints get the extrusion box back until it resumes.
+      pauseMarks:function(off){ if (!marks) return; marksPaused=off; if (off) marks.clear(map); else { previousKeys=null; dirty=true; if (map) map.triggerRepaint(); } },
       onAdd:function(owner,gl){
         map=owner;
         if (!canopy) { view=buildingView(map,materialLayer); view.invalidate(); }
@@ -14651,6 +15234,7 @@
         program=glProgram(gl,'attribute vec3 pos,rgb,nrm; attribute float emit; uniform vec4 anchor,spin; uniform vec3 raise; uniform mat4 offsetMatrix; uniform vec3 sunDir,sunColor,ambient; varying vec3 tint; varying float lampOn; mat2 turn(){return mat2(spin.z,spin.w,-spin.w,spin.z);} void main(){vec3 p=vec3(spin.xy+turn()*(pos.xy-spin.xy)*raise.z,raise.x+(pos.z-raise.x)*raise.z+raise.y);vec3 n=vec3(turn()*nrm.xy,nrm.z);gl_Position=anchor+offsetMatrix*vec4(p,0.0);tint=rgb*(ambient+sunColor*max(dot(n,sunDir),0.0));lampOn=emit;}',
           'precision mediump float; varying vec3 tint; varying float lampOn; uniform float lit; void main(){float on=step(0.001,lampOn)*step(lampOn,lit);gl_FragColor=vec4(mix(tint,vec3(1.0,0.76,0.42)*(0.7+0.5*fract(lampOn*57.3)),0.9*on),1.0);}');
         position=gl.getAttribLocation(program,'pos');color=gl.getAttribLocation(program,'rgb');normal=gl.getAttribLocation(program,'nrm');emitLoc=gl.getAttribLocation(program,'emit');
+        attribs=[position,color,normal,emitLoc];
         lightLocs=['sunDir','sunColor','ambient','lit'].map(function(k){return gl.getUniformLocation(program,k);});
         matrixLoc=gl.getUniformLocation(program,'offsetMatrix');anchorLoc=gl.getUniformLocation(program,'anchor');
         spinLoc=gl.getUniformLocation(program,'spin');raiseLoc=gl.getUniformLocation(program,'raise');
@@ -14661,6 +15245,7 @@
       render:function(gl,matrix){
         if (canopy && canopy.frame) canopy.frame(matrix, map);
         if(map.getZoom()<(canopy ? canopy.minZoom : HOUSE_MIN_ZOOM) || (canopy && canopy.awake ? !canopy.awake() : map.getLayoutProperty(materialLayer,'visibility')==='none')){
+          if (!asleep && marks) { marks.clear(map); previousKeys=null; }   // the boxes come back; waking marks them again
           asleep=true;return;
         }
         if (asleep) { asleep=false; dirty=true; if (view) view.invalidate(); }
@@ -14672,7 +15257,9 @@
         var free = !view || now-view.queriedAt>=30;   // walls take the frame after a query
         if((due && free && now-lastBuild>200) || terrain!==currentTerrain){
           if (terrain!==currentTerrain) resetGeometry();
+          var t0 = canopy ? 0 : debug3d.clock();
           var data = rebuild(gl);
+          debug3d.cpu(debug3d.C.REBUILD,t0);
           if (data !== null) {
             count = data.length / 10;
             ranges = data.ranges || null;
@@ -14689,17 +15276,17 @@
         if (shown && moving.length) shown=inView.without(shown,moving.map(function(m){return m.r;}));
         // Moving models (a lifted landmark) are left out here: the layer on top of the style draws them (drawMoving).
         // Without that layer they are drawn here, each with its own turn and rise.
-        function still(draw){var at=0;moving.forEach(function(m){if(m.r.first>at)draw(at,m.r.first-at);at=m.r.first+m.r.count;});if(count>at)draw(at,count-at);}
-        function drawStill(){ if (shown) frustum.draw(gl,shown); else still(function(first,n){gl.drawArrays(gl.TRIANGLES,first,n);}); }
+        stillGl=gl; stillShown=shown; stillMoving=moving;
         gl.uniform4f(spinLoc,0,0,1,0);gl.uniform3f(raiseLoc,0,0,1);
         drawStill();
         if (!overlaid) drawPoses(gl,moving);
-        [position,color,normal,emitLoc].forEach(function(a){gl.disableVertexAttribArray(a);});
+        for (var i=0;i<attribs.length;i++) gl.disableVertexAttribArray(attribs[i]);
         // a model in the air casts no ground shadow here
         shadows.pass(gl,shadowProgram,map,anchor,offsetsBuf,40,drawStill);
       },
       onRemove:function(owner,gl){
         owner.off('move',moved);owner.off('resize',resized);owner.off('sourcedata',sourceChanged);owner.off('terrain',resetGeometry);
+        if (marks) marks.clear(owner);
         gl.deleteBuffer(buffer);gl.deleteProgram(program);if(shadowProgram)gl.deleteProgram(shadowProgram.program);
       }
     };
@@ -14708,21 +15295,23 @@
   // window bays wide: a ground floor, two repeating middle floors and a top floor with its
   // cornice or parapet. Wall pixels are grey detail at alpha 255 and take the building's tint
   // in the shader. Glass, frames and doors keep their own colour at alpha 0.
+  // The painters draw in design units, CELL per bay and per floor. The sheets hold SCALE pixels per unit (256 × 128 per
+  // floor since 2026-12-14), then get soft edges and a faint, slow variation of the wall shade (finish()).
   var facadeStyles = (function () {
-    var CELL = 64;
+    var CELL = 64, SCALE = 2;
     var WHITE = [232, 229, 222], DARK = [62, 64, 68], GLASS = [74, 86, 100];
     var CONCRETE = [204, 199, 189], IRON = [58, 58, 60];
 
     function sheet(floors) {
-      var image = new ImageData(2 * CELL, floors * CELL), data = image.data, w = image.width, h = image.height;
+      var image = new ImageData(2 * CELL * SCALE, floors * CELL * SCALE), data = image.data, w = image.width, h = image.height;
       return {
         image: image, floors: floors,
-        // A rectangle clipped to cell (bay, floor), measured from the cell's bottom-left corner.
+        // A rectangle clipped to cell (bay, floor), measured in design units from the cell's bottom-left corner.
         // Row 0 of the image is the bottom of the wall, matching the wall's v coordinate.
         box: function (bay, floor, x, y, bw, bh, paint, alpha) {
           var wall = typeof paint === 'number';
-          var x0 = bay * CELL + Math.max(0, x), x1 = bay * CELL + Math.min(CELL, x + bw);
-          var y0 = floor * CELL + Math.max(0, y), y1 = floor * CELL + Math.min(CELL, y + bh);
+          var x0 = Math.round((bay * CELL + Math.max(0, x)) * SCALE), x1 = Math.round((bay * CELL + Math.min(CELL, x + bw)) * SCALE);
+          var y0 = Math.round((floor * CELL + Math.max(0, y)) * SCALE), y1 = Math.round((floor * CELL + Math.min(CELL, y + bh)) * SCALE);
           for (var py = y0; py < y1; py++) {
             for (var px = x0; px < x1; px++) {
               var o = (py * w + px) * 4;
@@ -14741,8 +15330,64 @@
               data[o] += n; data[o + 1] += n; data[o + 2] += n;
             }
           }
+        },
+        // Soft edges, then the grain and a slow variation of the wall shade. The middle sheet repeats upward.
+        finish: function (amount, seed) {
+          soften(data, w, h, floors > 1);
+          this.grain(amount);
+          vary(data, w, h, seed);
         }
       };
+    }
+    // Every edge is painted on whole pixels. Blending each pixel half-and-half with a 3 × 3 blur of itself softens
+    // the edges by about half a pixel, as an anti-aliased drawing would. Sheets wrap sideways (bays repeat).
+    function soften(data, w, h, wrapUp) {
+      var a = new Uint8ClampedArray(data), b = new Uint8Array(data.length), row = w * 4, x, y, o, l, r, end;
+      for (y = 0; y < h; y++) {
+        var start = y * row;
+        end = start + row;
+        for (o = start; o < end; o++) {
+          l = o - 4 < start ? o - 4 + row : o - 4;   // the neighbours of the same channel, wrapping at the sides
+          r = o + 4 >= end ? o + 4 - row : o + 4;
+          b[o] = (a[l] + 2 * a[o] + a[r] + 2) >> 2;
+        }
+      }
+      for (y = 0; y < h; y++) {
+        var up = (y < h - 1 ? y + 1 : wrapUp ? 0 : h - 1) * row - y * row, down = (y ? y - 1 : wrapUp ? h - 1 : 0) * row - y * row;
+        end = (y + 1) * row;
+        for (o = y * row; o < end; o++) data[o] = (a[o] + ((b[o + down] + 2 * b[o] + b[o + up] + 2) >> 2) + 1) >> 1;
+      }
+    }
+    // A faint, slow change of the wall shade (two octaves of value noise, 8 and 32 design units across, at most
+    // about ±6 grey levels), so a large wall is not one flat tint. The noise repeats with the sheet, so bays and
+    // floors still join without a seam. Glass and frames (alpha 0) keep their colour.
+    function vary(data, w, h, seed) {
+      var field = new Float32Array(w * h);
+      [[8 * SCALE, 3.5, 1], [32 * SCALE, 2.5, 2]].forEach(function (o) { octave(field, w, h, o[0], o[1], seed, o[2]); });
+      for (var p = 0, o = 0; p < field.length; p++, o += 4) {
+        var a = data[o + 3];
+        if (!a) continue;
+        var n = Math.round(field[p] * a / 255);
+        data[o] += n; data[o + 1] += n; data[o + 2] += n;
+      }
+    }
+    // One octave of smooth value noise added into field: a lattice `size` pixels apart that wraps with the sheet,
+    // interpolated across each row first (columns), then along the row.
+    function octave(field, w, h, size, amp, seed, salt) {
+      var nx = Math.max(1, Math.round(w / size)), ny = Math.max(1, Math.round(h / size)), i, j, x, y;
+      var lattice = new Float32Array(nx * ny), column = new Float32Array(nx);
+      for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) lattice[j * nx + i] = (noise(i + 131 * seed + salt, j + 17 * salt) - 0.5) * 2 * amp;
+      var left = new Int32Array(w), right = new Int32Array(w), along = new Float32Array(w);
+      for (x = 0; x < w; x++) {
+        var fx = x * nx / w, k = Math.floor(fx), t = fx - k;
+        left[x] = k % nx; right[x] = (k + 1) % nx; along[x] = t * t * (3 - 2 * t);
+      }
+      for (y = 0; y < h; y++) {
+        var fy = y * ny / h, r = Math.floor(fy), u = fy - r, r0 = (r % ny) * nx, r1 = ((r + 1) % ny) * nx;
+        u = u * u * (3 - 2 * u);
+        for (i = 0; i < nx; i++) column[i] = lattice[r0 + i] + (lattice[r1 + i] - lattice[r0 + i]) * u;
+        for (x = 0, j = y * w; x < w; x++, j++) field[j] += column[left[x]] + (column[right[x]] - column[left[x]]) * along[x];
+      }
     }
 
     function cells(p, paint) {
@@ -14767,12 +15412,13 @@
     // A window or door with a round head.
     function arch(p, b, f, x, y, w, h, fill, surround) {
       var radius = w / 2;
+      // the round head in rows of one sheet pixel, each as wide as the circle at the row's middle
       function shape(px, py, pw, ph, paint) {
-        var r = pw / 2;
+        var r = pw / 2, row = 1 / SCALE;
         p.box(b, f, px, py, pw, ph - r, paint);
-        for (var d = 0; d < r; d++) {
-          var half = Math.round(Math.sqrt(r * r - d * d));
-          p.box(b, f, px + r - half, py + ph - r + d, 2 * half, 1, paint);
+        for (var d = 0; d < r; d += row) {
+          var mid = d + row / 2, half = Math.round(Math.sqrt(Math.max(0, r * r - mid * mid)) * SCALE) / SCALE;
+          p.box(b, f, px + r - half, py + ph - r + d, 2 * half, row, paint);
         }
       }
       if (surround) shape(x - 3, y, w + 6, h + 3, surround);
@@ -15110,7 +15756,7 @@
       if (!sheets[index]) {
         var g = sheet(1), m = sheet(2), t = sheet(1);
         painters[styles[index].name](g, m, t);
-        [g, m, t].forEach(function (p) { p.grain(styles[index].name === 'garage' ? 5 : 2); });
+        [g, m, t].forEach(function (p, k) { p.finish(styles[index].name === 'garage' ? 5 : 2, index * 3 + k); });
         sheets[index] = { ground: g.image, middle: m.image, crown: t.image };
       }
       return sheets[index];
@@ -15149,7 +15795,7 @@
     // One bay of a style in a given tint, for previews and the model catalog.
     function swatch(name, tint, size) {
       var index = names.indexOf(name), source = images(index).middle, out = new ImageData(size, size);
-      var step = CELL / size;
+      var step = CELL * SCALE / size;
       for (var y = 0; y < size; y++) {
         for (var x = 0; x < size; x++) {
           var sum = [0, 0, 0];
@@ -15166,7 +15812,18 @@
       return out;
     }
 
-    return { styles: styles, names: names, images: images, look: look, swatch: swatch };
+    // Paint every style's sheets ahead of use, one style per idle slice (about 20 ms each on a desktop). The façade
+    // layer paints any style still missing when it is added.
+    var warming = false;
+    function warm() {
+      if (warming || typeof window === 'undefined') return;
+      warming = true;
+      var idle = window.requestIdleCallback ? function (f) { window.requestIdleCallback(f, { timeout: 2000 }); } : function (f) { setTimeout(f, 60); };
+      (function next() {
+        for (var i = 0; i < names.length; i++) if (!sheets[i]) { images(i); idle(next); return; }
+      })();
+    }
+    return { styles: styles, names: names, images: images, look: look, swatch: swatch, warm: warm };
   })();
   // Each wall carries a whole number of window bays and floors from facade-styles.js, so no
   // window is cut at a corner or roofline and camera zoom never changes the repeat.
@@ -15222,6 +15879,15 @@
     // Footprints the house layer models get no walls here while it draws: the model's walls stand a few
     // centimetres outside the footprint, and two wall sets that close z-fight as the camera zooms.
     var houses = false, modelled = new Map();
+    var walls = buildingMarks(sourceId, 'walled'), marksPaused = false;   // the extrusion keeps only the roofs of these (building-materials.js)
+    // Anisotropic filtering of the façade sheets keeps windows sharp on walls seen at a slant: up to 16 on a desktop,
+    // 4 on a phone, or what the 3D debug HUD picks (debug3d.anisotropy).
+    var FACADE_ANISOTROPY = typeof isPhone === 'function' && isPhone() ? 4 : 16, sharp = null, anisotropyMax = 0, anisotropyApplied = 0;
+    // This frame's wall draw, kept as functions so a frame makes no closures (render() sets what they draw).
+    var wallGl=null, wallRanges=null, wallCount=0, listAdd=null;
+    function drawWalls() { if (wallRanges) frustum.draw(wallGl,wallRanges); else if (wallCount) wallGl.drawArrays(wallGl.TRIANGLES,0,wallCount); }
+    function listWall(first,n,b) { listAdd(first,n,b[0],b[1],b[2],b[3],b[4],b[5]); }
+    function listWalls(add) { listAdd=add; batch.each(listWall); listAdd=null; }
     function forget() { previousKeys=null; meshCache.clear(); modelled.clear(); batch.reset(); }
     function terrainChanged() { forget(); dirty = true; }
     function moved() { view.cameraMoved(); }
@@ -15232,10 +15898,18 @@
     }
 
     // Two triangles per wall edge.
-    function wallMesh(rings, base, top, terrain, look) {
+    // `detailed` (band 0, building-view.js) adds the block detail after the walls: a plinth, a cornice, a parapet on
+    // taller blocks and balconies under the windows of the styles that have them. Detail faces are plain walls in the
+    // building's tint (lighter or darker), lit by the wall's direction.
+    var BALCONY_STYLES = { plaster: true, panel: true, modern: true, brick: true }, BALCONIES_MAX = 160, detailScratch = new Float32Array(0);
+    function wallMesh(rings, base, top, terrain, look, detailed) {
       var edges = 0, edge = 0, style = facadeStyles.styles[look.style];
       rings.forEach(function (ring) { edges += Math.max(0, ring.length-1); });
-      var mesh = new Float32Array(edges*6*STRIDE), n = 0;
+      var mesh = new Float32Array(edges*6*STRIDE), n = 0, balconies = 0;
+      // detail goes into one scratch array kept between buildings (at most 8 faces a wall and 5 a balcony)
+      var extraNeed = detailed ? (edges*8 + (BALCONY_STYLES[style.name] ? BALCONIES_MAX*5 : 0))*6*STRIDE : 0, e = 0;
+      if (detailScratch.length < extraNeed) detailScratch = new Float32Array(extraNeed * 1.5);
+      var extra = detailed ? detailScratch : null;
       var floors = Math.max(1, Math.min(99, Math.round((top-base)/style.floor)));
       var bands, paint;
       var first = rings[0][0];
@@ -15265,10 +15939,64 @@
           paint=look.seed+0.005+0.99*(Math.atan2(-sgn*dx/len,sgn*dy/len)+Math.PI)/(2*Math.PI);
           corner(x,y,bottom,u0,0); corner(nx,ny,bottom,u,0); corner(nx,ny,roof,u,floors);
           corner(x,y,bottom,u0,0); corner(nx,ny,roof,u,floors); corner(x,y,roof,u0,floors);
+          if (extra && !plain) detail(x,y,nx,ny,sgn*dy/len,-sgn*dx/len,bays,paint);
           px=qx; py=qy; edge++;
         }
       });
-      return n < mesh.length ? mesh.subarray(0,n) : mesh;
+      var walls = n < mesh.length ? mesh.subarray(0,n) : mesh;
+      if (!e) return walls;
+      var all = new Float32Array(walls.length + e);
+      all.set(walls); all.set(extra.subarray(0, e), walls.length);
+      return all;
+
+      // One wall's detail. (ox, oy) is the outward normal; m is a metre in local units.
+      function detail(x,y,nx,ny,ox,oy,bays,facing) {
+        var m = unit / origin.unit, height = roof - bottom, plainBands = 1 + 200 + look.style*1000;
+        var inward = facing - Math.floor(facing) < 0.5 ? facing + 0.5 : facing - 0.5;   // the opposite direction, same seed
+        var dark = shadeColor(look.color, 0.78), light = shadeColor(look.color, 1.1);
+        var ex = nx-x, ey = ny-y;
+        function put(t, out, z, color, face) {
+          extra[e++] = x + ex*t + ox*out*m; extra[e++] = y + ey*t + oy*out*m; extra[e++] = z;
+          extra[e++] = 0.5; extra[e++] = 1.5; extra[e++] = plainBands; extra[e++] = color; extra[e++] = face;
+        }
+        // a face through four points (t along the wall, metres out from it, height), as two triangles
+        function quad(t0,o0,z0, t1,o1,z1, t2,o2,z2, t3,o3,z3, color, face) {
+          put(t0,o0,z0,color,face); put(t1,o1,z1,color,face); put(t2,o2,z2,color,face);
+          put(t0,o0,z0,color,face); put(t2,o2,z2,color,face); put(t3,o3,z3,color,face);
+        }
+        // between the wall line (out 0) and `out` metres at height z: a horizontal strip
+        function shelf(t0,t1,out,z,color) { quad(t0,0,z, t1,0,z, t1,out,z, t0,out,z, color, facing); }
+        function front(t0,t1,out,z0,z1,color,face) { quad(t0,out,z0, t1,out,z0, t1,out,z1, t0,out,z1, color, face || facing); }
+        var plinthTop = bottom + 0.7*m;
+        if (base <= 0 && height > 1.4*m) { front(0,1,0.1,bottom,plinthTop,dark); shelf(0,1,0.1,plinthTop,dark); }
+        if (height > 3*m) {
+          var corniceLow = roof - 0.35*m;
+          front(0,1,0.3,corniceLow,roof,light); shelf(0,1,0.3,corniceLow,light); shelf(0,1,0.3,roof,light);
+        }
+        if (height >= 9*m) {   // a parapet round the flat roof
+          var parapet = roof + 0.8*m;
+          front(0,1,0.02,roof,parapet,light); front(1,0,-0.2,roof,parapet,light,inward); shelf(0,1,-0.2,parapet,light);
+        }
+        if (!BALCONY_STYLES[style.name] || floors < 3 || bays < 1) return;
+        var floorHeight = height / floors;
+        for (var f = 1; f < floors - 1; f++) {
+          for (var b = 0; b < bays; b++) {
+            if ((b + f + look.seed) % 2 || balconies >= BALCONIES_MAX) continue;
+            balconies++;
+            var t0 = (b + 0.15) / bays, t1 = (b + 0.85) / bays, z = bottom + (f + 0.2) * floorHeight, slab = z + 0.15*m, rail = slab + 1*m;
+            shelf(t0,t1,1,slab,light);                      // floor
+            front(t0,t1,1,z,slab,light);                   // slab edge
+            quad(t0,0,z, t0,1,z, t1,1,z, t1,0,z, dark, facing);   // underside
+            front(t0,t1,1,slab,rail,dark);                  // railing, outside
+            front(t1,t0,0.95,slab,rail,dark,inward);        // and inside
+          }
+        }
+      }
+    }
+    // A packed 0xRRGGBB colour scaled by k.
+    function shadeColor(color, k) {
+      var r = Math.min(255, Math.round((color >> 16 & 255) * k)), g = Math.min(255, Math.round((color >> 8 & 255) * k)), b = Math.min(255, Math.round((color & 255) * k));
+      return r * 65536 + g * 256 + b;
     }
 
     // Brings the GPU buffer up to date with the visible buildings. Returns the bytes uploaded.
@@ -15276,36 +16004,54 @@
       var center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
       var next = glOrigin(origin, center, 0.001);
       if (next !== origin) { origin = next; forget(); }
-      var seen = new Set();
+      var seen = new Set(), ids = new Set(), bandOf = {};
       var terrain = !!map.getTerrain();
       view.features.forEach(function (f) {
         var props = f.properties, top = Number(props.render_height), base = Number(props.render_min_height || 0);
         if (!(top > base)) return;
+        var band = view.bandOf(f);
+        if (band >= 2) return;   // far: MapLibre's untextured extrusion
         var polygons = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
         polygons.forEach(function (rings) {
           // Retain separate parts of the same ID at a tile boundary.
           var look = facadeStyles.look(props, f.id, classified, props.style == null && rings[0][0]);
-          var key = look.style + '/' + look.color + '/' + f.id + '/' + base + '/' + top + '/' + footprintKey(rings);
+          var detailed = band === 0 && debug3d.detail;   // the HUD's Block detail switch can leave it out
+          var key = look.style + '/' + look.color + '/' + f.id + '/' + base + '/' + top + '/' + footprintKey(rings) + (detailed ? '/d' : '');
           if (seen.has(key)) return;
-          if (houses) {
+          if (houses && band === 0) {   // the house layer models these near footprints only
             if (!modelled.has(key)) modelled.set(key, takesHouseModel(f));
             if (modelled.get(key)) return;
           }
           seen.add(key);
-          if (!meshCache.has(key)) meshCache.set(key, wallMesh(rings, base, top, terrain, look));
+          if (!meshCache.has(key)) meshCache.set(key, wallMesh(rings, base, top, terrain, look, detailed));
+          if (f.id != null && meshCache.get(key).length) ids.add(f.id);
+          bandOf[key] = band;
         });
       });
       if (sameBuildingKeys(previousKeys,seen)) return 0;
       previousKeys=seen;
       meshCache.forEach(function(_,key){ if (!seen.has(key)) meshCache.delete(key); });
+      var tally = view.lod.triangles.walls;
+      tally[0] = tally[1] = 0;
+      seen.forEach(function (key) { tally[bandOf[key]] += meshCache.get(key).length / STRIDE / 3; });
       modelled.forEach(function(skip,key){ if (!skip && !seen.has(key)) modelled.delete(key); });
-      return batch.sync(gl,seen,function(key){ return meshCache.get(key); });
+      var bytes = batch.sync(gl,seen,function(key){ return meshCache.get(key); });
+      if (!marksPaused) walls.sync(map, ids);   // after the upload: these walls draw from this frame on
+      return bytes;
     }
 
     return {
       id:materialId+'-facades', type:'custom', renderingMode:'3d',
       culling:inView.stats,   // the last selection: pieces, shown, vertices drawn of total
       setClassified:function(value) { if (classified!==value) { classified=value; dirty=true; } },
+      redraw:function() { dirty=true; if (map) map.triggerRepaint(); },   // build again (the HUD's Block detail switch)
+      // For the 3D debug HUD: buildings held in the buffer, and the façade filtering in use and its device limit.
+      slots:function() { return batch.slots(); },
+      walled:function() { return walls.size(); },
+      // The 3D debug HUD stops drawing the walls: their buildings get the full extrusion back until it resumes.
+      pauseMarks:function(off) { marksPaused=off; if (off) walls.clear(map); else { previousKeys=null; dirty=true; if (map) map.triggerRepaint(); } },
+      anisotropy:function() { return anisotropyApplied; },
+      anisotropyMax:function() { return anisotropyMax; },
       onAdd:function(owner,gl) {
         map=owner;
         if (!gl.texStorage3D) return;   // WebGL 1: the walls keep the plain extrusion colour
@@ -15315,7 +16061,8 @@
         uniforms=['anchor','offsets','sheets','sunDir','sunColor','ambient','lit'].map(function(k){return gl.getUniformLocation(program,k);});
         buffer=gl.createBuffer();
         try { shadowProgram=shadows.create(gl); } catch (e) { console.warn('3D shadows failed:', e); }
-        var sharp=gl.getExtension('EXT_texture_filter_anisotropic');
+        sharp=gl.getExtension('EXT_texture_filter_anisotropic');
+        anisotropyMax=sharp ? gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 0;
         // Four layers per style: ground floor, the two repeating floors and the top floor.
         var cell=facadeStyles.images(0).ground, row=cell.width*cell.height*4;
         sheets=gl.createTexture();
@@ -15331,7 +16078,7 @@
           });
         });
         gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-        if (sharp) gl.texParameterf(gl.TEXTURE_2D_ARRAY,sharp.TEXTURE_MAX_ANISOTROPY_EXT,4);
+        if (sharp) { anisotropyApplied=Math.min(FACADE_ANISOTROPY,anisotropyMax); gl.texParameterf(gl.TEXTURE_2D_ARRAY,sharp.TEXTURE_MAX_ANISOTROPY_EXT,anisotropyApplied); }
         gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,null);
         map.on('move',moved); map.on('resize',resized); map.on('terrain',terrainChanged);
@@ -15350,7 +16097,9 @@
         // The shared query decides when the visible buildings may have changed.
         var now=performance.now(), version=view.refresh(now), due=dirty || version!==built;
         if (due && now-lastBuild>=180 && now>view.queriedAt) {
+          var t0=debug3d.clock();
           rebuild(gl);
+          debug3d.cpu(debug3d.C.REBUILD,t0);
           dirty=false; lastBuild=now; built=version;
         } else if (due) map.triggerRepaint();
         if (!origin) return;
@@ -15363,23 +16112,28 @@
         gl.uniform3fv(uniforms[3],light.dir); gl.uniform3fv(uniforms[4],light.color); gl.uniform3fv(uniforms[5],light.ambient); gl.uniform1f(uniforms[6],light.lit);
         gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1,-1);
-        attrs.forEach(function(a,i){gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,i<2 ? 3 : 2,gl.FLOAT,false,STRIDE*4,i*12);});
+        for (var i=0;i<attrs.length;i++) { gl.enableVertexAttribArray(attrs[i]); gl.vertexAttribPointer(attrs[i],i<2 ? 3 : 2,gl.FLOAT,false,STRIDE*4,i*12); }
         var count=batch.count();
         // Only the buildings in view (frustum.js); null draws the whole buffer. While shadows are cast, a building
         // whose shadow reaches the screen counts as in view.
-        inView.update(batch.version(),function(add){ batch.each(function(first,n,b){ add(first,n,b[0],b[1],b[2],b[3],b[4],b[5]); }); });
-        var ranges=count ? inView.ranges(matrix,origin,shadowProgram && shadows.strength(map) ? shadows.reach() : null,!!frustum.multi(gl)) : null;
-        function drawWalls(){ if (ranges) frustum.draw(gl,ranges); else if (count) gl.drawArrays(gl.TRIANGLES,0,count); }
+        inView.update(batch.version(),listWalls);
+        wallGl=gl; wallCount=count;
+        wallRanges=count ? inView.ranges(matrix,origin,shadowProgram && shadows.strength(map) ? shadows.reach() : null,!!frustum.multi(gl)) : null;
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,sheets);
+        if (sharp) {
+          var anisotropy=Math.max(1,Math.min(debug3d.anisotropy || FACADE_ANISOTROPY,anisotropyMax));
+          if (anisotropy!==anisotropyApplied) { gl.texParameterf(gl.TEXTURE_2D_ARRAY,sharp.TEXTURE_MAX_ANISOTROPY_EXT,anisotropy); anisotropyApplied=anisotropy; }
+        }
         drawWalls();
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,null);
-        attrs.forEach(function(a){gl.disableVertexAttribArray(a);});
+        for (i=0;i<attrs.length;i++) gl.disableVertexAttribArray(attrs[i]);
         gl.disable(gl.POLYGON_OFFSET_FILL);
         shadows.pass(gl,shadowProgram,map,anchor,offsets,STRIDE*4,drawWalls);
       },
       onRemove:function(owner,gl) {
         owner.off('move',moved); owner.off('resize',resized); owner.off('terrain',terrainChanged);
         owner.off('sourcedata',sourceChanged);
+        walls.clear(owner);
         // whatever onAdd made, also before a failure
         if (sheets) gl.deleteTexture(sheets);
         if (buffer) gl.deleteBuffer(buffer);
@@ -15391,6 +16145,7 @@
   var buildingMaterials = (function () {
     var scheme = 'sofia-buildings', registered = false;
     var facadeLayers = new WeakMap(), landmarkLayers = new WeakMap(), styleHidden = new WeakMap();
+    var extrusionsShown = true;   // false only from the 3D debug HUD
     // Roof caps by style and seed: clay tiles and sheet metal on older and smaller buildings,
     // felt, gravel and membrane on flat-roofed blocks. A mapped roof colour wins.
     var tiled = ['#a8644c','#93543f','#b4735a','#8a5a4c','#7d7f82'];
@@ -15448,6 +16203,40 @@
       return { data: original.d.slice(0) };
     }
 
+    // The wall and house layers mark the buildings they draw (feature-state, building-view.js buildingMarks): a
+    // building with textured walls keeps only its roof cap here (base raised to the roof), and a footprint a house
+    // model replaces has no extrusion at all. Unmarked buildings, and every building without textured walls, stay
+    // whole boxes, so a building the walls have not reached yet never shows hollow.
+    var MODELLED = ['boolean', ['feature-state', 'modelled'], false], WALLED = ['boolean', ['feature-state', 'walled'], false], ROOF_LIP_M = 0.6;
+    function eachZoomOutput(expr, fn) {   // an expression's outputs, or each stop's when it is a zoom curve
+      if (Array.isArray(expr) && /^interpolate/.test(expr[0]) && Array.isArray(expr[2]) && expr[2][0] === 'zoom') {
+        var curve = expr.slice(0, 3);
+        for (var i = 3; i + 1 < expr.length; i += 2) curve.push(expr[i], fn(expr[i + 1]));
+        return curve;
+      }
+      if (Array.isArray(expr) && expr[0] === 'step' && Array.isArray(expr[1]) && expr[1][0] === 'zoom') {
+        var steps = ['step', expr[1], fn(expr[2])];
+        for (var j = 3; j + 1 < expr.length; j += 2) steps.push(expr[j], fn(expr[j + 1]));
+        return steps;
+      }
+      return fn(expr);
+    }
+    function markedExtrusion(paint) {
+      var height = paint['fill-extrusion-height'], base = paint['fill-extrusion-base'];
+      if (height === undefined) height = 0;
+      if (base === undefined) base = 0;
+      // Legacy style functions cannot be wrapped: those buildings simply stay whole.
+      if (typeof height === 'object' && !Array.isArray(height) || typeof base === 'object' && !Array.isArray(base)) return false;
+      var flatHeight = height;
+      paint['fill-extrusion-height'] = eachZoomOutput(height, function (h) { return ['case', MODELLED, 0, h]; });
+      // The roof stays where it was. The walls of a walled building shrink to a band ROOF_LIP_M deep under it: the
+      // textured walls draw over that band (polygon offset), and it fills the hairline cracks where they meet the roof.
+      paint['fill-extrusion-base'] = Array.isArray(height) && /^(interpolate|step)/.test(height[0])
+        ? eachZoomOutput(base, function (b) { return ['case', MODELLED, 0, b]; })   // a zoom curve cannot nest in a case
+        : eachZoomOutput(base, function (b) { return ['case', MODELLED, 0, WALLED, ['max', b, ['-', flatHeight, ROOF_LIP_M]], b]; });
+      return true;
+    }
+
     function install(map3, layer, source) {
       if (!registered) {
         maplibregl.addProtocol(scheme, buildingTile);
@@ -15463,16 +16252,18 @@
       copy.metadata = { v3Material: true };
       copy.source = sourceId;
       copy.filter = landmarks.filter(copy.filter);   // landmark and mall models replace these buildings
+      copy.paint = copy.paint || {};
+      markedExtrusion(copy.paint);
       map3.addLayer(copy, layer.id);
-      map3.addLayer(bulgarianHouseLayer(copy.id, sourceId, metroCanopies), layer.id);
-      var models = bulgarianHouseLayer(copy.id, sourceId, landmarks);
+      map3.addLayer(debug3d.tag(bulgarianHouseLayer(copy.id, sourceId, metroCanopies), debug3d.P.METRO), layer.id);
+      var models = debug3d.tag(bulgarianHouseLayer(copy.id, sourceId, landmarks), debug3d.P.LANDMARKS);
       map3.addLayer(models, layer.id);
       if (!landmarkLayers.has(map3)) landmarkLayers.set(map3, []);
       landmarkLayers.get(map3).push(models);
       // A lifted landmark (landmark-lift.js) is drawn by this layer at the top of the style, over everything else.
       // landmarks.raise() moves it back to the top when a model lifts off, after later layers were added.
       var lifted = models.id + '-lifted';
-      if (!map3.getLayer(lifted)) map3.addLayer({ id: lifted, type: 'custom', renderingMode: '3d', render: function (gl, matrix) { models.drawMoving(gl, matrix); } });
+      if (!map3.getLayer(lifted)) map3.addLayer(debug3d.tag({ id: lifted, type: 'custom', renderingMode: '3d', render: function (gl, matrix) { models.drawMoving(gl, matrix); } }, debug3d.P.LANDMARKS));
       if (landmarks.liftLayers.indexOf(lifted) < 0) landmarks.liftLayers.push(lifted);
 
     }
@@ -15496,6 +16287,7 @@
         var source = style.sources[layer.source];
         if (!prepared || !source.tiles || !source.tiles.every(function (url) { return /^ofm:\/\//.test(url); })) {
           if (!map3.getLayer(material)) map3.setLayoutProperty(layer.id, 'visibility', visibility);
+          map3.setPaintProperty(layer.id, 'fill-extrusion-opacity', extrusionsShown ? VIEW3D_BUILDING_OPACITY : 0);
           return;
         }
         if (!map3.getLayer(material)) install(map3, layer, source);
@@ -15505,11 +16297,11 @@
         var wanted = landmarks.filter(layer.filter);
         if (JSON.stringify(map3.getFilter(material)) !== JSON.stringify(wanted)) map3.setFilter(material, wanted);
         var textured = enabled || houses;
-        map3.setPaintProperty(material, 'fill-extrusion-opacity', textured ? 1 : VIEW3D_BUILDING_OPACITY);
+        map3.setPaintProperty(material, 'fill-extrusion-opacity', !extrusionsShown ? 0 : textured ? 1 : VIEW3D_BUILDING_OPACITY);
         map3.setPaintProperty(material, 'fill-extrusion-color', enabled ? ROOF_COLOR : houses ? '#a89d8e' : layer.paint['fill-extrusion-color']);
         var facade = material + '-facades';
         if (textured && !map3.getLayer(facade)) {
-          var walls = solidFacadeLayer(material, 'v3-material-' + layer.source, enabled);
+          var walls = debug3d.tag(solidFacadeLayer(material, 'v3-material-' + layer.source, enabled), debug3d.P.FACADES);
           if (!facadeLayers.has(map3)) facadeLayers.set(map3, new Map());
           facadeLayers.get(map3).set(facade, walls);   // first: a layer whose onAdd throws is still in the style
           try { map3.addLayer(walls, layer.id); } catch (e) { reportAppError('Adding the textured walls', e); }
@@ -15520,7 +16312,7 @@
           facadeLayers.get(map3).delete(facade);
         }
         if (houses && !map3.getLayer(material + '-houses')) {
-          try { map3.addLayer(bulgarianHouseLayer(material, 'v3-material-' + layer.source), layer.id); }
+          try { map3.addLayer(debug3d.tag(bulgarianHouseLayer(material, 'v3-material-' + layer.source), debug3d.P.HOUSES), layer.id); }
           catch (e) { reportAppError('Adding the house models', e); }
         } else if (!houses && map3.getLayer(material + '-houses')) {
           map3.removeLayer(material + '-houses');
@@ -15528,7 +16320,18 @@
         map3.setPaintProperty(layer.id, 'fill-extrusion-opacity', 0);
       });
     }
-    return { apply: apply };
+    // 3D closed (view.js releaseTilt): the custom layers have been removed from `map3`. The map itself lives on in
+    // 2D, so its entries are dropped here; otherwise each open would add another landmark layer to refresh.
+    function release(map3) {
+      landmarkLayers.delete(map3);
+      facadeLayers.delete(map3);
+      styleHidden.delete(map3);
+    }
+    // The 3D debug HUD (debug-hud.js): hides the building extrusions (opacity 0 skips their draw) while the
+    // textured walls, house models and their feature queries keep working. Applied on the next apply().
+    function setExtrusionsShown(on) { extrusionsShown = !!on; }
+    function landmarkLayerCount(map3) { return (landmarkLayers.get(map3) || []).length; }
+    return { apply: apply, release: release, setExtrusionsShown: setExtrusionsShown, landmarkLayerCount: landmarkLayerCount };
   })();
   // ---------- Prepared 3D tiles (roads, trees): fetched by the hosted page, embedded in the numbered release ----------
   // `packed` is a path under tiles/ (the hosted page fetches it) or the gzipped tile itself in base64 (the standalone
@@ -16131,7 +16934,8 @@
     if (param) seasonOverride = param[1];
 
     // ---- the tile store ----
-    var tiles = new Map(), loading = 0, changed = null, failures = 0, lastView = null;
+    // Decoded tiles, at most TILE_LIMIT: past it the tiles unused for longest are dropped (a pan back decodes again).
+    var tiles = new Map(), loading = 0, changed = null, failures = 0, lastView = null, TILE_LIMIT = 48, useStamp = 0;
     function fetchTile(packed) { return fetchPreparedTile(packed, 'Tree tile'); }   // prepared-tiles.js
     function seed(x, y) { var h = Math.sin(x * 9.1e7 + y * 3.3e7) * 43758.5453; return h - Math.floor(h); }
     // A tile's 16 cells, each with its trees as Mercator x and y, kind, height and a seed in [0, 1) from the position.
@@ -16153,11 +16957,20 @@
       }
       return cells;
     }
+    function evictTiles() {
+      while (tiles.size > TILE_LIMIT) {
+        var oldest = null, oldestUse = Infinity;
+        tiles.forEach(function (entry, k) { if (entry.cells && entry.used < oldestUse && entry.used < useStamp) { oldestUse = entry.used; oldest = k; } });
+        if (oldest === null) return;   // everything left is loading or in this frame's view
+        tiles.delete(oldest);
+      }
+    }
     function tile(key) {
       var entry = tiles.get(key);
-      if (entry) return entry;
-      entry = { cells: null, failed: false };
+      if (entry) { entry.used = useStamp; return entry; }
+      entry = { cells: null, failed: false, used: useStamp };
       tiles.set(key, entry);
+      evictTiles();
       var packed = table[key];
       if (!packed || typeof DecompressionStream !== 'function') { entry.cells = []; return entry; }
       loading++;
@@ -16168,20 +16981,40 @@
       return entry;
     }
 
-    // Every loaded cell with trees inside the Mercator bounds.
+    // Every loaded cell with trees inside the Mercator bounds, as { key, cell } (tests and tools).
     function pick(west, north, east, south) {
-      var n = 16384, found = [];
+      var found = [], n = pickInto(found, west, north, east, south);
+      return found.slice(0, n).map(function (cell) { return { key: cell.key, cell: cell }; });
+    }
+    // The same cells written into `out` (kept by the layer, so a frame allocates nothing); returns their count and
+    // leaves a 32-bit signature of the set in pickSignature. Tile keys are built once per tile and kept in tileKeys.
+    var pickSignature = 0, tileKeys = new Map();
+    function tileKey(tx, ty) {
+      var row = tileKeys.get(tx);
+      if (!row) { row = new Map(); tileKeys.set(tx, row); }
+      var key = row.get(ty);
+      if (key === undefined) { key = tx + '/' + ty; row.set(ty, key); }
+      return key;
+    }
+    function pickInto(out, west, north, east, south) {
+      var n = 16384, count = 0, sig = 0x811c9dc5;
+      useStamp++;
       for (var tx = Math.floor(west * n); tx <= Math.floor(east * n); tx++) for (var ty = Math.floor(north * n); ty <= Math.floor(south * n); ty++) {
-        var key = tx + '/' + ty;
+        var key = tileKey(tx, ty);
         if (!(key in table)) continue;
         var t = tile(key);
         if (!t.cells) continue;
-        t.cells.forEach(function (cell, i) {
-          if (!cell.x.length || cell.x0 > east || cell.x0 + cell.size < west || cell.y0 > south || cell.y0 + cell.size < north) return;
-          found.push({ key: key + '#' + i, cell: cell });
-        });
+        for (var i = 0; i < t.cells.length; i++) {
+          var cell = t.cells[i];
+          if (!cell.x.length || cell.x0 > east || cell.x0 + cell.size < west || cell.y0 > south || cell.y0 + cell.size < north) continue;
+          if (!cell.key) cell.key = key + '#' + i;
+          out[count++] = cell;
+          sig = Math.imul(sig ^ tx, 16777619); sig = Math.imul(sig ^ (ty * 16 + i), 16777619);
+        }
       }
-      return found;
+      for (var k = count; k < out.length && out[k]; k++) out[k] = null;   // hold no dropped tile
+      pickSignature = sig ^ count;
+      return count;
     }
 
     // ---- the season ----
@@ -16361,14 +17194,16 @@
     // Where the camera is: the Mercator point under it, its height in metres, one metre in Mercator units and
     // `near`, the distance within which a tree is large enough on screen for its full shape. The position is
     // rounded so a slow drift does not ask for new rows every frame.
-    function eye(map, center) {
+    function eye(map, center) { return eyeAt(map, center.x, center.y, center.meterInMercatorCoordinateUnits(), {}); }
+    function eyeAt(map, cx, cy, unit, out) {
       var t = map.transform, h = map.getCanvas().clientHeight || 600;
       var focal = h / 2 / Math.tan((t && t.fov || 36.87) * Math.PI / 360), world = 512 * Math.pow(2, map.getZoom());
       var pitch = map.getPitch() * Math.PI / 180, bearing = map.getBearing() * Math.PI / 180, under = focal * Math.sin(pitch);
-      var unit = center.meterInMercatorCoordinateUnits(), near = 12 * focal / NEAR_PX, step = near / 8 * unit;
+      var near = 12 * focal / NEAR_PX, step = near / 8 * unit;
       var height = focal * Math.cos(pitch) / world / unit;
-      return { x: Math.round((center.x - under * Math.sin(bearing) / world) / step) * step, y: Math.round((center.y + under * Math.cos(bearing) / world) / step) * step,
-        height: Math.pow(1.06, Math.round(Math.log(Math.max(1, height)) / Math.log(1.06))), unit: unit, near: near };
+      out.x = Math.round((cx - under * Math.sin(bearing) / world) / step) * step; out.y = Math.round((cy + under * Math.cos(bearing) / world) / step) * step;
+      out.height = Math.pow(1.06, Math.round(Math.log(Math.max(1, height)) / Math.log(1.06))); out.unit = unit; out.near = near;
+      return out;
     }
     // The rows for the cells in view, grouped by kind and detail, in metres from `origin` (a MercatorCoordinate
     // with .unit). With an eye (see above) and a budget, trees beyond eye.near take the simple shape, and when
@@ -16378,6 +17213,7 @@
     // height or null) the trees wholly outside it are left out first, so the budget goes to trees that can be seen.
     var distances = new Float32Array(0), slots = new Uint8Array(0), lifts = new Float32Array(0), CULLED = 254;
     function rows(cells, origin, lift, eye, budget, fence) {
+      if (cells.length && !cells[0].cell) cells = cells.map(function (cell) { return { key: cell.key, cell: cell }; });   // bare cells from pickInto
       var K = KINDS.length, total = 0, at = 0, range = Infinity, culled = 0;
       cells.forEach(function (c) { total += c.cell.kind.length; });
       if (distances.length < total) { distances = new Float32Array(total + 4096); slots = new Uint8Array(total + 4096); lifts = new Float32Array(total + 4096); }
@@ -16466,7 +17302,10 @@
 
     // ---- the layer ----
     function layer(options) {
-      var map, program, meshBuffers = {}, rowBuffer, loc = {}, instanced, origin = null, groups = [], key = '', lastBuild = 0, built = '', dirty = true;
+      var map, program, meshBuffers = {}, rowBuffer, loc = {}, instanced, origin = null, groups = [], lastBuild = 0, dirty = true, attribs = [];
+      // Kept between frames: the picked cells, the eye, the clock, and what the current rows were built for.
+      var picked = [], eyeNow = {}, date = new Date(), dateAt = 0;
+      var builtSig = NaN, builtCount = -1, builtEye = { x: NaN, y: NaN, height: NaN, near: NaN }, builtSeason = '', builtTerrain = false, builtCulling = false, builtReachX = 0, builtReachY = 0;
       var screen = new Float64Array(24), fence = new Float64Array(24), builtFence = null;   // frustum planes (frustum.js)
       var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
       var budget = (options && options.budget) || 12000;   // in full trees; a far tree costs FAR_COST of one
@@ -16498,15 +17337,19 @@
           ].join('\n'), 'precision mediump float; uniform float strength; varying vec3 tint; varying float onGround; void main(){ gl_FragColor = onGround > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(tint, 1.0); }');
           ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'leafA', 'leafB', 'leafC', 'shadow', 'reach', 'strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
           ['pos', 'nrm', 'part', 'place', 'turnSeed'].forEach(function (k) { loc[k] = gl.getAttribLocation(program, k); });
+          attribs = [loc.pos, loc.nrm, loc.part, loc.place, loc.turnSeed];
           rowBuffer = gl.createBuffer();
           map.on('terrain', poke);
         },
         render: function (gl, matrix) {
           if (!shown || map.getZoom() < MIN_ZOOM) return;
-          var now = performance.now(), center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
-          var next = glOrigin(origin, center, 0.0004);   // trees move their origin sooner than buildings
-          if (next !== origin) { origin = next; built = ''; dirty = true; }
-          var terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null, picked;
+          // The camera's centre in Mercator units, worked out here; a MercatorCoordinate only for a new origin.
+          var center = map.transform && map.transform.center || map.getCenter(), lat = center.lat, now = performance.now();
+          var cx = (180 + center.lng) / 360, cy = (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))) / 360;
+          if (!origin || Math.hypot(cx - origin.x, cy - origin.y) > 0.0004) {   // trees move their origin sooner than buildings
+            origin = new maplibregl.MercatorCoordinate(cx, cy, 0); origin.unit = origin.meterInMercatorCoordinateUnits(); dirty = true; builtSig = NaN;
+          }
+          var terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null, count;
           // With culling the trees come from the cells under a fence a little wider than the screen, widened by the
           // largest crown and, while shadows are cast, by the longest shadow toward the sun.
           var culling = frustum.enabled() && !!frustum.planes(matrix, 1, screen) && !!frustum.planes(matrix, FENCE, fence);
@@ -16515,62 +17358,72 @@
           if (area) {
             var crown = TALLEST_M * CROWN * origin.unit, tall = TALLEST_M * TOP * origin.unit;
             var sx = reach ? reach[0] * tall : 0, sy = reach ? reach[1] * tall : 0;
-            picked = pick(area[0] - crown + Math.min(0, sx), area[1] - crown + Math.min(0, sy), area[2] + crown + Math.max(0, sx), area[3] + crown + Math.max(0, sy));
+            count = pickInto(picked, area[0] - crown + Math.min(0, sx), area[1] - crown + Math.min(0, sy), area[2] + crown + Math.max(0, sx), area[3] + crown + Math.max(0, sy));
           } else {
             culling = false;
             var b = map.getBounds(), nw = maplibregl.MercatorCoordinate.fromLngLat(b.getNorthWest()), se = maplibregl.MercatorCoordinate.fromLngLat(b.getSouthEast());
-            picked = pick(nw.x, nw.y, se.x, se.y);
+            count = pickInto(picked, nw.x, nw.y, se.x, se.y);
           }
-          var from = eye(map, center);
-          key = picked.map(function (c) { return c.key; }).join(',') + '|' + from.x + ',' + from.y + ',' + from.height + ',' + from.near + '|' + season() + '|' + !!terrain +
-            (culling ? '|cull' + (reach ? Math.round(reach[0] * 20) + ',' + Math.round(reach[1] * 20) : '') : '');
+          var from = eyeAt(map, cx, cy, 1 / (2 * Math.PI * MERCATOR_EARTH_RADIUS_M * Math.cos(lat * Math.PI / 180)), eyeNow);
+          if (now - dateAt > 10000) { date = new Date(); dateAt = now; }   // the season changes by the day: a clock read every 10 s
+          var season3 = season(date), reachX = culling && reach ? Math.round(reach[0] * 20) : 0, reachY = culling && reach ? Math.round(reach[1] * 20) : 0;
+          // What the rows were built for, compared field by field (no key string per frame).
+          var same = pickSignature === builtSig && count === builtCount && from.x === builtEye.x && from.y === builtEye.y && from.height === builtEye.height &&
+            from.near === builtEye.near && season3 === builtSeason && !!terrain === builtTerrain && culling === builtCulling && reachX === builtReachX && reachY === builtReachY;
           // The screen has left the fence the rows were built for.
           var outside = culling && !frustum.covers(builtFence, screen, 0, top);
-          if ((key !== built || outside) && (now - lastBuild > 200 || dirty)) {
+          if ((!same || outside) && (now - lastBuild > 200 || dirty)) {
             var lift = terrain ? function (x, y) { return map.queryTerrainElevation(new maplibregl.MercatorCoordinate(x, y).toLngLat()) || 0; } : null;
-            var made = rows(picked, origin, lift, from, budget, culling ? { planes: fence, reach: reach } : null);
+            var made = rows(picked.slice(0, count), origin, lift, from, budget, culling ? { planes: fence, reach: reach } : null);
             groups = made.groups; lastView = made.view;
             gl.bindBuffer(gl.ARRAY_BUFFER, rowBuffer);
             gl.bufferData(gl.ARRAY_BUFFER, made.data, gl.DYNAMIC_DRAW);
             builtFence = culling ? Float64Array.from(fence) : null;
-            built = key; lastBuild = now; dirty = false;
-          } else if (key !== built || outside) map.triggerRepaint();
-          if (!groups.some(function (g) { return g.count; })) return;
+            builtSig = pickSignature; builtCount = count; builtEye.x = from.x; builtEye.y = from.y; builtEye.height = from.height; builtEye.near = from.near;
+            builtSeason = season3; builtTerrain = !!terrain; builtCulling = culling; builtReachX = reachX; builtReachY = reachY;
+            lastBuild = now; dirty = false;
+          } else if (!same || outside) map.triggerRepaint();
+          var any = false, i;
+          for (i = 0; i < groups.length; i++) if (groups[i].count) { any = true; break; }
+          if (!any) return;
           gl.useProgram(program); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
           gl.uniform4fv(loc.anchor, glAnchor(matrix, origin, anchorBuf));
           gl.uniformMatrix4fv(loc.offsets, false, glOffsets(matrix, origin.unit, offsetsBuf));
           var light = daylight.lighting();
           gl.uniform3fv(loc.sunDir, light.dir); gl.uniform3fv(loc.sunColor, light.color); gl.uniform3fv(loc.ambient, light.ambient);
           gl.uniform2fv(loc.reach, shadows.reach()); gl.uniform1f(loc.strength, cast);
-          [loc.pos, loc.nrm, loc.part, loc.place, loc.turnSeed].forEach(function (a) { gl.enableVertexAttribArray(a); });
+          for (i = 0; i < attribs.length; i++) gl.enableVertexAttribArray(attribs[i]);
           instanced.divisor(loc.place, 1); instanced.divisor(loc.turnSeed, 1);
-          var date = new Date();
-          groups.forEach(function (g) {
-            if (!g.count) return;
-            var shape = mesh(g.kind, date, g.far), name = g.kind + (bare(g.kind, date) ? '-bare' : '') + (g.far ? '-far' : ''), buffer = meshBuffers[name];
+          for (i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            if (!g.count) continue;
+            if (g.season !== season3) {   // the group's mesh and colours, looked up once per season
+              g.season = season3; g.shape = mesh(g.kind, date, g.far); g.colors = palette(g.kind, date);
+              g.name = g.kind + (bare(g.kind, date) ? '-bare' : '') + (g.far ? '-far' : '');
+            }
+            var shape = g.shape, buffer = meshBuffers[g.name];
             if (!buffer) {
-              buffer = meshBuffers[name] = gl.createBuffer();
+              buffer = meshBuffers[g.name] = gl.createBuffer();
               gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, shape, gl.STATIC_DRAW);
             }
-            var colors = palette(g.kind, date);
-            gl.uniform3fv(loc.leafA, colors[0]); gl.uniform3fv(loc.leafB, colors[1]); gl.uniform3fv(loc.leafC, colors[2]);
+            gl.uniform3fv(loc.leafA, g.colors[0]); gl.uniform3fv(loc.leafB, g.colors[1]); gl.uniform3fv(loc.leafC, g.colors[2]);
             gl.bindBuffer(gl.ARRAY_BUFFER, rowBuffer);
             gl.vertexAttribPointer(loc.place, 4, gl.FLOAT, false, ROW * 4, g.first * ROW * 4);
             gl.vertexAttribPointer(loc.turnSeed, 2, gl.FLOAT, false, ROW * 4, g.first * ROW * 4 + 16);
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(loc.nrm, 3, gl.FLOAT, false, 28, 12);
             gl.vertexAttribPointer(loc.part, 1, gl.FLOAT, false, 28, 24);
-            var count = shape.length / 7;
+            var vertices = shape.length / 7;
             if (cast) {
               gl.uniform1f(loc.shadow, 1);
-              shadows.begin(gl); instanced.draw(count, g.count); shadows.end(gl);
+              shadows.begin(gl); instanced.draw(vertices, g.count); shadows.end(gl);
             }
             gl.uniform1f(loc.shadow, 0);
-            instanced.draw(count, g.count);
-          });
+            instanced.draw(vertices, g.count);
+          }
           // Other layers share these attribute slots, so none may stay per-instance.
           instanced.divisor(loc.place, 0); instanced.divisor(loc.turnSeed, 0);
-          [loc.pos, loc.nrm, loc.part, loc.place, loc.turnSeed].forEach(function (a) { gl.disableVertexAttribArray(a); });
+          for (i = 0; i < attribs.length; i++) gl.disableVertexAttribArray(attribs[i]);
         },
         onRemove: function (owner, gl) {
           owner.off('terrain', poke);
@@ -16582,7 +17435,7 @@
     }
 
     return {
-      kinds: KINDS, minZoom: MIN_ZOOM, layer: layer, decode: decode, pick: pick, rows: rows, mesh: mesh, season: season, palette: palette,
+      kinds: KINDS, minZoom: MIN_ZOOM, layer: layer, decode: decode, pick: pick, rows: rows, mesh: mesh, season: season, palette: palette, tileLimit: TILE_LIMIT,
       setShown: function (value) { shown = !!value; }, shown: function () { return shown; },
       farCost: FAR_COST, eye: eye,
       // `view` describes the last rows built: cells and trees in view, cells with a tree drawn, trees drawn, how many
@@ -16641,6 +17494,15 @@
   // per-vertex data, and each vehicle adds one row of position, headings, scale and colour.
   var VEHICLE_INSTANCE = [['anchor', 4], ['heading', 2], ['endHeadings', 4], ['scale', 1], ['color', 4]];
   var VEHICLE_INSTANCE_FLOATS = 15;
+  var MESH_TYPES = Object.keys(vehicleMeshes).map(Number);   // the mesh types, drawn in this order
+  var EARTH_CIRCUMFERENCE_M = 2 * Math.PI * MERCATOR_EARTH_RADIUS_M;   // as MapLibre's MercatorCoordinate
+  // A line colour '#rrggbb' as one number, worked out once per colour.
+  var vehicleColors = new Map();
+  function colorOf(hex) {
+    var rgb = vehicleColors.get(hex);
+    if (rgb === undefined) { rgb = parseInt(String(hex).slice(1), 16) || 0; vehicleColors.set(hex, rgb); }
+    return rgb;
+  }
   // Frustum culling (frustum.js): a vehicle is drawn when a sphere round it reaches the screen. Its radius in mesh units
   // is the farthest vertex plus both bellows (an articulated end swings about them) and, while shadows are cast, the
   // shadow's reach from the roof.
@@ -16660,6 +17522,15 @@
   function vehicleModelLayer(points) {
     var map, program, buffers = {}, loc = {}, rows, instanced, ready = false, scratch = new Float32Array(VEHICLE_INSTANCE_FLOATS * 16);
     var screen = new Float64Array(24), counted = { vehicles: 0, drawn: 0 };
+    // Kept from frame to frame, grown when needed: the vehicles in view, their mesh type and Mercator position,
+    // and each mesh type's first row and row count in the instance buffer.
+    var kept = [], keptType = new Int8Array(0), px = new Float64Array(0), py = new Float64Array(0), pz = new Float64Array(0), pu = new Float64Array(0);
+    var groupFirst = new Int32Array(MESH_TYPES.length), groupCount = new Int32Array(MESH_TYPES.length), rowsCapacity = 0, instanceLocs = [], webgl2 = false;
+    function grow(size) {
+      var t = new Int8Array(size); t.set(keptType); keptType = t;
+      [px, py, pz, pu] = [px, py, pz, pu].map(function (old) { var a = new Float64Array(size); a.set(old); return a; });
+      kept.length = size;
+    }
     return {
       id: 'v3-models', type: 'custom', renderingMode: '3d',
       culling: counted,   // the last frame: modelled vehicles, and how many of them were in view
@@ -16690,70 +17561,91 @@
         ].join('\n'), 'precision mediump float; uniform float strength; varying vec4 paint; varying vec3 light, glow; varying float onGround; void main(){ gl_FragColor=onGround>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4((paint.rgb*light+glow)*paint.a,paint.a); }');
         ['matrix','sunDir','sunColor','ambient','lamp','shadow','reach','strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program,k); });
         ['pos','normal','tone'].concat(VEHICLE_INSTANCE.map(function (a) { return a[0]; })).forEach(function (k) { loc[k] = gl.getAttribLocation(program,k); });
-        rows = gl.createBuffer();
+        rows = gl.createBuffer(); rowsCapacity = 0;
+        webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+        instanceLocs = VEHICLE_INSTANCE.map(function (a) { return loc[a[0]]; });
         ready = true;   // only now: MapLibre keeps a layer whose onAdd threw and renders it every frame
       },
       render: function (gl, matrix) {
         if (!ready || map.getZoom() < vehicleModelZoom) return;
-        var groups = {}, any = false, terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null;
-        var cull = frustum.enabled() && frustum.planes(matrix, 1, screen);
+        var list = points(), terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null;
+        var cull = frustum.enabled() && frustum.planes(matrix, 1, screen), n = 0, i;
         counted.vehicles = counted.drawn = 0;
-        points().forEach(function (f) {
-          if (!f.model) return;
-          var type = vehicleMeshType(f.type);
+        // The modelled vehicles in view: their Mercator position, worked out here (no MercatorCoordinate per vehicle).
+        for (i = 0; i < list.length; i++) {
+          var f = list[i];
+          if (!f.model) continue;
+          var type = vehicleMeshType(f.type), lat = f.c[1], cosLat = Math.cos(lat * Math.PI / 180);
           counted.vehicles++;
-          var altitude = terrain ? map.queryTerrainElevation(f.c) || 0 : 0;
-          var p = maplibregl.MercatorCoordinate.fromLngLat(f.c,altitude);
-          if (cull && !frustum.sphere(screen, p.x, p.y, p.z, vehicleModelRadius(type, reach) * vehicleModelMetresPerUnit * p.meterInMercatorCoordinateUnits())) return;
+          var unit = 1 / (EARTH_CIRCUMFERENCE_M * cosLat), x = (180 + f.c[0]) / 360;
+          var y = (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))) / 360;
+          var z = terrain ? (map.queryTerrainElevation(f.c) || 0) * unit : 0;
+          if (cull && !frustum.sphere(screen, x, y, z, vehicleModelRadius(type, reach) * vehicleModelMetresPerUnit * unit)) continue;
           counted.drawn++;
-          (groups[type] || (groups[type] = [])).push({ f: f, p: p }); any = true;
-        });
-        if (!any) return;
+          if (n === kept.length) grow(n * 2 + 16);
+          kept[n] = f; keptType[n] = type; px[n] = x; py[n] = y; pz[n] = z; pu[n] = unit; n++;
+        }
+        if (!n) return;
+        // One instance row per vehicle, grouped by mesh type, written into one array and uploaded once.
+        var need = n * VEHICLE_INSTANCE_FLOATS, row = 0;
+        if (scratch.length < need) scratch = new Float32Array(need * 2);
+        for (var t = 0; t < MESH_TYPES.length; t++) {
+          var meshType = MESH_TYPES[t];
+          groupFirst[t] = row; groupCount[t] = 0;
+          for (i = 0; i < n; i++) {
+            if (keptType[i] !== meshType) continue;
+            var g = kept[i], h = (g.bearing || 0) * Math.PI / 180, o = row * VEHICLE_INSTANCE_FLOATS;
+            // Translate in double precision before uploading the small clip-space offset.
+            for (var k = 0; k < 4; k++) scratch[o+k] = matrix[k]*px[i] + matrix[k+4]*py[i] + matrix[k+8]*pz[i] + matrix[k+12];
+            var rear = g.sections ? g.sections[0] * Math.PI / 180 : h, front = g.sections ? g.sections[2] * Math.PI / 180 : h;
+            scratch[o+4] = Math.cos(h); scratch[o+5] = Math.sin(h);
+            scratch[o+6] = Math.cos(rear); scratch[o+7] = Math.sin(rear); scratch[o+8] = Math.cos(front); scratch[o+9] = Math.sin(front);
+            scratch[o+10] = vehicleModelMetresPerUnit * pu[i];
+            var rgb = colorOf(g.color);
+            scratch[o+11] = (rgb >> 16)/255; scratch[o+12] = ((rgb >> 8)&255)/255; scratch[o+13] = (rgb&255)/255; scratch[o+14] = g.opacity;
+            row++; groupCount[t]++;
+          }
+        }
+        for (i = 0; i < n; i++) kept[i] = null;   // no vehicle is held past this frame
+        // A persistent instance buffer: it is reallocated (with headroom) only when the rows outgrow it.
+        gl.bindBuffer(gl.ARRAY_BUFFER, rows);
+        if (rowsCapacity < need) { rowsCapacity = need * 2; gl.bufferData(gl.ARRAY_BUFFER, rowsCapacity * 4, gl.DYNAMIC_DRAW); }
+        if (webgl2) gl.bufferSubData(gl.ARRAY_BUFFER, 0, scratch, 0, need);
+        else gl.bufferSubData(gl.ARRAY_BUFFER, 0, scratch.subarray(0, need));   // WebGL 1 has no offset and length
         gl.useProgram(program); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
         gl.uniformMatrix4fv(loc.matrix,false,matrix);
         var daylit = daylight.lighting();
         gl.uniform3fv(loc.sunDir,daylit.dir); gl.uniform3fv(loc.sunColor,daylit.color); gl.uniform3fv(loc.ambient,daylit.ambient); gl.uniform1f(loc.lamp,daylit.lamp); gl.uniform2fv(loc.reach,shadows.reach());
         gl.uniform1f(loc.shadow,0);
         gl.enableVertexAttribArray(loc.tone); gl.enableVertexAttribArray(loc.pos); gl.enableVertexAttribArray(loc.normal);
-        VEHICLE_INSTANCE.forEach(function (a) { gl.enableVertexAttribArray(loc[a[0]]); instanced.divisor(loc[a[0]],1); });
-        Object.keys(groups).forEach(function (type) {
-          var list = groups[type], mesh = buffers[type];
+        for (i = 0; i < VEHICLE_INSTANCE.length; i++) { gl.enableVertexAttribArray(instanceLocs[i]); instanced.divisor(instanceLocs[i],1); }
+        for (t = 0; t < MESH_TYPES.length; t++) {
+          var count = groupCount[t];
+          if (!count) continue;
+          var mesh = buffers[MESH_TYPES[t]];
           if (!mesh) {
-            var data = decodedMeshes[type], buf = gl.createBuffer();
+            var data = decodedMeshes[MESH_TYPES[t]], buf = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER,buf);
             gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
-            mesh = buffers[type] = { buf: buf, count: data.length / 7 };
+            mesh = buffers[MESH_TYPES[t]] = { buf: buf, count: data.length / 7 };
           }
-          if (scratch.length < list.length * VEHICLE_INSTANCE_FLOATS) scratch = new Float32Array(list.length * VEHICLE_INSTANCE_FLOATS * 2);
-          list.forEach(function (item, i) {
-            var f = item.f, p = item.p, h = (f.bearing || 0) * Math.PI / 180, o = i * VEHICLE_INSTANCE_FLOATS;
-            // Translate in double precision before uploading the small clip-space offset.
-            for (var k = 0; k < 4; k++) scratch[o+k] = matrix[k]*p.x + matrix[k+4]*p.y + matrix[k+8]*p.z + matrix[k+12];
-            var rear = f.sections ? toRad(f.sections[0]) : h, front = f.sections ? toRad(f.sections[2]) : h;
-            scratch[o+4] = Math.cos(h); scratch[o+5] = Math.sin(h);
-            scratch[o+6] = Math.cos(rear); scratch[o+7] = Math.sin(rear); scratch[o+8] = Math.cos(front); scratch[o+9] = Math.sin(front);
-            scratch[o+10] = vehicleModelMetresPerUnit * p.meterInMercatorCoordinateUnits();
-            var rgb = parseInt(f.color.slice(1),16);
-            scratch[o+11] = (rgb >> 16)/255; scratch[o+12] = ((rgb >> 8)&255)/255; scratch[o+13] = (rgb&255)/255; scratch[o+14] = f.opacity;
-          });
           gl.bindBuffer(gl.ARRAY_BUFFER,rows);
-          gl.bufferData(gl.ARRAY_BUFFER,scratch.subarray(0,list.length * VEHICLE_INSTANCE_FLOATS),gl.DYNAMIC_DRAW);
-          var offset = 0;
-          VEHICLE_INSTANCE.forEach(function (a) {
-            gl.vertexAttribPointer(loc[a[0]],a[1],gl.FLOAT,false,VEHICLE_INSTANCE_FLOATS*4,offset); offset += a[1]*4;
-          });
+          var offset = groupFirst[t] * VEHICLE_INSTANCE_FLOATS * 4;
+          for (i = 0; i < VEHICLE_INSTANCE.length; i++) {
+            gl.vertexAttribPointer(instanceLocs[i],VEHICLE_INSTANCE[i][1],gl.FLOAT,false,VEHICLE_INSTANCE_FLOATS*4,offset); offset += VEHICLE_INSTANCE[i][1]*4;
+          }
           gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buf);
           gl.vertexAttribPointer(loc.pos,3,gl.FLOAT,false,28,0); gl.vertexAttribPointer(loc.normal,3,gl.FLOAT,false,28,12);
           gl.vertexAttribPointer(loc.tone,1,gl.FLOAT,false,28,24);
           if (cast) {
             gl.uniform1f(loc.shadow,1); gl.uniform1f(loc.strength,cast);
-            shadows.begin(gl); instanced.draw(mesh.count,list.length); shadows.end(gl);
+            shadows.begin(gl); instanced.draw(mesh.count,count); shadows.end(gl);
             gl.uniform1f(loc.shadow,0);
           }
-          instanced.draw(mesh.count,list.length);
-        });
+          instanced.draw(mesh.count,count);
+        }
         // Other layers share these attribute slots, so none may stay per-instance.
-        VEHICLE_INSTANCE.forEach(function (a) { instanced.divisor(loc[a[0]],0); gl.disableVertexAttribArray(loc[a[0]]); });
+        for (i = 0; i < VEHICLE_INSTANCE.length; i++) { instanced.divisor(instanceLocs[i],0); gl.disableVertexAttribArray(instanceLocs[i]); }
         gl.disableVertexAttribArray(loc.tone); gl.disableVertexAttribArray(loc.pos); gl.disableVertexAttribArray(loc.normal);
       },
       onRemove: function (_, gl) {
@@ -16763,6 +17655,317 @@
       }
     };
   }
+  // ---------- Rails for the 3D vehicle models (view.js) ----------
+
+  // A tram model sits on the drawn track: its centre snaps to the nearest rail and each carriage end follows the
+
+  // connected rails. This runs every frame for every tram in view, so nothing here allocates per query: nodes are
+
+  // integer ids found by their exact coordinates, segment lists are flat arrays of node id pairs, and results are
+
+  // written into structs the caller keeps (railNetwork().hit()).
+
+  var RAIL_REACH_M = 50;   // a rail farther than this from a vehicle does not hold it
+
+  function railNetwork() {
+
+    var lngs = [], lats = [], next = [], byLng = new Map(), all = [], version = 0;
+
+    var best = { lng: 0, lat: 0, bearing: 0, fwd: -1, bwd: -1, end: -1 }, found = false, score = Infinity;
+
+    var joint = [0, 0, 0, 0], here = [0, 0], routeAt = [0, 0], routeHeading = { deg: 0 };
+
+
+
+    function node(p) {
+
+      var byLat = byLng.get(p[0]);
+
+      if (!byLat) { byLat = new Map(); byLng.set(p[0], byLat); }
+
+      var id = byLat.get(p[1]);
+
+      if (id === undefined) { id = lngs.length; lngs.push(p[0]); lats.push(p[1]); next.push([]); byLat.set(p[1], id); }
+
+      return id;
+
+    }
+
+    function connect(a, b) { if (next[a].indexOf(b) < 0) next[a].push(b); }
+
+    // One segment from node a to node b, measured in local metres around the query point.
+
+    function consider(a, b, lng, lat, east, north, heading, distanceOnly) {
+
+      var a0 = lngs[a], a1 = lats[a], b0 = lngs[b], b1 = lats[b];
+
+      if (lng < Math.min(a0, b0) - RAIL_REACH_M / east || lng > Math.max(a0, b0) + RAIL_REACH_M / east ||
+
+          lat < Math.min(a1, b1) - RAIL_REACH_M / north || lat > Math.max(a1, b1) + RAIL_REACH_M / north) return;
+
+      var x = (a0 - lng) * east, y = (a1 - lat) * north;
+
+      var dx = (b0 - a0) * east, dy = (b1 - a1) * north, length2 = dx * dx + dy * dy;
+
+      if (!length2) return;
+
+      var t = Math.max(0, Math.min(1, -(x * dx + y * dy) / length2));
+
+      var distance = Math.hypot(x + t * dx, y + t * dy);
+
+      if (distance > RAIL_REACH_M) return;
+
+      var bearing = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+
+      var diff = angleDiff(heading, bearing);
+
+      var reversed = diff > 90;
+
+      if (reversed) { bearing = (bearing + 180) % 360; diff = 180 - diff; }
+
+      var cost = distanceOnly ? distance : distance + diff * 0.25;
+
+      if (cost < score) {
+
+        score = cost; found = true;
+
+        best.lng = a0 + t * (b0 - a0); best.lat = a1 + t * (b1 - a1); best.bearing = bearing;
+
+        best.fwd = reversed ? a : b; best.bwd = reversed ? b : a;
+
+        best.end = t === 0 ? a : t === 1 ? b : -1;
+
+      }
+
+    }
+
+    function scan(pairs, count, lng, lat, heading, distanceOnly) {
+
+      var east = M_PER_DEG * Math.cos(toRad(lat)), north = M_PER_DEG;
+
+      found = false; score = Infinity;
+
+      for (var i = 0; i < count; i++) consider(pairs[2 * i], pairs[2 * i + 1], lng, lat, east, north, heading, distanceOnly);
+
+    }
+
+    function copy(out) {
+
+      out.lng = best.lng; out.lat = best.lat; out.bearing = best.bearing; out.fwd = best.fwd; out.bwd = best.bwd; out.end = best.end;
+
+      return true;
+
+    }
+
+    function direction(a0, a1, b0, b1, east) { return Math.atan2((b0 - a0) * east, (b1 - a1) * RAIL_NORTH) * 180 / Math.PI; }
+
+    var RAIL_NORTH = M_PER_DEG;
+
+
+
+    // The positions of a carriage's pivot and far end (`offsets` in metres) along the rails from the snapped centre,
+
+    // forward or backward, written into out[0..3] as pivot lng, lat, end lng, lat. At a junction (three or more rails)
+
+    // the branch closest to the trip's own heading wins; a simple bend just continues.
+
+    function ends(rail, v, forward, pivotM, endM, east, out) {
+
+      here[0] = rail.lng; here[1] = rail.lat;
+
+      var nextNode = forward ? rail.fwd : rail.bwd, prevNode = forward ? rail.bwd : rail.fwd;
+
+      var heading = rail.bearing + (forward ? 0 : 180), walked = 0;
+
+      for (var k = 0; k < 2; k++) {
+
+        var distance = k ? endM : pivotM, placed = false;
+
+        while (nextNode >= 0) {
+
+          var n0 = lngs[nextNode], n1 = lats[nextNode];
+
+          var length = Math.hypot((n0 - here[0]) * east, (n1 - here[1]) * RAIL_NORTH);
+
+          if (length > 0.001) heading = direction(here[0], here[1], n0, n1, east);
+
+          if (walked + length >= distance) {
+
+            var t = (distance - walked) / length;
+
+            out[2 * k] = here[0] + (n0 - here[0]) * t; out[2 * k + 1] = here[1] + (n1 - here[1]) * t;
+
+            placed = true;
+
+            break;
+
+          }
+
+          walked += length;
+
+          var at = nextNode, branches = next[at], target = heading, bestCost = Infinity;
+
+          if (branches.length > 2 && v.mo && v.mo.kind === 'route' && Number.isFinite(v.along)) {
+
+            var m = v.mo.m, sign = forward ? 1 : -1;
+
+            pointLL(m, Math.max(0, Math.min(m.total, v.along + sign * (walked + 5))), routeAt, routeHeading);
+
+            target = routeHeading.deg + (forward ? 0 : 180);
+
+          }
+
+          nextNode = -1;
+
+          for (var j = 0; j < branches.length; j++) {
+
+            var candidate = branches[j];
+
+            if (candidate === prevNode) continue;
+
+            var h = direction(n0, n1, lngs[candidate], lats[candidate], east);
+
+            var turn = angleDiff(h, heading), cost = angleDiff(h, target) + turn * 0.2;
+
+            if (turn < 100 && cost < bestCost) { bestCost = cost; nextNode = candidate; }
+
+          }
+
+          prevNode = at; here[0] = n0; here[1] = n1;
+
+        }
+
+        if (!placed) {
+
+          var r = toRad(heading);
+
+          out[2 * k] = here[0] + Math.sin(r) * (distance - walked) / east;
+
+          out[2 * k + 1] = here[1] + Math.cos(r) * (distance - walked) / RAIL_NORTH;
+
+        }
+
+      }
+
+    }
+
+    var front = new Float64Array(4), rear = new Float64Array(4);
+
+
+
+    return {
+
+      // A struct for results: hit() returns a new one, kept by the caller (one per vehicle pose).
+
+      hit: function () { return { lng: 0, lat: 0, bearing: 0, fwd: -1, bwd: -1, end: -1 }; },
+
+      // Node ids change when the network is cleared: version() tells a kept result it is stale.
+      clear: function () { lngs.length = lats.length = next.length = all.length = 0; byLng.clear(); version++; },
+      version: function () { return version; },
+      copy: function (from, to) { to.lng = from.lng; to.lat = from.lat; to.bearing = from.bearing; to.fwd = from.fwd; to.bwd = from.bwd; to.end = from.end; return to; },
+
+      addLine: function (line) {
+
+        for (var i = 1; i < line.length; i++) {
+
+          var a = line[i - 1], b = line[i];
+
+          if (a[0] === b[0] && a[1] === b[1]) continue;
+
+          var ia = node(a), ib = node(b);
+
+          all.push(ia, ib);
+
+          connect(ia, ib); connect(ib, ia);
+
+        }
+
+      },
+
+      segments: function () { return all.length / 2; },
+
+      // The nearest rail to (lng, lat) within RAIL_REACH_M, preferring one along `heading` unless `distanceOnly`.
+
+      // `pairs` (node ids a0, b0, a1, b1 …, `count` pairs) narrows the search; null searches every rail. Writes
+
+      // `out` and returns true, or returns false and leaves `out` alone. A GPS chord through a bend can favour the
+
+      // next segment before the centre reaches it: at a simple joint the closer of its two rails is used.
+
+      position: function (lng, lat, heading, pairs, count, distanceOnly, out) {
+
+        if (!pairs) { pairs = all; count = all.length / 2; }
+
+        scan(pairs, count, lng, lat, heading, distanceOnly);
+
+        if (!found) return false;
+
+        if (!distanceOnly && best.end >= 0 && next[best.end].length === 2) {
+
+          var e = best.end;
+
+          joint[0] = e; joint[1] = next[e][0]; joint[2] = e; joint[3] = next[e][1];
+
+          scan(joint, 2, lng, lat, heading, true);
+
+          if (!found) return false;
+
+        }
+
+        return copy(out);
+
+      },
+
+      // The rails a vehicle on `rail` can reach before its next fleet update: its own segment and the branches at
+
+      // both ends, as node id pairs written into `out` (a plain array, reused). Returns the pair count.
+
+      local: function (rail, out) {
+
+        var n = 0;
+
+        out[n++] = rail.bwd; out[n++] = rail.fwd;
+
+        for (var side = 0; side < 2; side++) {
+
+          var at = side ? rail.bwd : rail.fwd, other = side ? rail.fwd : rail.bwd, list = next[at];
+
+          for (var i = 0; i < list.length; i++) if (list[i] !== other) { out[n++] = at; out[n++] = list[i]; }
+
+        }
+
+        out.length = n;
+
+        return n / 2;
+
+      },
+
+      // A three-section model's headings on the rails: rear section, middle, front section, into out[0..2].
+
+      headings: function (rail, v, metresPerUnit, out) {
+
+        var east = M_PER_DEG * Math.cos(toRad(rail.lat));
+
+        var pivotM = vehicleModelPivotUnits * metresPerUnit, endM = vehicleModelEndUnits * metresPerUnit;
+
+        ends(rail, v, true, pivotM, endM, east, front);
+
+        ends(rail, v, false, pivotM, endM, east, rear);
+
+        out[0] = direction(rear[2], rear[3], rear[0], rear[1], east);
+
+        out[1] = direction(rear[0], rear[1], front[0], front[1], east);
+
+        out[2] = direction(front[0], front[1], front[2], front[3], east);
+
+        return out;
+
+      }
+
+    };
+
+  }
+
   // The 3D map's half of the day and night cycle: sky, map light, the basemap's night colours and
   // the sun, moon and stars drawn over the sky. The numbers come from `daylight` (shared/map);
   // the custom building and vehicle layers read the same state in their own shaders.
@@ -16847,9 +18050,11 @@
     }
 
     // ---- sun, moon and stars over the sky ----
+    if (typeof renderBudget !== 'undefined') renderBudget.onChange(function () { resize(); });
     function resize() {
       if (!overlay || !map) return;
-      var box = map.getContainer(), ratio = Math.min(2, window.devicePixelRatio || 1);
+      // the map's own pixel ratio, which the render budget lowers under load (render-budget.js)
+      var box = map.getContainer(), ratio = Math.min(2, map.getPixelRatio ? map.getPixelRatio() : window.devicePixelRatio || 1);
       overlay.width = Math.round(box.clientWidth * ratio); overlay.height = Math.round(box.clientHeight * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       draw();
@@ -17058,7 +18263,7 @@
     bindSwitch(treeBox, 'sofia_3d_trees', true, function (on) { trees.setShown(on); if (m3) m3.triggerRepaint(); });
     trees.setShown(treeBox.checked);
     var roadBox = document.getElementById('v3Roads'), roads = null;   // the 3D road layer while the 3D map is open
-    bindSwitch(roadBox, 'sofia_3d_roads', true, function (on) { if (roads) roads.setShown(on); });
+    bindSwitch(roadBox, 'sofia_3d_roads', true, function (on) { if (roads) roads.setShown(on && debug3d.roads); });
     bindSwitch(houseBox, 'sofia_3d_house_designs', false, function () { refresh(); applyBuildingTextures(); });
     var userMoving = false, pointerDown = false, dragFrom = null, dragAt = 0, selfMove = false, lastRender = 0, rtSig = '', rtAt = 0, rtMks = {}, dimNow = null;
     // ---- after a crash: 3D is paused for VIEW3D_RETRY_MS ----
@@ -17111,6 +18316,8 @@
     function refresh() {
       var issue = !view3d.on && canDraw() && !!memo();
       var show = view3d.on || canDraw(), a = box3d.querySelector('a'), relayout = false;
+      // Detailed buildings on: paint the façade sheets in idle moments now, so opening 3D does not wait for them.
+      if (show && !view3d.on && textureBox.checked && buildingBox && buildingBox.checked) facadeStyles.warm();
       if (box3d.hidden === show) { box3d.hidden = !show; relayout = true; }
       if (northBox.inert === view3d.on) { northBox.inert = !view3d.on; relayout = true; }
       box3d.classList.toggle('on', view3d.on);
@@ -17200,7 +18407,21 @@
       g.jumpTo({pitch:0,bearing:0,padding:PAD0,zoom:Math.min(18,g.getZoom())});
       flatInteractions(g);
       map.followZoom(following);
+      removeCustomLayers(g);
+      buildingMaterials.release(g);
       g.setStyle(builtStyle,{diff:false});
+    }
+    // MapLibre 4.7's setStyle() drops custom layers without calling their onRemove. The 2D and 3D views share one
+    // map, so each open would leave its layers' GL buffers, programs, façade textures and map listeners behind.
+    // removeLayer() runs onRemove. getStyle() leaves custom layers out, so they are found by id.
+    function removeCustomLayers(g) {
+      var ids = [];
+      try { ids = g.getLayersOrder(); } catch (e) { return; }   // the 3D style had not loaded yet: nothing was added
+      ids.forEach(function (id) {
+        var layer = g.getLayer(id);
+        if (!layer || layer.type !== 'custom') return;
+        try { g.removeLayer(id); } catch (e) { reportAppError('Removing a 3D layer', e); }
+      });
     }
     function open(quiet) {
       cancelFocusCard();
@@ -17310,6 +18531,9 @@
       syncPins();
       drawMe3();
       listenOnce('render', reveal);
+      debug3d.attach({ map: m3, applyBuildings: applyBuildingTextures,
+        roadsChanged: function () { if (roads) roads.setShown(roadBox.checked && debug3d.roads); },
+        vehiclesChanged: function () { fleetDirty = true; vehDue = 0; farDue = 0; } });
     }
 
     // ---- v101: images, sources and layers for vehicles and the tracked route ----
@@ -17365,11 +18589,11 @@
       // The street and rail lines they replace are hidden while the meshes cover the view (tunnels and paths stay).
       if (roadStore.available()) {
         try {
-          roads = roadLayer({ id: 'v3-roads', minzoom: VIEW3D_ROAD_ZOOM - 1, budget: (IS_IOS ? 12 : 24) * 1048576,
+          roads = debug3d.tag(roadLayer({ id: 'v3-roads', minzoom: VIEW3D_ROAD_ZOOM - 1, budget: (IS_IOS ? 12 : 24) * 1048576,
             flat: m3.getStyle().layers.filter(function (l) {
               return l.type === 'line' && l['source-layer'] === 'transportation' && !/tunnel|path|pedestrian|ferry|pier|aeroway/.test(l.id);
-            }).map(function (l) { return l.id; }) });
-          roads.setShown(roadBox.checked);
+            }).map(function (l) { return l.id; }) }), debug3d.P.ROADS);
+          roads.setShown(roadBox.checked && debug3d.roads);
           m3.addLayer(roads, under);
         } catch (e) { roads = null; console.warn('3D roads failed:', e); }
       }
@@ -17399,13 +18623,13 @@
       m3.addSource('v3-veh', { type: 'geojson', data: EMPTY, buffer: 16 });
       var transport = m3.getStyle().layers.find(function (l) { return l['source-layer'] === 'transportation'; });
       railSource = transport && transport.source;
-      railsDirty = true; railRefreshAt = 0; railSegments = [];
+      railsDirty = true; railRefreshAt = 0; railNet.clear();
       listen('sourcedata', function (e) { if (e.sourceId === railSource) { railsDirty = true; fleetDirty=true; } });
       listen('moveend', function () { if (!selfMove) railsDirty = true; });
       // Trees: under the vehicles, depth-tested against the buildings.
-      try { m3.addLayer(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 })); } catch (e) { console.warn('3D trees failed:', e); }
+      try { m3.addLayer(debug3d.tag(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 }), debug3d.P.TREES)); } catch (e) { console.warn('3D trees failed:', e); }
       // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
-      try { m3.addLayer(vehicleModelLayer(function () { return drawn; })); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
+      try { m3.addLayer(debug3d.tag(vehicleModelLayer(function () { return drawn; }), debug3d.P.VEHICLES)); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
       // v103: all stops (from street level, as in 2D; a searched line's stops at any zoom, in its colour).
       // Above the vehicle models and trees, so a bus or tram standing at a stop never hides its icon.
       m3.addSource('v3-stops', { type: 'geojson', data: EMPTY });
@@ -17466,23 +18690,29 @@
     }
     // The heading of a vehicle's body on its trip shape: the chord between points 5 m behind and ahead of its
     // middle, so the body swings through a corner instead of snapping at each vertex of the shape.
+    // These run every frame for every moving model: points go into kept arrays, never into new objects.
+    var shapeBack = [0, 0], shapeAhead = [0, 0], shapeAt = [0, 0], shapeDeg = { deg: 0 };
     function shapeHeading(route, s) {
-      var back = pointAt(route, Math.max(0, s - 5)), ahead = pointAt(route, Math.min(route.total, s + 5));
-      if (!(route.total > 0) || (back.ll[0] === ahead.ll[0] && back.ll[1] === ahead.ll[1])) return pointAt(route, s).deg;
-      return bearingDeg(back.ll, ahead.ll);
+      pointLL(route, Math.max(0, s - 5), shapeBack);
+      pointLL(route, Math.min(route.total, s + 5), shapeAhead);
+      if (!(route.total > 0) || (shapeBack[0] === shapeAhead[0] && shapeBack[1] === shapeAhead[1])) { pointLL(route, s, shapeAt, shapeDeg); return shapeDeg.deg; }
+      return bearingDeg(shapeBack, shapeAhead);
     }
     // Drawn headings ease toward their targets (one for a bus, three for an articulated model), so a new GPS
     // report or a junction turns the model over about half a second. Reversals and long gaps snap.
+    // `targets` holds `count` headings in a scratch array; the eased ones stay in v.turn.h, which is returned and
+    // which the vehicle's pose keeps as its sections.
     var MODEL_TURN_MS = 260;
-    function easedHeadings(v, targets, now) {
-      var state = v.turn;
-      if (!state || state.h.length !== targets.length || now - state.at > 1500) {
-        v.turn = { h: targets.slice(), at: now, moving: false };
-        return targets;
+    function easedHeadings(v, targets, count, now) {
+      var state = v.turn, i;
+      if (!state || state.h.length !== count || now - state.at > 1500) {
+        state = v.turn = { h: new Array(count), at: now, moving: false };
+        for (i = 0; i < count; i++) state.h[i] = targets[i];
+        return state.h;
       }
       var share = 1 - Math.exp(-Math.max(0, now - state.at) / MODEL_TURN_MS);
       state.at = now; state.moving = false;
-      for (var i = 0; i < targets.length; i++) {
+      for (i = 0; i < count; i++) {
         var d = ((targets[i] - state.h[i]) % 360 + 540) % 360 - 180;
         if (!Number.isFinite(d) || Math.abs(d) > 120) state.h[i] = targets[i];
         else {
@@ -17490,7 +18720,7 @@
           if (Math.abs(d) > 0.3) state.moving = true;
         }
       }
-      return state.h.slice();
+      return state.h;
     }
     function modelBearing(v) {
       var motion = v.mo, bearing = v.d.bearing;
@@ -17522,9 +18752,12 @@
       }
       return v.modelTrip === v.d.tripRef ? v.modelHeading : null;
     }
-    var railSource, railSegments = [], railsDirty = true, railRefreshAt = 0;
-    var railNeighbors = new Map();
-    var modelPoses = new Map();
+    // Tram tracks (rail-snap.js): the road tiles' drawn centrelines while the road meshes cover the view, else the
+    // street tiles' tram lines. `railHit` is a scratch result; a pose that animates on the rails keeps its own copy.
+    var railSource, railsDirty = true, railRefreshAt = 0;
+    var railNet = railNetwork(), railHit = railNet.hit(), turnTargets = [0, 0, 0], coveredAt = [0, 0];
+    // The modelled vehicles of this fleet update and of the last one, by vehicle: two maps that swap.
+    var modelPoses = new Map(), spareModelPoses = new Map();
     var roadRailVersion = -1;   // the road tiles' centreline version the rails were last built from, or -1
     function refreshRails(now) {
       // While the road meshes cover the view, trams follow the centrelines stored in the road tiles:
@@ -17533,9 +18766,8 @@
         var drawnRails = roadStore.centrelines();
         if (drawnRails.version === roadRailVersion) return;
         roadRailVersion = drawnRails.version;
-        railSegments = [];
-        railNeighbors.clear();
-        drawnRails.lines.forEach(function (line) { if (line.kind === 0) addLine(line.points); });
+        railNet.clear();
+        drawnRails.lines.forEach(function (line) { if (line.kind === 0) railNet.addLine(line.points); });
         fleetDirty = true;
         return;
       }
@@ -17543,266 +18775,209 @@
       if (!railSource || !railsDirty || now < railRefreshAt) return;
       railsDirty = false;
       railRefreshAt = now + 350;
-      railSegments = [];
-      railNeighbors.clear();
+      railNet.clear();
       var tracks = m3.querySourceFeatures(railSource, { sourceLayer: 'transportation',
         filter: ['any', ['==', 'subclass', 'tram'], ['==', 'class', 'tram']] });
       tracks.forEach(function (track) {
         var g = track.geometry;
         var lines = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
-        lines.forEach(addLine);
+        lines.forEach(railNet.addLine);
       });
-      function addLine(line) {
-        for (var i = 1; i < line.length; i++) {
-          var a = line[i-1], b = line[i];
-          if (a[0] === b[0] && a[1] === b[1]) continue;
-          railSegments.push([a, b]);
-          connect(a, b);
-          connect(b, a);
-        }
-      }
-      function connect(a, b) {
-        var key = a.join(',');
-        if (!railNeighbors.has(key)) railNeighbors.set(key, new Map());
-        railNeighbors.get(key).set(b.join(','), b);
-      }
     }
-    // Work in local metres. At crossings prefer the tangent of the current trip.
-    function railPosition(lng, lat, heading, segments, distanceOnly) {
-      var east = M_PER_DEG * Math.cos(toRad(lat)), north = M_PER_DEG, best = null, score = Infinity;
-      for (var i = 0; i < segments.length; i++) {
-        var a = segments[i][0], b = segments[i][1];
-        if (lng < Math.min(a[0], b[0]) - 50/east || lng > Math.max(a[0], b[0]) + 50/east ||
-            lat < Math.min(a[1], b[1]) - 50/north || lat > Math.max(a[1], b[1]) + 50/north) continue;
-        var x = (a[0]-lng)*east, y = (a[1]-lat)*north;
-        var dx = (b[0]-a[0])*east, dy = (b[1]-a[1])*north, length2 = dx*dx + dy*dy;
-        if (!length2) continue;
-        var t = Math.max(0, Math.min(1, -(x*dx+y*dy)/length2));
-        var distance = Math.hypot(x+t*dx, y+t*dy);
-        if (distance > 50) continue;
-        var bearing = (Math.atan2(dx,dy)*180/Math.PI + 360) % 360;
-        var diff = angleDiff(heading, bearing);
-        var reversed = diff > 90;
-        if (reversed) { bearing = (bearing+180)%360; diff = 180-diff; }
-        var cost = distanceOnly ? distance : distance + diff * 0.25;
-        if (cost < score) {
-          score = cost;
-          best = { at: [a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1])], bearing: bearing, forward: reversed ? a : b, backward: reversed ? b : a,
-            endpoint: t === 0 ? a : t === 1 ? b : null };
-        }
-      }
-      // A GPS chord through a bend can favor the next segment before the
-      // center reaches it. At a simple joint use the closer of the two rails.
-      if (!distanceOnly && best && best.endpoint) {
-        var neighbors = railNeighbors.get(best.endpoint.join(','));
-        if (neighbors && neighbors.size === 2) {
-          var joint = Array.from(neighbors.values(), function (next) { return [best.endpoint, next]; });
-          return railPosition(lng, lat, heading, joint, true);
-        }
-      }
-      return best;
-    }
-    // Sample each end of the carriages on connected rails. Distances follow the
-    // rendered footprint in metres, independent of the camera zoom.
-    function tramHeadings(rail, v, metresPerUnit) {
-      var east = M_PER_DEG * Math.cos(toRad(rail.at[1])), north = M_PER_DEG;
-      function direction(a, b) {
-        return Math.atan2((b[0]-a[0])*east, (b[1]-a[1])*north)*180/Math.PI;
-      }
-      function ends(forward) {
-        var here = rail.at, next = forward ? rail.forward : rail.backward;
-        var prev = forward ? rail.backward : rail.forward;
-        var heading = rail.bearing + (forward ? 0 : 180), walked = 0;
-        return [vehicleModelPivotUnits, vehicleModelEndUnits].map(function (offset) {
-          var distance = offset * metresPerUnit;
-          while (next) {
-            var length = Math.hypot((next[0]-here[0])*east, (next[1]-here[1])*north);
-            if (length > 0.001) heading = direction(here, next);
-            if (walked + length >= distance) {
-              var t = (distance-walked)/length;
-              return [here[0]+(next[0]-here[0])*t, here[1]+(next[1]-here[1])*t];
-            }
-            walked += length;
-            var node = next, neighbors = railNeighbors.get(node.join(','));
-            var target = heading, best = Infinity;
-            if (neighbors && neighbors.size > 2 && v.mo && v.mo.kind === 'route' && Number.isFinite(v.along)) {
-              var m = v.mo.m, sign = forward ? 1 : -1;
-              target = pointAt(m, Math.max(0, Math.min(m.total, v.along + sign*(walked+5)))).deg + (forward ? 0 : 180);
-            }
-            next = null;
-            if (neighbors) neighbors.forEach(function (candidate, key) {
-              if (key === prev.join(',')) return;
-              var h = direction(node, candidate);
-              var turn = angleDiff(h, heading), cost = angleDiff(h, target) + turn*.2;
-              if (turn < 100 && cost < best) { best = cost; next = candidate; }
-            });
-            prev = node; here = node;
-          }
-          var r = toRad(heading);
-          return [here[0]+Math.sin(r)*(distance-walked)/east, here[1]+Math.cos(r)*(distance-walked)/north];
-        });
-      }
-      var front = ends(true), rear = ends(false);
-      return [direction(rear[1], rear[0]), direction(rear[0], front[0]), direction(front[0], front[1])];
-    }
-    var coveredMetroRails = [];
+    // Metro trains under the covered sections ride the roofs' centre line, so they stay inside the canopy.
+    var coveredMetro = railNetwork(), coveredHit = coveredMetro.hit();
     metroRoofSections.forEach(function (rows) {
-      var previous;
-      rows.forEach(function (row) {
-        var center = [(row[0]+row[2])/2, (row[1]+row[3])/2];
-        if (previous) coveredMetroRails.push([previous, center]);
-        previous = center;
-      });
+      coveredMetro.addLine(rows.map(function (row) { return [(row[0]+row[2])/2, (row[1]+row[3])/2]; }));
     });
-    function coveredMetroPosition(lon, lat, heading) {
-      var rail = railPosition(lon, lat, heading, coveredMetroRails, true);
-      if (!rail || angleDiff(heading, rail.bearing) > 45) return [lon, lat];
-      var direction = toRad(rail.bearing), east = M_PER_DEG*Math.cos(toRad(lat));
-      var dx = (lon-rail.at[0])*east, dy = (lat-rail.at[1])*M_PER_DEG;
+    function coveredMetroPosition(lon, lat, heading, out) {
+      if (!coveredMetro.position(lon, lat, heading, null, 0, true, coveredHit) || angleDiff(heading, coveredHit.bearing) > 45) { out[0] = lon; out[1] = lat; return out; }
+      var direction = toRad(coveredHit.bearing), east = M_PER_DEG*Math.cos(toRad(lat));
+      var dx = (lon-coveredHit.lng)*east, dy = (lat-coveredHit.lat)*M_PER_DEG;
       // Keep the longitudinal motion through each portal. Blend out onto the timetable path.
       var along = dx*Math.sin(direction) + dy*Math.cos(direction);
       var cross = dx*Math.cos(direction) - dy*Math.sin(direction);
       var blend = Math.min(1, Math.max(0, (40-Math.abs(along))/30),
         Math.max(0, (32-Math.abs(cross))/10));
       var shift = (1.65-cross)*blend;
-      return [lon + shift*Math.cos(direction)/east, lat - shift*Math.sin(direction)/M_PER_DEG];
+      out[0] = lon + shift*Math.cos(direction)/east; out[1] = lat - shift*Math.sin(direction)/M_PER_DEG;
+      return out;
     }
     function vehicleAnchor(v) {
       var pose = modelPoses.get(v);
       return pose ? pose.c : [v.pos[1], v.pos[0]];
     }
-    // Use the same carriage pivots as the tram mesh, measured along the metro trip.
-    function metroHeadings(v) {
-      var plan = v.d.metroPlan, path = plan.m;
-      var center = Number.isFinite(v.along) ? v.along : plan.s0;
-      function sample(offset) {
-        return pointAt(path, Math.max(0, Math.min(path.total, center + offset * vehicleModelMetresPerUnit)));
+    // Use the same carriage pivots as the tram mesh, measured along the metro trip: rear, middle and front section
+    // headings into out[0..2].
+    var METRO_OFFSETS = [-vehicleModelEndUnits, -vehicleModelPivotUnits, vehicleModelPivotUnits, vehicleModelEndUnits];
+    var metroAt = [[0, 0], [0, 0], [0, 0], [0, 0]], metroDeg = [{ deg: 0 }, { deg: 0 }, { deg: 0 }, { deg: 0 }];
+    function metroHeadings(v, out) {
+      var plan = v.d.metroPlan, path = plan.m, center = Number.isFinite(v.along) ? v.along : plan.s0, i;
+      for (i = 0; i < 4; i++) pointLL(path, Math.max(0, Math.min(path.total, center + METRO_OFFSETS[i] * vehicleModelMetresPerUnit)), metroAt[i], metroDeg[i]);
+      for (i = 0; i < 3; i++) {
+        var a = metroAt[i], b = metroAt[i + 1];
+        out[i] = a[0] === b[0] && a[1] === b[1] ? metroDeg[i].deg : bearingDeg(a, b);
       }
-      var tail = sample(-vehicleModelEndUnits), rearPivot = sample(-vehicleModelPivotUnits), frontPivot = sample(vehicleModelPivotUnits), nose = sample(vehicleModelEndUnits);
-      function heading(a, b) {
-        if (a.ll[0] === b.ll[0] && a.ll[1] === b.ll[1]) return a.deg;
-        return bearingDeg(a.ll, b.ll);
-      }
-      return [heading(tail, rearPivot), heading(rearPivot, frontPivot), heading(frontPivot, nose)];
+      return out;
     }
-    // Between fleet updates a tram only needs its current rail and the branches
-    // touching either end. Refresh that neighborhood when it crosses a vertex.
-    function localRails(rail) {
-      var segments = [[rail.backward, rail.forward]];
-      function adjacent(node, other) {
-        var neighbors = railNeighbors.get(node.join(','));
-        if (neighbors) neighbors.forEach(function (next, key) {
-          if (key !== other.join(',')) segments.push([node, next]);
-        });
-      }
-      adjacent(rail.forward, rail.backward);
-      adjacent(rail.backward, rail.forward);
-      return segments;
-    }
-    // Project the number on the frame MapLibre actually paints, including camera-only moves.
+    // A line-number badge, drawn once per look. A vehicle keeps its last badge (badge3, badgeBig3 when hovered), so
+    // most frames find it without building the cache key.
     function numberBadge(pose, ratio, cache, big) {
-      var key = [pose.number,pose.color,pose.ink,pose.m,ui,ratio,big ? 1 : 0].join('|');
-      if (cache.has(key)) return cache.get(key);
-      var u=ui*(big ? HOVER_GROW : 1), size=(pose.m ? 14 : 11)*u, h=size+6*u, pad=2*u;
-      var canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
-      var font='bold '+size+'px sans-serif';
-      ctx.font=font;
-      var w=Math.max(h,ctx.measureText(pose.number).width+10*u);
-      canvas.width=Math.ceil((w+2*pad)*ratio);
-      canvas.height=Math.ceil((h+2*pad)*ratio);
-      ctx.scale(ratio,ratio);
-      ctx.font=font; ctx.textAlign='center'; ctx.textBaseline='middle';
-      rr(ctx,pad,pad,w,h,6*u);
-      ctx.fillStyle=pose.color; ctx.fill();
-      ctx.lineWidth=(big ? 2.5 : 1.5)*ui; ctx.strokeStyle='#fff'; ctx.stroke();
-      ctx.fillStyle=pose.ink; ctx.fillText(pose.number,pad+w/2,pad+h/2);
-      var badge={canvas:canvas,width:canvas.width/ratio,height:canvas.height/ratio};
-      if (cache.size >= 256) cache.delete(cache.keys().next().value);
-      cache.set(key,badge);
+      var v = pose.vehicle, held = big ? v.badgeBig3 : v.badge3;
+      if (held && held.number === pose.number && held.color === pose.color && held.ink === pose.ink && held.m === pose.m && held.ui === ui && held.ratio === ratio) return held;
+      var key = [pose.number,pose.color,pose.ink,pose.m,ui,ratio,big ? 1 : 0].join('|'), badge = cache.get(key);
+      if (!badge) {
+        var u=ui*(big ? HOVER_GROW : 1), size=(pose.m ? 14 : 11)*u, h=size+6*u, pad=2*u;
+        var canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
+        var font='bold '+size+'px sans-serif';
+        ctx.font=font;
+        var w=Math.max(h,ctx.measureText(pose.number).width+10*u);
+        canvas.width=Math.ceil((w+2*pad)*ratio);
+        canvas.height=Math.ceil((h+2*pad)*ratio);
+        ctx.scale(ratio,ratio);
+        ctx.font=font; ctx.textAlign='center'; ctx.textBaseline='middle';
+        rr(ctx,pad,pad,w,h,6*u);
+        ctx.fillStyle=pose.color; ctx.fill();
+        ctx.lineWidth=(big ? 2.5 : 1.5)*ui; ctx.strokeStyle='#fff'; ctx.stroke();
+        ctx.fillStyle=pose.ink; ctx.fillText(pose.number,pad+w/2,pad+h/2);
+        badge={canvas:canvas,width:canvas.width/ratio,height:canvas.height/ratio,number:pose.number,color:pose.color,ink:pose.ink,m:pose.m,ui:ui,ratio:ratio};
+        if (cache.size >= 256) cache.delete(cache.keys().next().value);
+        cache.set(key,badge);
+      }
+      if (big) v.badgeBig3 = badge; else v.badge3 = badge;
       return badge;
     }
+    function poseGrow(pose) { return hov.cur || hov.prev ? hoverGrow('v:' + pose.k) : 0; }
+    // The line numbers over the vehicles, on a canvas above the map. Projected on the frame MapLibre actually paints
+    // (camera-only moves included) through its pixel matrix, without a Point per label. The canvas is cleared and
+    // drawn again only when a label moved by half a pixel or more, or its look, hover or the label set changed.
     function addNumberOverlay() {
       var map3 = m3, base = map3.getCanvas(), canvas = document.createElement('canvas');
       canvas.className = 'v3-vehicle-numbers';
       canvas.setAttribute('aria-hidden', 'true');
       base.after(canvas);
       var g = canvas.getContext('2d'), painted = false, badges = new Map();
+      var sx = new Float64Array(0), sy = sx, sg = sx, sa = sx, lastX = sx, lastY = sx, lastG = sx, lastA = sx;
+      var lastPose = [], lastNumber = [], lastColor = [], lastCount = -1, lastW = 0, lastH = 0, onTop = new Int32Array(0);
+      function grow(n) {
+        sx = new Float64Array(n); sy = new Float64Array(n); sg = new Float64Array(n); sa = new Float64Array(n);
+        lastX = new Float64Array(n); lastY = new Float64Array(n); lastG = new Float64Array(n); lastA = new Float64Array(n);
+        onTop = new Int32Array(n); lastCount = -1;
+      }
+      function paint(i, ratio) {
+        var pose = numberPoses[i], x = sx[i], y = sy[i], grown = sg[i];
+        if (x < -60 || y < -30 || x > lastW + 60 || y > lastH + 30) return;
+        // hovered (as 2D's .pill:hover): drawn from the crisp 1.3x badge, scaled while it grows or shrinks
+        var badge=numberBadge(pose,ratio,badges,grown > 0), s = grown > 0 ? (1 + (HOVER_GROW - 1) * grown) / HOVER_GROW : 1;
+        g.globalAlpha=sa[i];
+        if (grown > 0) { g.shadowColor = 'rgba(0,0,0,' + (0.5 * grown).toFixed(3) + ')'; g.shadowBlur = 10 * ui * grown; g.shadowOffsetY = 3 * ui * grown; }
+        g.drawImage(badge.canvas,x-badge.width*s/2,y-badge.height*s/2,badge.width*s,badge.height*s);
+        if (grown > 0) { g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0; }
+      }
       listen('render', function () {
-        if (map3 !== m3 || (!painted && !numberPoses.length)) return;
-        if (canvas.width !== base.width) canvas.width = base.width;
-        if (canvas.height !== base.height) canvas.height = base.height;
-        var width = base.clientWidth, height = base.clientHeight;
-        if (!width || !height) return;
-        g.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-        g.clearRect(0, 0, width, height);
-        painted = numberPoses.length > 0;
-        g.textAlign = 'center'; g.textBaseline = 'middle';
-        var ratio = canvas.width / width, onTop = [];
-        function paint(pose, grow) {
-          var point = map3.project(pose.c), x = point.x, y = point.y - (pose.model ? LABEL_LIFT_PX * ui : 0);
-          if (x < -60 || y < -30 || x > width + 60 || y > height + 30) return;
-          // hovered (as 2D's .pill:hover): drawn from the crisp 1.3x badge, scaled while it grows or shrinks
-          var badge=numberBadge(pose,ratio,badges,grow > 0), s = grow > 0 ? (1 + (HOVER_GROW - 1) * grow) / HOVER_GROW : 1;
-          g.globalAlpha=pose.m ? 1 : pose.opacity;
-          if (grow > 0) { g.shadowColor = 'rgba(0,0,0,' + (0.5 * grow).toFixed(3) + ')'; g.shadowBlur = 10 * ui * grow; g.shadowOffsetY = 3 * ui * grow; }
-          g.drawImage(badge.canvas,x-badge.width*s/2,y-badge.height*s/2,badge.width*s,badge.height*s);
-          if (grow > 0) { g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0; }
+        if (map3 !== m3) return;
+        if (!debug3d.overlay) {   // switched off in the 3D debug HUD
+          if (painted) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); painted = false; lastCount = -1; }
+          return;
         }
-        numberPoses.forEach(function (pose) {
-          var grow = hoverGrow('v:' + pose.k);
-          if (grow > 0) onTop.push([pose, grow]); else paint(pose, 0);
-        });
-        onTop.forEach(function (h) { paint(h[0], h[1]); });
+        if (!painted && !numberPoses.length) return;
+        var t0 = debug3d.clock();
+        if (canvas.width !== base.width) { canvas.width = base.width; lastCount = -1; }   // resizing clears the canvas
+        if (canvas.height !== base.height) { canvas.height = base.height; lastCount = -1; }
+        var width = base.clientWidth, height = base.clientHeight, n = numberPoses.length, i;
+        if (!width || !height) return;
+        if (sx.length < n) grow(n * 2 + 16);
+        var tr = map3.transform, pm = tr && tr.pixelMatrix, world = tr && tr.worldSize, exact = !!map3.getTerrain() || !pm;
+        var changed = n !== lastCount || width !== lastW || height !== lastH;
+        for (i = 0; i < n; i++) {
+          var pose = numberPoses[i], c = pose.c, x, y;
+          if (exact) { var point = map3.project(c); x = point.x; y = point.y; }
+          else {
+            var mx = (180 + c[0]) / 360 * world, my = (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + c[1] * Math.PI / 360))) / 360 * world;
+            var w = pm[3] * mx + pm[7] * my + pm[15];
+            x = (pm[0] * mx + pm[4] * my + pm[12]) / w; y = (pm[1] * mx + pm[5] * my + pm[13]) / w;
+          }
+          if (pose.model) y -= LABEL_LIFT_PX * ui;
+          sx[i] = x; sy[i] = y; sg[i] = poseGrow(pose); sa[i] = pose.m ? 1 : pose.opacity;
+          if (!changed && (lastPose[i] !== pose || Math.abs(x - lastX[i]) >= 0.5 || Math.abs(y - lastY[i]) >= 0.5 || sg[i] !== lastG[i] ||
+              sa[i] !== lastA[i] || pose.number !== lastNumber[i] || pose.color !== lastColor[i])) changed = true;
+        }
+        if (changed) {
+          for (i = 0; i < n; i++) {
+            lastX[i] = sx[i]; lastY[i] = sy[i]; lastG[i] = sg[i]; lastA[i] = sa[i];
+            lastPose[i] = numberPoses[i]; lastNumber[i] = numberPoses[i].number; lastColor[i] = numberPoses[i].color;
+          }
+          for (i = n; i < lastPose.length; i++) lastPose[i] = null;   // hold no vehicle that left
+          lastCount = n; lastW = width; lastH = height;
+          g.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+          g.clearRect(0, 0, width, height);
+          painted = n > 0;
+          var ratio = canvas.width / width, raised = 0;
+          for (i = 0; i < n; i++) { if (sg[i] > 0) onTop[raised++] = i; else paint(i, ratio); }
+          for (i = 0; i < raised; i++) paint(onTop[i], ratio);
+        }
+        debug3d.cpu(debug3d.C.OVERLAY, t0);
       });
     }
     var numberPoses = [], fleetDirty = true, nearMoving = false;
     view3d.vehicleSceneChanged = function () { fleetDirty=true; farDue=0; };
+    // Between fleet updates, every frame: the labelled vehicles in view move along their motion plans, models along
+    // the rails or the metro path. Nothing here allocates: poses, rails and headings are updated in place.
     function advanceVehicles(frameTime) {
-      var repaint = false;
-      numberPoses.forEach(function (pose) {
-        var v = pose.vehicle;
-        if (!pose.animate || !movingVehicles.has(v)) return;
+      var repaint = false, now = performance.now(), version = railNet.version();
+      for (var p = 0; p < numberPoses.length; p++) {
+        var pose = numberPoses[p], v = pose.vehicle;
+        if (!pose.animate || !movingVehicles.has(v)) continue;
         var pos = posAt(v, frameTime);
-        if (pos[0] === pose.lat && pos[1] === pose.lon && !(v.turn && v.turn.moving)) return;
+        if (pos[0] === pose.lat && pos[1] === pose.lon && !(v.turn && v.turn.moving)) continue;
         pose.lat = pos[0]; pose.lon = pos[1];
-        var heading = pose.model ? modelBearing(v) : null;
+        var heading = pose.model ? modelBearing(v) : null, count = 1;
         if (pose.rail) {
-          var rail = railPosition(pose.lon, pose.lat, heading, pose.localRails);
-          if (!rail) return; // The fleet update will reacquire a track or show the marker.
-          if (rail.forward !== pose.rail.forward || rail.backward !== pose.rail.backward) pose.localRails = localRails(rail);
-          pose.rail = rail;
-          pose.sections = tramHeadings(rail, v, vehicleModelMetresPerUnit);
-          pose.bearing = pose.sections[1];
-          pose.c = rail.at;
+          if (pose.railVersion !== version) continue;   // the tracks were rebuilt: the next fleet update snaps again
+          if (!railNet.position(pose.lon, pose.lat, heading, pose.localRails, pose.localCount, false, railHit)) continue;   // the fleet update will reacquire a track or show the marker
+          if (railHit.fwd !== pose.rail.fwd || railHit.bwd !== pose.rail.bwd) pose.localCount = railNet.local(railHit, pose.localRails);
+          railNet.copy(railHit, pose.rail);
+          railNet.headings(pose.rail, v, vehicleModelMetresPerUnit, turnTargets); count = 3;
+          pose.bearing = turnTargets[1];
+          pose.c[0] = pose.rail.lng; pose.c[1] = pose.rail.lat;
+        } else if (pose.model && v.d.metroPlan) {
+          metroHeadings(v, turnTargets); count = 3;
+          pose.bearing = turnTargets[1];
+          coveredMetroPosition(pose.lon, pose.lat, pose.bearing, pose.c);
         } else {
-          if (pose.model && v.d.metroPlan) pose.sections = metroHeadings(v);
           pose.bearing = pose.sections ? pose.sections[1] : heading;
-          pose.c = pose.model && v.d.metroPlan ? coveredMetroPosition(pose.lon, pose.lat, pose.bearing) : [pose.lon, pose.lat];
+          if (pose.sections) { turnTargets[0] = pose.sections[0]; turnTargets[1] = pose.sections[1]; turnTargets[2] = pose.sections[2]; count = 3; }
+          pose.c[0] = pose.lon; pose.c[1] = pose.lat;
         }
         if (pose.model && Number.isFinite(pose.bearing)) {
-          var eased = easedHeadings(v, pose.sections || [pose.bearing], performance.now());
-          if (pose.sections) { pose.sections = eased; pose.bearing = eased[1]; } else pose.bearing = eased[0];
+          if (count === 1) turnTargets[0] = pose.bearing;
+          var eased = easedHeadings(v, turnTargets, count, now);
+          if (count === 3) { pose.sections = eased; pose.bearing = eased[1]; } else pose.bearing = eased[0];
         }
         repaint = true;
-      });
+      }
       if (repaint) m3.triggerRepaint();
     }
+    // Each vehicle keeps one pose object from update to update (v.pose3): the drawn, labelled and modelled lists hold
+    // these, so a fleet update writes into them instead of building new ones. GeoJSON features are still new: the
+    // source compares them with the ones it last submitted.
+    var buildTick = 0;
     function buildVeh(frameTime) {
       if (!m3 || !m3.getSource('v3-veh')) return;
       var t0 = performance.now(), nb = view3d.bounds(0.3), b = m3.getBounds(), now = performance.now(), doFar = now >= farDue;
-      var s = nb.getSouth(), n = nb.getNorth(), w = nb.getWest(), e = nb.getEast(), feats = [], far = [], seen = {};
+      var s = nb.getSouth(), n = nb.getNorth(), w = nb.getWest(), e = nb.getEast(), feats = [], far = [];
       var fs = b.getSouth(), fn = b.getNorth(), fw = b.getWest(), fe = b.getEast();
-      drawn = []; numberPoses = []; nearMoving = false;
+      buildTick++;
+      drawn.length = 0; numberPoses.length = 0; nearMoving = false;
       if (doFar) { farDue = now + 500; farPending=false; farDrawn = []; }
       var close = vehicleModelBox.checked && m3.getZoom() >= vehicleModelZoom;
       var previousPoses = modelPoses, repaint = false;
-      modelPoses = new Map();
+      modelPoses = spareModelPoses; modelPoses.clear(); spareModelPoses = previousPoses;
 
       function add(v) {
-        if (!v || !v.pos || seen[v.d.key]) return;
+        if (!v || !v.pos || v.seen3 === buildTick) return;
         var model = close && !!vehicleMeshes[vehicleMeshType(v.d.type)];
         if (v === selected && !model) return;
-        seen[v.d.key] = 1;
+        v.seen3 = buildTick;
         var d = v.d, rv = routeVeh[d.key], la = v.pos[0], lo = v.pos[1];
         if (v !== selected && !rv && !labelsBySearch && (la < s || la > n || lo < w || lo > e)) {   // (a search's few vehicles: all labelled)
           if (doFar && la >= fs && la <= fn && lo >= fw && lo <= fe) {
@@ -17819,43 +18994,50 @@
           posAt(v, frameTime);
           la = v.pos[0]; lo = v.pos[1];
         }
-        var heading = model ? modelBearing(v) : null;
+        var heading = model ? modelBearing(v) : null, count = 1, rail = false;
         model = model && Number.isFinite(heading);
         if (v === selected && !model) return;
         if (model && d.type === 0) {
           refreshRails(now);
-          var rail = railPosition(lo, la, heading, railSegments);
-          if (rail) {
-            lo = rail.at[0]; la = rail.at[1]; heading = rail.bearing;
-            var sections = tramHeadings(rail, v, vehicleModelMetresPerUnit);
-            heading = sections[1];
+          if (railNet.position(lo, la, heading, null, 0, false, railHit)) {
+            lo = railHit.lng; la = railHit.lat;
+            railNet.headings(railHit, v, vehicleModelMetresPerUnit, turnTargets); count = 3; rail = true;
+            heading = turnTargets[1];
           } else {
             model = false;
             if (v === selected) return;
           }
         }
         if (model && d.metroPlan) {
-          sections = metroHeadings(v);
-          heading = sections[1];
-          var covered = coveredMetroPosition(lo, la, heading);
-          lo = covered[0]; la = covered[1];
+          metroHeadings(v, turnTargets); count = 3;
+          heading = turnTargets[1];
+          coveredMetroPosition(lo, la, heading, coveredAt);
+          lo = coveredAt[0]; la = coveredAt[1];
         }
+        var sections;
         if (model) {
-          var eased = easedHeadings(v, sections || [heading], now);
-          if (sections) { sections = eased; heading = eased[1]; } else heading = eased[0];
+          if (count === 1) turnTargets[0] = heading;
+          var eased = easedHeadings(v, turnTargets, count, now);
+          if (count === 3) { sections = eased; heading = eased[1]; } else heading = eased[0];
         }
         var ink = inkOf[d.color] || (inkOf[d.color] = lineTones(d.color).ink);
-        var pose = { k: d.key, c: [lo, la], m: !!rv, type: d.type, color: d.color, bearing: heading, sections: sections, model: model, opacity: (dimNow && !rv && v !== selected ? VEH_DIM : 1) * (v.parked ? 0.6 : 1) };
+        var pose = v.pose3 || (v.pose3 = { c: [0, 0], rail: null, railHit: railNet.hit(), railVersion: -1, localRails: [], localCount: 0 });
+        var had = previousPoses.get(v) === pose, oldLo = pose.c[0], oldLa = pose.c[1], oldBearing = pose.bearing;
+        pose.k = d.key; pose.c[0] = lo; pose.c[1] = la; pose.m = !!rv; pose.type = d.type; pose.color = d.color;
+        pose.bearing = heading; pose.sections = sections; pose.model = model; pose.rail = null;
+        pose.opacity = (dimNow && !rv && v !== selected ? VEH_DIM : 1) * (v.parked ? 0.6 : 1);
         drawn.push(pose);
         if (numbered) {
-          pose.vehicle = v; pose.number = String(d.shown); pose.ink = ink;
+          pose.vehicle = v; pose.number = typeof d.shown === 'string' ? d.shown : String(d.shown); pose.ink = ink;
           pose.animate = animate; pose.lat = v.pos[0]; pose.lon = v.pos[1];
           numberPoses.push(pose);
         }
         if (model) {
-          var prev = previousPoses.get(v);
-          if (!prev || lo !== prev.c[0] || la !== prev.c[1] || heading !== prev.bearing) repaint = true;
-          if (rail && animate) { pose.rail = rail; pose.localRails = localRails(rail); }
+          if (!had || lo !== oldLo || la !== oldLa || heading !== oldBearing) repaint = true;
+          if (rail && animate) {
+            pose.rail = railNet.copy(railHit, pose.railHit); pose.railVersion = railNet.version();
+            pose.localCount = railNet.local(pose.rail, pose.localRails);
+          }
           modelPoses.set(v, pose);
         }
         if (model && !rv) return; // Mesh, canvas label and tap target already use the pose.
@@ -17869,8 +19051,10 @@
       if (repaint || previousPoses.size !== modelPoses.size) m3.triggerRepaint();
       var halfPixel = 180 / (512 * Math.pow(2, m3.getZoom()));
       var tolerance = { lng: halfPixel, lat: halfPixel * Math.cos(toRad(m3.getCenter().lat)) };
-      submitPointSource('v3-veh', feats, tolerance);
-      if (doFar) submitPointSource('v3-veh-far', far, tolerance);
+      if (debug3d.vehData) {   // the 3D debug HUD can pause the layer updates
+        submitPointSource('v3-veh', feats, tolerance);
+        if (doFar) submitPointSource('v3-veh-far', far, tolerance);
+      }
       vehN = drawn.length; farN = farDrawn.length;
       hoverRecheck();
       vehMs.push(performance.now() - t0);
@@ -17884,6 +19068,7 @@
     }
     view3d.feedChanged = function (list) { shown = list || []; fleetDirty=true; vehDue = 0; farDue = 0; };
     view3d.drawn = function () { return drawn; };
+    view3d.numbered = function () { return numberPoses; };   // the labelled poses (tests and the debug HUD)
     function trackFrame() {
       var v = selected;
       if (!v || !v.pos) { if (trkMk) { trkMk.remove(); trkMk = null; } return; }
@@ -18329,11 +19514,12 @@
           try { daylightMap.detach(); } catch(err){reportAppError('Removing daylight',err);}
           try { landmarkLift.detach(); } catch(err){reportAppError('Removing landmarks',err);}
           hoverReset();
+          debug3d.detach();
           releaseTilt(mm);
           m3 = null; el = null; viewBounds01 = null;
           meMk = beamMk = null; meKey = accKey = ''; pinMks = {}; pop = null;
           roads = null; roadRailVersion = -1;
-          numberPoses = []; modelPoses.clear(); railNeighbors.clear(); railSegments = []; trkMk = null; stopMks = {}; stopsDrawn = []; shown = []; drawn = []; farDrawn = []; labelsBy = null; rtMks = {}; rtSig = ''; fc.off = lc.off = null; userMoving = pointerDown = false;
+          numberPoses = []; modelPoses.clear(); spareModelPoses.clear(); railNet.clear(); trkMk = null; stopMks = {}; stopsDrawn = []; shown = []; drawn = []; farDrawn = []; labelsBy = null; rtMks = {}; rtSig = ''; fc.off = lc.off = null; userMoving = pointerDown = false;
           window.removeEventListener('mouseup', pointerOff, true); window.removeEventListener('touchend', pointerOff, true); window.removeEventListener('touchcancel', pointerOff, true);
         } catch (err) { reportAppError('Closing the 3D view', err); }
         finally {
@@ -18473,9 +19659,15 @@
         var dirty = fleetDirty;
         fleetDirty=false;
         vehDue=now+1000/(renderBudget.slow ? 10 : VIEW3D_VEH_HZ);
+        var t0 = debug3d.clock();
         buildVeh(frameTime);
+        debug3d.cpu(debug3d.C.VEHICLES, t0);
         if (dirty) m3.triggerRepaint();
-      } else if (nearMoving) advanceVehicles(frameTime);
+      } else if (nearMoving) {
+        t0 = debug3d.clock();
+        advanceVehicles(frameTime);
+        debug3d.cpu(debug3d.C.ADVANCE, t0);
+      }
       trackFrame();
       followCam3();   // v102
       locCam3();
@@ -18705,7 +19897,6 @@
           var sorted = vehMs.slice().sort(function (x, y) { return x - y; }), med = sorted[sorted.length >> 1], worst = sorted[sorted.length - 1];
           rows.push(['Vehicles drawn', fmtN(vehN) + ' near + ' + fmtN(farN) + ' far · layer update ' + med.toFixed(2) + ' ms median, ' + worst.toFixed(1) + ' ms worst (' + VIEW3D_VEH_HZ + '×/s)']);
         }
-        rows.push(['2D map while open', freed ? 'freed (VIEW3D_FREE_2D)' : 'kept (instant return)']);
         rows.push(['Terrain', terrainOn ? 'on (Mapterhorn)' : 'off']);   // v103
         if (roads) {
           var rc = roads.counters, gov = roadStore.governor.step();

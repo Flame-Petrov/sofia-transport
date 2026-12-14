@@ -675,8 +675,12 @@
     // Builders in other files (monument-models.js) register here; meshes are built on first use.
     function define(kind, builder) { builders[kind] = builder; }
     // The fixed-model layer reports its projection each frame it draws, and asks which sites are moving and how.
-    var lastFrame = null;
-    function frame(matrix, map) { lastFrame = { matrix: Float64Array.from(matrix), at: performance.now(), map: map }; }
+    // The last frame's camera, for picking and placing the lift-off card (landmark-lift.js): one object, refilled.
+    var lastFrame = null, frameMatrix = new Float64Array(16);
+    function frame(matrix, map) {
+      if (!lastFrame) lastFrame = { matrix: frameMatrix, at: 0, map: null };
+      frameMatrix.set(matrix); lastFrame.at = performance.now(); lastFrame.map = map;
+    }
     return { suffix: '-landmarks', minZoom: 12, visible: visible, vertices: vertices, filter: filter, mesh: mesh, sites: landmarkSites, define: define,
       frame: frame, lastFrame: function () { return lastFrame; }, shown: function () { return shownNow; },
       liftLayers: [],   // ids of the layers that draw lifted models over everything (building-materials.js)

@@ -202,6 +202,25 @@
   function mapPixelRatio() {
     return Math.min(window.devicePixelRatio || 1, isPhone() ? 1.5 : MAP_DPR_MAX);
   }
+  // Multisample anti-aliasing smooths the edges of buildings, roads and vehicles. It is chosen when the WebGL
+  // context is made, so a throwaway context asks for the renderer first. Off for software WebGL and for devices
+  // that report little memory or few cores, where it costs most, and when the map draws at pixel ratio 2: those
+  // pixels are already small, and 4x MSAA on four times the pixels costs most (2.3 ms a frame at ratio 1 on an Intel
+  // UHD laptop GPU, docs/rendering-performance.md). ?msaa=1 or ?msaa=0 forces it (measurements).
+  function mapAntialias() {
+    var forced = /[?&]msaa=([01])/.exec(location.search || '');
+    if (forced) return forced[1] === '1';
+    if (navigator.deviceMemory && navigator.deviceMemory < 4) return false;
+    if (navigator.hardwareConcurrency && navigator.hardwareConcurrency < 4) return false;
+    if (mapPixelRatio() >= 2) return false;
+    try {
+      var probe = document.createElement('canvas'), gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      if (!gl) return false;
+      var soft = renderBudget.softwareRenderer(gl), lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      return !soft;
+    } catch (e) { return false; }
+  }
   var OFM_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
   var OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';   // the style's vector source
   var tileReq = 0, tileDone = 0, tileHits = 0, tileOk = 0, mapIdle = false, mapMode = '', builtStyle = null;
@@ -451,7 +470,7 @@
       var glMap=vectorMap=new maplibregl.Map({
         container:map.surface,style:style,center:[c.lng,c.lat],zoom:map.getZoom()-1,
         minZoom:8,maxZoom:18,maxPitch:VIEW3D_MAX_PITCH,renderWorldCopies:false,
-        pixelRatio:mapPixelRatio(),fadeDuration:0,maxTileCacheZoomLevels:4,attributionControl:false
+        pixelRatio:mapPixelRatio(),antialias:mapAntialias(),fadeDuration:0,maxTileCacheZoomLevels:4,attributionControl:false
       });
       // Give a suspended tab time to restore its context before dropping to tiles.
       var lostTimer;

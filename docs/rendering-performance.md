@@ -90,7 +90,76 @@ The custom 3D layers now leave out buildings, sites, trees and vehicles that lie
 
 During a flight or a pinch Leaflet only stretches each canvas and SVG picture, so `features/vehicles/route-line.js` redraws the vehicle dots (`canvas._reset()`) and the route line at the real zoom. It used to do that in a `requestAnimationFrame` and to skip the zoom events until then, so the redraw landed one frame late and only on every other frame: the frames in between showed the stretched picture, and the dots and the route grew and snapped back all through a flight (visible as flicker). It now redraws in the `zoom` event itself; flights and pinches move the map once per frame, so this is still once per frame. Measured in headless Chrome on a phone-sized page, a 1.5 s flight from zoom 12.6 to 15.6: release 112 redrew the dot canvas on 42 of 84 frames, release 113 on 78 of 78. CSS zooms (buttons, double tap, wheel) are unchanged: they still fade the route out and redraw at the end.
 
+## Less overdraw and per-frame work (2026-12-14)
+
+Release 114, after the [3D debug HUD](3d-debug-hud.md). The picture is meant to stay the same.
+
+| Change | Where |
+| --- | --- |
+| The textured walls and house models mark the buildings they draw with feature-state. The extrusion copy then fills only the roof cap of a walled building and draws no box for a modelled house ([details](3d-building-textures.md#walls-and-houses-hide-the-extrusion-beneath-them)). | `buildingMarks()` in `building-view.js`, `markedExtrusion()` in `building-materials.js` |
+| Vehicle models: inline Mercator maths into kept typed arrays, one upload per frame into a kept `DYNAMIC_DRAW` buffer (`bufferSubData`, regrown with headroom), one draw per mesh type from an offset. No per-vehicle objects, no `MercatorCoordinate`. | `vehicle-models.js` |
+| Tram tracks: integer node ids and result objects the caller keeps. Each pose keeps its rail, its nearby node pairs and its eased headings. Fleet updates refill one pose object per vehicle and swap two maps. | `rail-snap.js`, `advanceVehicles` and `buildVeh` in `view.js` |
+| Line numbers: projected through the pixel matrix, the canvas cleared and redrawn only when a number moved by half a pixel or more, each vehicle keeps its badge. | `addNumberOverlay` in `view.js` |
+| Trees: cells picked into a kept array and compared by a numeric signature, the eye in a kept object, the date read every 10 s, each group's mesh looked up once per season. At most 48 decoded tiles stay in memory. | `trees.js` |
+| Landmarks keep one camera matrix (`Float64Array.set`). Houses and walls make no closures per frame and return a shared empty list when nothing moves. | `landmarks.js`, `bulgarian-houses.js`, `solid-facades.js` |
+
+**Measured** with `tests/vehicle-frame-browser.py --profile` (CDP sampling heap profiler, 6 s, 24 buses and 6 trams moving on the fixture map at Vitosha Boulevard, zoom 17.4, pitch 55°, desktop Chrome on the Intel UHD GPU). Two runs each:
+
+| Still camera, vehicles moving | Release 114 before | After |
+| --- | --- | --- |
+| Whole page | 582–593 KB a frame | 534–544 KB a frame |
+| The app's own code | 34.2–35.8 KB a frame | 13.4–16.2 KB a frame |
+
+The largest remaining allocations are MapLibre's own (about 520 KB a frame). What remains in the app is mostly short-lived number boxing in `rail-snap.js` before V8 optimises it. While the camera turns, both builds allocate 3–5 MB a frame, mostly in the house mesh builder (`tri` in `bulgarian-houses.js`) rebuilding the batch after each building query. That cost belongs to the level-of-detail work. The CPU time per frame (HUD, same scene) is 0.02–0.07 ms in `advanceVehicles` and 0.02–0.05 ms in the number overlay.
+
+The marks save GPU time by drawing fewer wall fragments behind the textured walls and inside house models. Measured by switching the extrusion paint between the marked and the original expressions in one page, 12 alternating bursts of 40 redraws timed with `EXT_disjoint_timer_query_webgl2` (MSAA on, 1100 × 760, DPR 1): Nevsky 6.12 → 5.71 ms a frame (−6.8 %, spreads 5.95–6.25 and 5.50–5.92), Lozenets houses 5.90 → 5.75 ms (−2.5 %). The triangle counts in the HUD do not change, because a marked building's walls are still submitted, as a 0.6 m band.
+
+`tests/vehicle-frame-browser.py` checks that trams sit on the drawn rails (within 0.05 m), that the pixel-matrix projection equals `map.project`, that 40 unchanged frames clear the number canvas 0 times and a 1 px pan clears it once, and that hovering and tapping a bus label selects it. `--webgl1` runs the same checks with WebGL 2 hidden. `tests/rail-snap.test.cjs` compares the rail module with the release 114 code.
+
+## Anti-aliasing, stencil, resolution and façades (2026-12-14)
+
+| Change | Where | Measured or checked |
+| --- | --- | --- |
+| 4× MSAA on the map's WebGL context. Off for software WebGL, under 4 GB of memory or 4 cores, and at pixel ratio 2. `?msaa=0/1` forces it. | `mapAntialias()` in `base-map.js` | GPU time a frame, Intel UHD, 1100 × 760, DPR 1, two page loads each: Nevsky 3.25 → 5.56–5.71 ms, Lozenets 3.49–3.86 → 5.51–5.76 ms. The HUD shows `antialias on`. |
+| The shadow pass clears the stencil after itself and resets `painter.currentStencilSource`, so MapLibre draws fresh tile clipping masks for the next fill or line layer. | `shadows.end()` | `tests/stencil-shadows-browser.py`: a line layer drawn over the tree layer kept 145 of 13,369 pixels with shadows on in release 114, and keeps 13,405 of 13,381 now. |
+| The render budget steps down only after two slow windows in a row. A desktop GPU never goes below pixel ratio 1. 0.75 is for software WebGL or a phone under about 20 frames a second. It recovers after three fast windows, moving or not, with a doubling wait after a quick relapse. The sky overlay follows the ratio. | `render-budget.js`, `daylight-map.js` | `tests/single-map.test.cjs` |
+| Façade sheets at 256 × 128 per layer with soft edges and a faint shade variation, painted ahead in idle time. Anisotropic filtering up to 16× on a desktop. | `facade-styles.js`, `solid-facades.js` | `tests/facade-shots-browser.py`: one 256 × 128 × 52 array of 9.1 MB with mipmaps, deleted on close. Release 114 kept its 2.3 MB array after every close. |
+
+The stencil fault came from the shadow pass clearing the whole stencil buffer, which also holds MapLibre's tile masks. MapLibre reuses those masks for consecutive layers of one source, so a fill or line layer of that source drawn after a shadowing custom layer tested against cleared masks and was mostly discarded. With the test fixture style no shipped layer sits in that position (the check prints an audit of the layer order). The full OpenFreeMap style was not audited. Any fill or line layer placed above the trees, houses, walls or vehicles with the source of the clipped layer below them would have been affected.
+
+MSAA does not smooth shading inside a triangle, such as the per-window brightness choice on the façades. The façade shader fades that choice out by distance instead.
+
+## Building levels of detail (2026-12-14)
+
+`building-view.js` gives every queried building a band by its ground distance from the camera's foot:
+
+| Band | Distance | Drawn | Where |
+| --- | --- | --- | --- |
+| 0, near | under 550 m, from MapLibre zoom 15.5 | House models. Blocks get textured walls plus a plinth, a cornice, a parapet on blocks of 9 m or more, and balconies under alternate windows of the plaster, panel, modern and brick styles (at most 160 a building). | `bulgarian-houses.js`, `wallMesh(…, detailed)` in `solid-facades.js` |
+| 1, middle | 550–1,500 m | Textured walls on the extrusion's flat roof. Houses get walls. | `solid-facades.js` |
+| 2, far | 1,500–2,400 m | MapLibre's untextured extrusion. Nothing is built. | |
+| 3, past the radius | over 2,400 m | Not queried: the query's top edge stops at the screen row 2,400 m away, and above 45° pitch nothing above the screen is queried. | `query()` in `building-view.js` |
+
+- A building keeps its band until it is 75 m past the boundary.
+- Bands are worked out again after the camera moves 60 m.
+- Walking outward from the camera, a building whose estimated triangles would pass 300,000 drops a band.
+- A frame-time governor shrinks the near and middle radii to 85, 70, 55 and 45 %. It steps down after two seconds whose frame p95 is over 20 ms, and back after three seconds under 18 ms.
+- The 3D debug HUD shows the band counts, the radii, the governor step and the triangles built per band. Its **Block detail (near)** switch leaves the band-0 detail out.
+
+Small far footprints are not hidden. Band 2 is MapLibre's extrusion, which also draws every building past the query, so hiding small footprints by feature-state between 1.5 and 2.4 km would leave a ring of missing houses at the radius.
+
+**Measured** with `tests/building-lod-browser.py`: four districts at 55°, a 6 s pan of 700 m each, 1280 × 800, DPR 1, MSAA on, Detailed buildings and house designs on, fixture tiles, headless Chrome on the Intel UHD GPU. One run each. The PC was short of memory, so treat single numbers as rough:
+
+| District | Release 114: p50 / p95 / max frame, frames over 50 ms | Now | Now: near / middle / far buildings, step |
+| --- | --- | --- | --- |
+| Center | 35.7 / 248 / 499 ms, 34 | 16.7 / 49.9 / 66.8 ms, 10 | 478 / 2,010 / 689, step 0 |
+| Lozenets | 35.5 / 215 / 481 ms, 18 | 16.7 / 33.3 / 66.6 ms, 1 | 49 / 280 / 1,416, step 3 |
+| Lyulin | 16.7 / 16.8 / 283 ms, 4 | 16.7 / 33.3 / 66.2 ms, 1 | 4 / 152 / 2,010, step 4 |
+| Mladost | not measured (run stopped) | 16.7 / 16.9 / 33.3 ms, 0 | 3 / 144 / 710, step 4 |
+
+GPU time a frame at the start of each pan: 4.2–6.8 ms. The governor stepped down during the Center pan and had not fully recovered in the following districts, so their near bands were smaller. Before the change from 25 m to 60 m re-banding, a slower governor and a scratch buffer for the detail, Lyulin had 30 frames over 50 ms. Before the governor could recover at 60 Hz (its first threshold was 14 ms, which a 60 Hz display never reaches), it stayed at step 4. The road governor in `road-store.js` still uses 14 ms.
+
 ## Remaining costs
 
-Leaving the padded margin repeats the visible-feature query, and a changed result rebuilds the wall and house batches and uploads the buildings that changed. Buildings just outside the queried area show plain wall colour until the next query. Multisample anti-aliasing and the second wall pass add GPU cost that this software-rendered replay cannot measure. Label placement still projects and draws visible badges on MapLibre renders. A physical-phone trace during a long pan or a crowded moving-fleet follow would distinguish these costs and establish frame-time percentiles and memory pressure. The byte and operation counters above measure the work removed under the stated workloads.
+Leaving the padded margin repeats the visible-feature query, and a changed result rebuilds the wall and house batches and uploads the buildings that changed. Buildings just outside the queried area show plain wall colour until the next query. Multisample anti-aliasing and the second wall pass add GPU cost that this software-rendered replay cannot measure. Label placement projects every visible number on each MapLibre render and redraws the canvas only when one moved. A physical-phone trace during a long pan or a crowded moving-fleet follow would distinguish these costs and establish frame-time percentiles and memory pressure. The byte and operation counters above measure the work removed under the stated workloads.
 

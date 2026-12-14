@@ -20,7 +20,7 @@ Trees take the day and night light and, with the day and night cycle and the Sha
 
 - `tools/tree_data.py PATH/Sofia.osm.pbf` (the Python 3.12 venv in `old/osm-work`, about 2 minutes) writes `src/features/view3d/tree-tiles.js`: one gzipped, base64 entry per zoom-14 tile (146 tiles, about 1 MB gzipped). A tile holds 16 cells of about 450 m; the binary layout is in the script's docstring.
 - `build.py` embeds every tile in the numbered release and writes them as `tiles/trees/14/X/Y.bin.gz` for the hosted page, which fetches each when it first comes into view.
-- `src/features/view3d/trees.js` owns the tile store (load, decode), the shapes, the season and the layer. `trees.layer({ id, budget })` is added by `view.js` under the vehicle models. Every shape is one instanced draw; a row is position in metres from a local origin, height, turn and seed. With terrain on each tree is lifted to the ground at rebuild time.
+- `src/features/view3d/trees.js` owns the tile store (load, decode), the shapes, the season and the layer. `trees.layer({ id, budget })` is added by `view.js` under the vehicle models. Every shape is one instanced draw; a row is position in metres from a local origin, height, turn and seed. With terrain on each tree is lifted to the ground at rebuild time. At most 48 decoded tiles stay in memory. Past that the tile unused for longest is dropped, and panning back decodes it again. A frame picks the cells into a kept array and compares a numeric signature of the set with the one the rows were built for, so a still camera allocates nothing in the tree layer.
 
 ## Which trees are drawn
 

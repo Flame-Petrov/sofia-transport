@@ -60,6 +60,7 @@ When cutting a release, advance `LOCAL_RELEASE`, build and verify it before movi
 - [Day and night cycle (3D view)](3d-daylight.md)
 - [Frustum culling in the 3D view](frustum-culling.md)
 - [Rendering performance and failure tests](rendering-performance.md)
+- [3D debug HUD and 3D lifecycle](3d-debug-hud.md)
 
 ### History
 

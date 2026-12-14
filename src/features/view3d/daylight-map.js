@@ -82,9 +82,11 @@
     }
 
     // ---- sun, moon and stars over the sky ----
+    if (typeof renderBudget !== 'undefined') renderBudget.onChange(function () { resize(); });
     function resize() {
       if (!overlay || !map) return;
-      var box = map.getContainer(), ratio = Math.min(2, window.devicePixelRatio || 1);
+      // the map's own pixel ratio, which the render budget lowers under load (render-budget.js)
+      var box = map.getContainer(), ratio = Math.min(2, map.getPixelRatio ? map.getPixelRatio() : window.devicePixelRatio || 1);
       overlay.width = Math.round(box.clientWidth * ratio); overlay.height = Math.round(box.clientHeight * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       draw();

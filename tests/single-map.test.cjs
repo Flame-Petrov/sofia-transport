@@ -23,27 +23,60 @@ test('screen coordinates round trip between the tile, route and marker reference
   }
 });
 
-test('quality only drops after sustained pressure and recovers gradually during motion', () => {
-  const { renderBudget: budget } = app(['shared/map/render-budget'], { mapPixelRatio: () => 2, following: true });
-  let ratio = 2, t = 0;
-  const gl = { getExtension: () => null };
-  budget.attach({ getCanvas: () => ({ getContext: () => gl }), getPixelRatio: () => ratio,
-    setPixelRatio: value => { ratio = value; }, isMoving: () => false });
-  function tick(dt, frames) { for (let i=0; i<frames; ++i) budget.sample(t += dt); }
-  tick(40, 44);
-  assert.equal(ratio, 2);
-  tick(40, 1);
-  assert.equal(ratio, 1);
-  tick(40, 45);
-  assert.equal(ratio, .75);
-  tick(15, 479);
-  assert.equal(ratio, .75);
-  tick(15, 1);
-  assert.equal(ratio, 1);
-  budget.attach(null);
-  tick(15, 500);
-  assert.ok(budget.software && budget.slow);
-  assert.equal(ratio, 1);
+function budgetFor(phone) {
+  const { renderBudget: budget } = app(['shared/map/render-budget'], { mapPixelRatio: () => 2, isPhone: () => phone });
+  const map = { ratio: 2 }, gl = { getExtension: () => null };
+  let t = 0;
+  budget.attach({ getCanvas: () => ({ getContext: () => gl }), getPixelRatio: () => map.ratio,
+    setPixelRatio: value => { map.ratio = value; }, isMoving: () => false });
+  // `frames` frames of `dt` ms each; a window is 1.8 s
+  map.tick = (dt, frames) => { for (let i = 0; i < frames; ++i) budget.sample(t += dt); };
+  return { budget, map };
+}
+
+test('a desktop drops to pixel ratio 1 only after two slow windows and never below it', () => {
+  const { budget, map } = budgetFor(false);
+  map.tick(40, 45);                 // one slow window
+  assert.equal(map.ratio, 2);
+  map.tick(40, 45);                 // the second in a row
+  assert.equal(map.ratio, 1);
+  map.tick(80, 23 * 8);             // far slower, for a long time: a desktop GPU keeps ratio 1
+  assert.equal(map.ratio, 1);
+  map.tick(40, 45); map.tick(15, 120); map.tick(40, 45);   // slow windows that are not in a row
+  assert.equal(map.ratio, 1);
+  assert.equal(budget.level, 1);
+});
+
+test('the resolution recovers after three fast windows, and waits longer after a quick relapse', () => {
+  const { budget, map } = budgetFor(false);
+  map.tick(40, 90);
+  assert.equal(map.ratio, 1);
+  map.tick(15, 120 * 2);            // two windows at 60 frames a second, camera still
+  assert.equal(map.ratio, 1);
+  map.tick(15, 120);                // the third
+  assert.equal(map.ratio, 2);
+  map.tick(40, 90);                 // slow again within 20 s
+  assert.equal(map.ratio, 1);
+  assert.equal(budget.recover, 6);
+  map.tick(15, 120 * 5);
+  assert.equal(map.ratio, 1);
+  map.tick(15, 120);
+  assert.equal(map.ratio, 2);
+});
+
+test('a phone goes below ratio 1 only in an emergency, and software WebGL starts at 1', () => {
+  const { map } = budgetFor(true);
+  map.ratio = 1.5;
+  map.tick(40, 90);
+  assert.equal(map.ratio, 1);
+  map.tick(40, 45 * 4);             // slow, but above 20 frames a second
+  assert.equal(map.ratio, 1);
+  map.tick(60, 30 * 2);             // under 20 frames a second for two windows
+  assert.equal(map.ratio, .75);
+  const soft = budgetFor(false);
+  soft.budget.attach(null);
+  soft.map.tick(15, 500);
+  assert.ok(soft.budget.software && soft.budget.slow);
 });
 
 test('unchanged reports bypass marker updates while trip and position changes are distinguished', () => {

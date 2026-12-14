@@ -17,7 +17,7 @@ function take(source, name) {
 const view = src('features/view3d/view.js'), geo = src('shared/map/geo.js');
 const context = vm.createContext({});
 vm.runInContext([take(geo, 'toRad'), take(geo, 'bearingDeg'), take(geo, 'pointLL'), take(geo, 'pointAt'),
-  take(view, 'MODEL_TURN_MS'), take(view, 'shapeHeading'), take(view, 'easedHeadings')].join('\n'), context);
+  take(view, 'MODEL_TURN_MS'), take(view, 'shapeBack'), take(view, 'shapeHeading'), take(view, 'easedHeadings')].join('\n'), context);
 const { shapeHeading, easedHeadings, bearingDeg } = context;
 
 // A trip shape: 100 m north, a right-angle corner, 100 m east, as [lat, lon] points.
@@ -43,7 +43,7 @@ function drive(route, ease) {
     const s = 60 + 8 * t / 1000;
     if (s > 140) break;
     const target = ease === 'old' ? context.pointAt(route, s).deg : shapeHeading(route, s);
-    drawn.push(ease === 'new' ? easedHeadings(v, [target], t)[0] : target);
+    drawn.push(ease === 'new' ? easedHeadings(v, [target], 1, t)[0] : target);
   }
   return drawn;
 }
@@ -62,9 +62,9 @@ test('a bus swings through a right-angle corner instead of snapping', () => {
 
 test('a new GPS heading eases in, across north too', () => {
   const v = {};
-  easedHeadings(v, [350], 0);
+  easedHeadings(v, [350], 1, 0);
   const drawn = [];
-  for (let t = 16; t <= 1400; t += 16) drawn.push(easedHeadings(v, [30], t)[0]);
+  for (let t = 16; t <= 1400; t += 16) drawn.push(easedHeadings(v, [30], 1, t)[0]);
   assert.ok(Math.abs(turnBy(350, drawn[0])) < 3, 'first frame moves a little');
   assert.ok(Math.abs(turnBy(drawn[30], 30)) < 8, 'most of the way after half a second');
   assert.ok(Math.abs(turnBy(drawn[drawn.length - 1], 30)) < 0.3, 'settles on the target');
@@ -73,15 +73,16 @@ test('a new GPS heading eases in, across north too', () => {
 
 test('an articulated model eases all three sections', () => {
   const v = {};
-  easedHeadings(v, [80, 90, 100], 0);
-  const next = easedHeadings(v, [100, 110, 120], 100);
+  easedHeadings(v, [80, 90, 100], 3, 0);
+  const next = easedHeadings(v, [100, 110, 120], 3, 100);
+  assert.equal(next, v.turn.h);   // the vehicle's own array: its pose keeps it as the drawn sections
   next.forEach((h, i) => assert.ok(h > [80, 90, 100][i] + 3 && h < [100, 110, 120][i] - 3));
   assert.equal(v.turn.moving, true);
 });
 
 test('reversals and long gaps snap', () => {
   const v = {};
-  easedHeadings(v, [10], 0);
-  assert.equal(easedHeadings(v, [190], 16)[0], 190);    // terminus turn-round: no pirouette
-  assert.equal(easedHeadings(v, [250], 5000)[0], 250);  // back on screen after a gap
+  easedHeadings(v, [10], 1, 0);
+  assert.equal(easedHeadings(v, [190], 1, 16)[0], 190);    // terminus turn-round: no pirouette
+  assert.equal(easedHeadings(v, [250], 1, 5000)[0], 250);  // back on screen after a gap
 });

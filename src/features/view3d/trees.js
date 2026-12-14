@@ -22,7 +22,8 @@
     if (param) seasonOverride = param[1];
 
     // ---- the tile store ----
-    var tiles = new Map(), loading = 0, changed = null, failures = 0, lastView = null;
+    // Decoded tiles, at most TILE_LIMIT: past it the tiles unused for longest are dropped (a pan back decodes again).
+    var tiles = new Map(), loading = 0, changed = null, failures = 0, lastView = null, TILE_LIMIT = 48, useStamp = 0;
     function fetchTile(packed) { return fetchPreparedTile(packed, 'Tree tile'); }   // prepared-tiles.js
     function seed(x, y) { var h = Math.sin(x * 9.1e7 + y * 3.3e7) * 43758.5453; return h - Math.floor(h); }
     // A tile's 16 cells, each with its trees as Mercator x and y, kind, height and a seed in [0, 1) from the position.
@@ -44,11 +45,20 @@
       }
       return cells;
     }
+    function evictTiles() {
+      while (tiles.size > TILE_LIMIT) {
+        var oldest = null, oldestUse = Infinity;
+        tiles.forEach(function (entry, k) { if (entry.cells && entry.used < oldestUse && entry.used < useStamp) { oldestUse = entry.used; oldest = k; } });
+        if (oldest === null) return;   // everything left is loading or in this frame's view
+        tiles.delete(oldest);
+      }
+    }
     function tile(key) {
       var entry = tiles.get(key);
-      if (entry) return entry;
-      entry = { cells: null, failed: false };
+      if (entry) { entry.used = useStamp; return entry; }
+      entry = { cells: null, failed: false, used: useStamp };
       tiles.set(key, entry);
+      evictTiles();
       var packed = table[key];
       if (!packed || typeof DecompressionStream !== 'function') { entry.cells = []; return entry; }
       loading++;
@@ -59,20 +69,40 @@
       return entry;
     }
 
-    // Every loaded cell with trees inside the Mercator bounds.
+    // Every loaded cell with trees inside the Mercator bounds, as { key, cell } (tests and tools).
     function pick(west, north, east, south) {
-      var n = 16384, found = [];
+      var found = [], n = pickInto(found, west, north, east, south);
+      return found.slice(0, n).map(function (cell) { return { key: cell.key, cell: cell }; });
+    }
+    // The same cells written into `out` (kept by the layer, so a frame allocates nothing); returns their count and
+    // leaves a 32-bit signature of the set in pickSignature. Tile keys are built once per tile and kept in tileKeys.
+    var pickSignature = 0, tileKeys = new Map();
+    function tileKey(tx, ty) {
+      var row = tileKeys.get(tx);
+      if (!row) { row = new Map(); tileKeys.set(tx, row); }
+      var key = row.get(ty);
+      if (key === undefined) { key = tx + '/' + ty; row.set(ty, key); }
+      return key;
+    }
+    function pickInto(out, west, north, east, south) {
+      var n = 16384, count = 0, sig = 0x811c9dc5;
+      useStamp++;
       for (var tx = Math.floor(west * n); tx <= Math.floor(east * n); tx++) for (var ty = Math.floor(north * n); ty <= Math.floor(south * n); ty++) {
-        var key = tx + '/' + ty;
+        var key = tileKey(tx, ty);
         if (!(key in table)) continue;
         var t = tile(key);
         if (!t.cells) continue;
-        t.cells.forEach(function (cell, i) {
-          if (!cell.x.length || cell.x0 > east || cell.x0 + cell.size < west || cell.y0 > south || cell.y0 + cell.size < north) return;
-          found.push({ key: key + '#' + i, cell: cell });
-        });
+        for (var i = 0; i < t.cells.length; i++) {
+          var cell = t.cells[i];
+          if (!cell.x.length || cell.x0 > east || cell.x0 + cell.size < west || cell.y0 > south || cell.y0 + cell.size < north) continue;
+          if (!cell.key) cell.key = key + '#' + i;
+          out[count++] = cell;
+          sig = Math.imul(sig ^ tx, 16777619); sig = Math.imul(sig ^ (ty * 16 + i), 16777619);
+        }
       }
-      return found;
+      for (var k = count; k < out.length && out[k]; k++) out[k] = null;   // hold no dropped tile
+      pickSignature = sig ^ count;
+      return count;
     }
 
     // ---- the season ----
@@ -252,14 +282,16 @@
     // Where the camera is: the Mercator point under it, its height in metres, one metre in Mercator units and
     // `near`, the distance within which a tree is large enough on screen for its full shape. The position is
     // rounded so a slow drift does not ask for new rows every frame.
-    function eye(map, center) {
+    function eye(map, center) { return eyeAt(map, center.x, center.y, center.meterInMercatorCoordinateUnits(), {}); }
+    function eyeAt(map, cx, cy, unit, out) {
       var t = map.transform, h = map.getCanvas().clientHeight || 600;
       var focal = h / 2 / Math.tan((t && t.fov || 36.87) * Math.PI / 360), world = 512 * Math.pow(2, map.getZoom());
       var pitch = map.getPitch() * Math.PI / 180, bearing = map.getBearing() * Math.PI / 180, under = focal * Math.sin(pitch);
-      var unit = center.meterInMercatorCoordinateUnits(), near = 12 * focal / NEAR_PX, step = near / 8 * unit;
+      var near = 12 * focal / NEAR_PX, step = near / 8 * unit;
       var height = focal * Math.cos(pitch) / world / unit;
-      return { x: Math.round((center.x - under * Math.sin(bearing) / world) / step) * step, y: Math.round((center.y + under * Math.cos(bearing) / world) / step) * step,
-        height: Math.pow(1.06, Math.round(Math.log(Math.max(1, height)) / Math.log(1.06))), unit: unit, near: near };
+      out.x = Math.round((cx - under * Math.sin(bearing) / world) / step) * step; out.y = Math.round((cy + under * Math.cos(bearing) / world) / step) * step;
+      out.height = Math.pow(1.06, Math.round(Math.log(Math.max(1, height)) / Math.log(1.06))); out.unit = unit; out.near = near;
+      return out;
     }
     // The rows for the cells in view, grouped by kind and detail, in metres from `origin` (a MercatorCoordinate
     // with .unit). With an eye (see above) and a budget, trees beyond eye.near take the simple shape, and when
@@ -269,6 +301,7 @@
     // height or null) the trees wholly outside it are left out first, so the budget goes to trees that can be seen.
     var distances = new Float32Array(0), slots = new Uint8Array(0), lifts = new Float32Array(0), CULLED = 254;
     function rows(cells, origin, lift, eye, budget, fence) {
+      if (cells.length && !cells[0].cell) cells = cells.map(function (cell) { return { key: cell.key, cell: cell }; });   // bare cells from pickInto
       var K = KINDS.length, total = 0, at = 0, range = Infinity, culled = 0;
       cells.forEach(function (c) { total += c.cell.kind.length; });
       if (distances.length < total) { distances = new Float32Array(total + 4096); slots = new Uint8Array(total + 4096); lifts = new Float32Array(total + 4096); }
@@ -357,7 +390,10 @@
 
     // ---- the layer ----
     function layer(options) {
-      var map, program, meshBuffers = {}, rowBuffer, loc = {}, instanced, origin = null, groups = [], key = '', lastBuild = 0, built = '', dirty = true;
+      var map, program, meshBuffers = {}, rowBuffer, loc = {}, instanced, origin = null, groups = [], lastBuild = 0, dirty = true, attribs = [];
+      // Kept between frames: the picked cells, the eye, the clock, and what the current rows were built for.
+      var picked = [], eyeNow = {}, date = new Date(), dateAt = 0;
+      var builtSig = NaN, builtCount = -1, builtEye = { x: NaN, y: NaN, height: NaN, near: NaN }, builtSeason = '', builtTerrain = false, builtCulling = false, builtReachX = 0, builtReachY = 0;
       var screen = new Float64Array(24), fence = new Float64Array(24), builtFence = null;   // frustum planes (frustum.js)
       var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
       var budget = (options && options.budget) || 12000;   // in full trees; a far tree costs FAR_COST of one
@@ -389,15 +425,19 @@
           ].join('\n'), 'precision mediump float; uniform float strength; varying vec3 tint; varying float onGround; void main(){ gl_FragColor = onGround > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(tint, 1.0); }');
           ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'leafA', 'leafB', 'leafC', 'shadow', 'reach', 'strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
           ['pos', 'nrm', 'part', 'place', 'turnSeed'].forEach(function (k) { loc[k] = gl.getAttribLocation(program, k); });
+          attribs = [loc.pos, loc.nrm, loc.part, loc.place, loc.turnSeed];
           rowBuffer = gl.createBuffer();
           map.on('terrain', poke);
         },
         render: function (gl, matrix) {
           if (!shown || map.getZoom() < MIN_ZOOM) return;
-          var now = performance.now(), center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
-          var next = glOrigin(origin, center, 0.0004);   // trees move their origin sooner than buildings
-          if (next !== origin) { origin = next; built = ''; dirty = true; }
-          var terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null, picked;
+          // The camera's centre in Mercator units, worked out here; a MercatorCoordinate only for a new origin.
+          var center = map.transform && map.transform.center || map.getCenter(), lat = center.lat, now = performance.now();
+          var cx = (180 + center.lng) / 360, cy = (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))) / 360;
+          if (!origin || Math.hypot(cx - origin.x, cy - origin.y) > 0.0004) {   // trees move their origin sooner than buildings
+            origin = new maplibregl.MercatorCoordinate(cx, cy, 0); origin.unit = origin.meterInMercatorCoordinateUnits(); dirty = true; builtSig = NaN;
+          }
+          var terrain = map.getTerrain(), cast = shadows.strength(map), reach = cast ? shadows.reach() : null, count;
           // With culling the trees come from the cells under a fence a little wider than the screen, widened by the
           // largest crown and, while shadows are cast, by the longest shadow toward the sun.
           var culling = frustum.enabled() && !!frustum.planes(matrix, 1, screen) && !!frustum.planes(matrix, FENCE, fence);
@@ -406,62 +446,72 @@
           if (area) {
             var crown = TALLEST_M * CROWN * origin.unit, tall = TALLEST_M * TOP * origin.unit;
             var sx = reach ? reach[0] * tall : 0, sy = reach ? reach[1] * tall : 0;
-            picked = pick(area[0] - crown + Math.min(0, sx), area[1] - crown + Math.min(0, sy), area[2] + crown + Math.max(0, sx), area[3] + crown + Math.max(0, sy));
+            count = pickInto(picked, area[0] - crown + Math.min(0, sx), area[1] - crown + Math.min(0, sy), area[2] + crown + Math.max(0, sx), area[3] + crown + Math.max(0, sy));
           } else {
             culling = false;
             var b = map.getBounds(), nw = maplibregl.MercatorCoordinate.fromLngLat(b.getNorthWest()), se = maplibregl.MercatorCoordinate.fromLngLat(b.getSouthEast());
-            picked = pick(nw.x, nw.y, se.x, se.y);
+            count = pickInto(picked, nw.x, nw.y, se.x, se.y);
           }
-          var from = eye(map, center);
-          key = picked.map(function (c) { return c.key; }).join(',') + '|' + from.x + ',' + from.y + ',' + from.height + ',' + from.near + '|' + season() + '|' + !!terrain +
-            (culling ? '|cull' + (reach ? Math.round(reach[0] * 20) + ',' + Math.round(reach[1] * 20) : '') : '');
+          var from = eyeAt(map, cx, cy, 1 / (2 * Math.PI * MERCATOR_EARTH_RADIUS_M * Math.cos(lat * Math.PI / 180)), eyeNow);
+          if (now - dateAt > 10000) { date = new Date(); dateAt = now; }   // the season changes by the day: a clock read every 10 s
+          var season3 = season(date), reachX = culling && reach ? Math.round(reach[0] * 20) : 0, reachY = culling && reach ? Math.round(reach[1] * 20) : 0;
+          // What the rows were built for, compared field by field (no key string per frame).
+          var same = pickSignature === builtSig && count === builtCount && from.x === builtEye.x && from.y === builtEye.y && from.height === builtEye.height &&
+            from.near === builtEye.near && season3 === builtSeason && !!terrain === builtTerrain && culling === builtCulling && reachX === builtReachX && reachY === builtReachY;
           // The screen has left the fence the rows were built for.
           var outside = culling && !frustum.covers(builtFence, screen, 0, top);
-          if ((key !== built || outside) && (now - lastBuild > 200 || dirty)) {
+          if ((!same || outside) && (now - lastBuild > 200 || dirty)) {
             var lift = terrain ? function (x, y) { return map.queryTerrainElevation(new maplibregl.MercatorCoordinate(x, y).toLngLat()) || 0; } : null;
-            var made = rows(picked, origin, lift, from, budget, culling ? { planes: fence, reach: reach } : null);
+            var made = rows(picked.slice(0, count), origin, lift, from, budget, culling ? { planes: fence, reach: reach } : null);
             groups = made.groups; lastView = made.view;
             gl.bindBuffer(gl.ARRAY_BUFFER, rowBuffer);
             gl.bufferData(gl.ARRAY_BUFFER, made.data, gl.DYNAMIC_DRAW);
             builtFence = culling ? Float64Array.from(fence) : null;
-            built = key; lastBuild = now; dirty = false;
-          } else if (key !== built || outside) map.triggerRepaint();
-          if (!groups.some(function (g) { return g.count; })) return;
+            builtSig = pickSignature; builtCount = count; builtEye.x = from.x; builtEye.y = from.y; builtEye.height = from.height; builtEye.near = from.near;
+            builtSeason = season3; builtTerrain = !!terrain; builtCulling = culling; builtReachX = reachX; builtReachY = reachY;
+            lastBuild = now; dirty = false;
+          } else if (!same || outside) map.triggerRepaint();
+          var any = false, i;
+          for (i = 0; i < groups.length; i++) if (groups[i].count) { any = true; break; }
+          if (!any) return;
           gl.useProgram(program); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
           gl.uniform4fv(loc.anchor, glAnchor(matrix, origin, anchorBuf));
           gl.uniformMatrix4fv(loc.offsets, false, glOffsets(matrix, origin.unit, offsetsBuf));
           var light = daylight.lighting();
           gl.uniform3fv(loc.sunDir, light.dir); gl.uniform3fv(loc.sunColor, light.color); gl.uniform3fv(loc.ambient, light.ambient);
           gl.uniform2fv(loc.reach, shadows.reach()); gl.uniform1f(loc.strength, cast);
-          [loc.pos, loc.nrm, loc.part, loc.place, loc.turnSeed].forEach(function (a) { gl.enableVertexAttribArray(a); });
+          for (i = 0; i < attribs.length; i++) gl.enableVertexAttribArray(attribs[i]);
           instanced.divisor(loc.place, 1); instanced.divisor(loc.turnSeed, 1);
-          var date = new Date();
-          groups.forEach(function (g) {
-            if (!g.count) return;
-            var shape = mesh(g.kind, date, g.far), name = g.kind + (bare(g.kind, date) ? '-bare' : '') + (g.far ? '-far' : ''), buffer = meshBuffers[name];
+          for (i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            if (!g.count) continue;
+            if (g.season !== season3) {   // the group's mesh and colours, looked up once per season
+              g.season = season3; g.shape = mesh(g.kind, date, g.far); g.colors = palette(g.kind, date);
+              g.name = g.kind + (bare(g.kind, date) ? '-bare' : '') + (g.far ? '-far' : '');
+            }
+            var shape = g.shape, buffer = meshBuffers[g.name];
             if (!buffer) {
-              buffer = meshBuffers[name] = gl.createBuffer();
+              buffer = meshBuffers[g.name] = gl.createBuffer();
               gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, shape, gl.STATIC_DRAW);
             }
-            var colors = palette(g.kind, date);
-            gl.uniform3fv(loc.leafA, colors[0]); gl.uniform3fv(loc.leafB, colors[1]); gl.uniform3fv(loc.leafC, colors[2]);
+            gl.uniform3fv(loc.leafA, g.colors[0]); gl.uniform3fv(loc.leafB, g.colors[1]); gl.uniform3fv(loc.leafC, g.colors[2]);
             gl.bindBuffer(gl.ARRAY_BUFFER, rowBuffer);
             gl.vertexAttribPointer(loc.place, 4, gl.FLOAT, false, ROW * 4, g.first * ROW * 4);
             gl.vertexAttribPointer(loc.turnSeed, 2, gl.FLOAT, false, ROW * 4, g.first * ROW * 4 + 16);
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(loc.nrm, 3, gl.FLOAT, false, 28, 12);
             gl.vertexAttribPointer(loc.part, 1, gl.FLOAT, false, 28, 24);
-            var count = shape.length / 7;
+            var vertices = shape.length / 7;
             if (cast) {
               gl.uniform1f(loc.shadow, 1);
-              shadows.begin(gl); instanced.draw(count, g.count); shadows.end(gl);
+              shadows.begin(gl); instanced.draw(vertices, g.count); shadows.end(gl);
             }
             gl.uniform1f(loc.shadow, 0);
-            instanced.draw(count, g.count);
-          });
+            instanced.draw(vertices, g.count);
+          }
           // Other layers share these attribute slots, so none may stay per-instance.
           instanced.divisor(loc.place, 0); instanced.divisor(loc.turnSeed, 0);
-          [loc.pos, loc.nrm, loc.part, loc.place, loc.turnSeed].forEach(function (a) { gl.disableVertexAttribArray(a); });
+          for (i = 0; i < attribs.length; i++) gl.disableVertexAttribArray(attribs[i]);
         },
         onRemove: function (owner, gl) {
           owner.off('terrain', poke);
@@ -473,7 +523,7 @@
     }
 
     return {
-      kinds: KINDS, minZoom: MIN_ZOOM, layer: layer, decode: decode, pick: pick, rows: rows, mesh: mesh, season: season, palette: palette,
+      kinds: KINDS, minZoom: MIN_ZOOM, layer: layer, decode: decode, pick: pick, rows: rows, mesh: mesh, season: season, palette: palette, tileLimit: TILE_LIMIT,
       setShown: function (value) { shown = !!value; }, shown: function () { return shown; },
       farCost: FAR_COST, eye: eye,
       // `view` describes the last rows built: cells and trees in view, cells with a tree drawn, trees drawn, how many

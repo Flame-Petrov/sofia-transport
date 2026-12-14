@@ -234,11 +234,12 @@
   // `canopy` is a fixed-model source (metro roofs, landmarks): { suffix, minZoom, visible(bounds), vertices(map, origin, visible) }.
   // A source with awake() decides for itself whether it is drawn; the others follow the building layer's visibility.
   function bulgarianHouseLayer(materialLayer, sourceId, canopy) {
-    var map, program, buffer, matrixLoc, anchorLoc, spinLoc, raiseLoc, position, color, normal, emitLoc, lightLocs, shadowProgram, origin;
+    var map, program, buffer, matrixLoc, anchorLoc, spinLoc, raiseLoc, position, color, normal, emitLoc, lightLocs, shadowProgram, origin, attribs=[];
     var anchorBuf=new Float32Array(4), offsetsBuf=new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
     var ranges = null;   // fixed models: where each site sits in the buffer (landmarks.js), for turning one alone
-    var dirty=true, count=0, lastBuild=0, terrain, view, built=-1, asleep=false;
+    var dirty=true, count=0, lastBuild=0, terrain, view, built=-1, asleep=false, marksPaused=false;
     var previousKeys = null, meshCache = new Map(), batch = buildingBuffer(10);
+    var marks = canopy ? null : buildingMarks(sourceId, 'modelled');   // their extrusion boxes are left out (building-materials.js)
     // What is in view (frustum.js): houses from the building buffer; fixed models per site (landmarks.js ranges) or,
     // without ranges (metro roofs), the whole upload as one piece.
     var inView = frustum.pieces(1.15), sites = [], uploads = 0;
@@ -277,6 +278,7 @@
       view.features.forEach(function(f){
         var material=f.properties.material;
         if ((material!=='green' && material!=='purple') || usedIds.has(f.id)) return;
+        if (view.bandOf(f)!==0) return;   // near footprints only (building-view.js); farther ones get walls
         var shape=f.geometry, polygons=shape.type==='Polygon' ? [shape.coordinates] : shape.coordinates;
         var key=f.id+'/'+f.properties.render_height+'/'+f.properties.render_min_height+'/'+polygons.map(footprintKey).join('|');
         if (!meshCache.has(key)) {
@@ -291,6 +293,11 @@
       previousKeys=seen;
       meshCache.forEach(function(_,key){if (!seen.has(key)) meshCache.delete(key);});
       batch.sync(gl,drawn,function(key){return meshCache.get(key);});
+      var houseTriangles=0;
+      drawn.forEach(function(key){houseTriangles+=meshCache.get(key).length/30;});   // 10 floats a corner
+      view.lod.triangles.houses=houseTriangles;
+      usedIds.delete(undefined); usedIds.delete(null);
+      if (!marksPaused) marks.sync(map,usedIds);
       count=batch.count();
       return null;
     }
@@ -302,16 +309,29 @@
       gl.uniformMatrix4fv(matrixLoc,false,glOffsets(matrix,origin.unit,offsetsBuf));
       var light=daylight.lighting();
       gl.uniform3fv(lightLocs[0],light.dir);gl.uniform3fv(lightLocs[1],light.color);gl.uniform3fv(lightLocs[2],light.ambient);gl.uniform1f(lightLocs[3],light.lit);
-      [position,color,normal,emitLoc].forEach(function(a){gl.enableVertexAttribArray(a);});
+      for (var i=0;i<attribs.length;i++) gl.enableVertexAttribArray(attribs[i]);
       gl.vertexAttribPointer(position,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(color,3,gl.FLOAT,false,40,12);
       gl.vertexAttribPointer(normal,3,gl.FLOAT,false,40,24);gl.vertexAttribPointer(emitLoc,1,gl.FLOAT,false,40,36);
       return anchor;
     }
     // Fixed models that are moving (landmark-lift.js): their buffer range and pose, in buffer order.
+    // Nearly every frame nothing moves: then the same empty list comes back, so a frame allocates nothing.
+    var NONE_MOVING=[];
     function movingList(){
-      var moving=[], poses=canopy && canopy.poses ? canopy.poses() : null;
-      if (poses && ranges) poses.forEach(function(pose,i){var r=ranges.get(i); if(r) moving.push({r:r,pose:pose});});
-      return moving.sort(function(a,b){return a.r.first-b.r.first;});
+      var poses=canopy && canopy.poses ? canopy.poses() : null;
+      if (!poses || !ranges) return NONE_MOVING;
+      var moving=[];
+      poses.forEach(function(pose,i){var r=ranges.get(i); if(r) moving.push({r:r,pose:pose});});
+      return moving.length ? moving.sort(function(a,b){return a.r.first-b.r.first;}) : NONE_MOVING;
+    }
+    // This frame's draw of the models standing still, kept as one function (render() sets what it draws).
+    var stillGl=null, stillShown=null, stillMoving=NONE_MOVING;
+    function drawStillRange(first,n){ stillGl.drawArrays(stillGl.TRIANGLES,first,n); }
+    function drawStill(){
+      if (stillShown) { frustum.draw(stillGl,stillShown); return; }
+      var at=0;
+      for (var i=0;i<stillMoving.length;i++) { var r=stillMoving[i].r; if (r.first>at) drawStillRange(at,r.first-at); at=r.first+r.count; }
+      if (count>at) drawStillRange(at,count-at);
     }
     function drawPoses(gl,moving){
       moving.forEach(function(m){
@@ -335,9 +355,13 @@
         gl.depthMask(true);gl.clearDepth(1);gl.clear(gl.DEPTH_BUFFER_BIT);
         begin(gl,matrix);
         drawPoses(gl,moving);
-        [position,color,normal,emitLoc].forEach(function(a){gl.disableVertexAttribArray(a);});
+        for (var i=0;i<attribs.length;i++) gl.disableVertexAttribArray(attribs[i]);
       },
       refresh:function(){dirty=true;},   // the fixed-model source changed what it shows
+      slots:function(){return canopy ? 0 : batch.slots();},
+      modelled:function(){return marks ? marks.size() : 0;},   // houses held in the buffer (3D debug HUD)
+      // The 3D debug HUD stops drawing the houses: their footprints get the extrusion box back until it resumes.
+      pauseMarks:function(off){ if (!marks) return; marksPaused=off; if (off) marks.clear(map); else { previousKeys=null; dirty=true; if (map) map.triggerRepaint(); } },
       onAdd:function(owner,gl){
         map=owner;
         if (!canopy) { view=buildingView(map,materialLayer); view.invalidate(); }
@@ -346,6 +370,7 @@
         program=glProgram(gl,'attribute vec3 pos,rgb,nrm; attribute float emit; uniform vec4 anchor,spin; uniform vec3 raise; uniform mat4 offsetMatrix; uniform vec3 sunDir,sunColor,ambient; varying vec3 tint; varying float lampOn; mat2 turn(){return mat2(spin.z,spin.w,-spin.w,spin.z);} void main(){vec3 p=vec3(spin.xy+turn()*(pos.xy-spin.xy)*raise.z,raise.x+(pos.z-raise.x)*raise.z+raise.y);vec3 n=vec3(turn()*nrm.xy,nrm.z);gl_Position=anchor+offsetMatrix*vec4(p,0.0);tint=rgb*(ambient+sunColor*max(dot(n,sunDir),0.0));lampOn=emit;}',
           'precision mediump float; varying vec3 tint; varying float lampOn; uniform float lit; void main(){float on=step(0.001,lampOn)*step(lampOn,lit);gl_FragColor=vec4(mix(tint,vec3(1.0,0.76,0.42)*(0.7+0.5*fract(lampOn*57.3)),0.9*on),1.0);}');
         position=gl.getAttribLocation(program,'pos');color=gl.getAttribLocation(program,'rgb');normal=gl.getAttribLocation(program,'nrm');emitLoc=gl.getAttribLocation(program,'emit');
+        attribs=[position,color,normal,emitLoc];
         lightLocs=['sunDir','sunColor','ambient','lit'].map(function(k){return gl.getUniformLocation(program,k);});
         matrixLoc=gl.getUniformLocation(program,'offsetMatrix');anchorLoc=gl.getUniformLocation(program,'anchor');
         spinLoc=gl.getUniformLocation(program,'spin');raiseLoc=gl.getUniformLocation(program,'raise');
@@ -356,6 +381,7 @@
       render:function(gl,matrix){
         if (canopy && canopy.frame) canopy.frame(matrix, map);
         if(map.getZoom()<(canopy ? canopy.minZoom : HOUSE_MIN_ZOOM) || (canopy && canopy.awake ? !canopy.awake() : map.getLayoutProperty(materialLayer,'visibility')==='none')){
+          if (!asleep && marks) { marks.clear(map); previousKeys=null; }   // the boxes come back; waking marks them again
           asleep=true;return;
         }
         if (asleep) { asleep=false; dirty=true; if (view) view.invalidate(); }
@@ -367,7 +393,9 @@
         var free = !view || now-view.queriedAt>=30;   // walls take the frame after a query
         if((due && free && now-lastBuild>200) || terrain!==currentTerrain){
           if (terrain!==currentTerrain) resetGeometry();
+          var t0 = canopy ? 0 : debug3d.clock();
           var data = rebuild(gl);
+          debug3d.cpu(debug3d.C.REBUILD,t0);
           if (data !== null) {
             count = data.length / 10;
             ranges = data.ranges || null;
@@ -384,17 +412,17 @@
         if (shown && moving.length) shown=inView.without(shown,moving.map(function(m){return m.r;}));
         // Moving models (a lifted landmark) are left out here: the layer on top of the style draws them (drawMoving).
         // Without that layer they are drawn here, each with its own turn and rise.
-        function still(draw){var at=0;moving.forEach(function(m){if(m.r.first>at)draw(at,m.r.first-at);at=m.r.first+m.r.count;});if(count>at)draw(at,count-at);}
-        function drawStill(){ if (shown) frustum.draw(gl,shown); else still(function(first,n){gl.drawArrays(gl.TRIANGLES,first,n);}); }
+        stillGl=gl; stillShown=shown; stillMoving=moving;
         gl.uniform4f(spinLoc,0,0,1,0);gl.uniform3f(raiseLoc,0,0,1);
         drawStill();
         if (!overlaid) drawPoses(gl,moving);
-        [position,color,normal,emitLoc].forEach(function(a){gl.disableVertexAttribArray(a);});
+        for (var i=0;i<attribs.length;i++) gl.disableVertexAttribArray(attribs[i]);
         // a model in the air casts no ground shadow here
         shadows.pass(gl,shadowProgram,map,anchor,offsetsBuf,40,drawStill);
       },
       onRemove:function(owner,gl){
         owner.off('move',moved);owner.off('resize',resized);owner.off('sourcedata',sourceChanged);owner.off('terrain',resetGeometry);
+        if (marks) marks.clear(owner);
         gl.deleteBuffer(buffer);gl.deleteProgram(program);if(shadowProgram)gl.deleteProgram(shadowProgram.program);
       }
     };

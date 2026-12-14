@@ -59,14 +59,16 @@ test('culling detaches an offscreen dot, reattaches it at its new pose, and keep
 
 // A flat stand-in for the 3D map: `shift` pans the picture in screen pixels.
 function buildingMap(features) {
-  const events = {}, shift = { x: 0, y: 0 }, state = { queries: 0, dem: null, zoom: 16, houses: false };
+  const events = {}, shift = { x: 0, y: 0 }, state = { queries: 0, dem: null, zoom: 16, houses: false, marks: new Map() };
   const map = { events, shift, state,
+    // feature-state as the material extrusion reads it: id -> { walled, modelled }
+    getSource: id => ({ id }), setFeatureState: (target, values) => state.marks.set(target.id, { ...state.marks.get(target.id), ...values }),
     getCenter: () => Object.assign([0,0], { lng: 0, lat: 0 }), getZoom: () => state.zoom,
     getPitch: () => 0, getBearing: () => 0, getCanvas: () => ({ clientWidth: 390, clientHeight: 844 }),
     project: ([x,y]) => ({ x: 195 + x*1e5 - shift.x, y: 422 - y*1e5 - shift.y }),
     getLayoutProperty: () => 'visible',
     getLayer: id => id.endsWith('-houses') && !state.houses ? undefined : { minzoom: 14 },
-    on: (name, cb) => { (events[name] ||= []).push(cb); },
+    on: (name, cb) => { (events[name] ||= []).push(cb); }, off: noop,
     fire: (name, event) => (events[name] || []).forEach(cb => cb(event)),
     getTerrain: () => state.dem, queryTerrainElevation: () => 4,
     queryRenderedFeatures: () => { state.queries++; return features; }, triggerRepaint: noop };
@@ -89,11 +91,21 @@ function footprints(count) {
     geometry:{type:'Polygon',coordinates:[[[0,0],[32,0],[32,16],[0,16],[0,0]]]} }));
 }
 
+// The batches' tests pin every building's band (building-view.js) and leave the block detail out, so their byte
+// counts stay those of plain walls; the bands themselves have their own test.
+function pinBands(a, map, band) {
+  const view = a.buildingView(map, 'material');
+  view.bandOf = () => band;
+  a.debug3d.detail = false;
+  return view;
+}
+
 test('house batches survive camera movement and refresh after geometry, source or terrain changes', () => {
   const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses'], { maplibregl: buildingLibrary });
   const features = footprints(50), uploads = [], map = buildingMap(features), gl = buildingGl(uploads);
   let ms = 1000;
   a.performance = { now: () => ms };
+  pinBands(a, map, 0);
   const layer = a.bulgarianHouseLayer('material','tiles',false);
   // The query, the wall batch and the house batch each take their own frame.
   const render = () => { for (let i=0;i<3;i++) { layer.render(gl,new Float32Array(16)); ms+=40; } };
@@ -126,6 +138,7 @@ test('wall and house batches share one building query, and only a pan beyond the
   const features = footprints(20), wallBytes = [], houseBytes = [], map = buildingMap(features);
   let ms = 1000;
   a.performance = { now: () => ms };
+  pinBands(a, map, 0);
   const walls = a.solidFacadeLayer('material','tiles',true), houses = a.bulgarianHouseLayer('material','tiles',false);
   const wallGl = buildingGl(wallBytes), houseGl = buildingGl(houseBytes);
   const render = () => { for (let i=0;i<3;i++) { walls.render(wallGl,new Float32Array(16)); houses.render(houseGl,new Float32Array(16)); ms+=40; } };
@@ -164,6 +177,7 @@ test('a footprint the house layer models gets no textured walls while the houses
   const map = buildingMap(features), wallBytes = [], gl = buildingGl(wallBytes);
   let ms = 1000;
   a.performance = { now: () => ms };
+  pinBands(a, map, 0);
   const walls = a.solidFacadeLayer('material','tiles',true);
   const render = () => { for (let i=0;i<3;i++) { walls.render(gl,new Float32Array(16)); ms+=300; } };
   walls.onAdd(map,gl);
@@ -180,6 +194,84 @@ test('a footprint the house layer models gets no textured walls while the houses
   assert.ok(wallBytes.slice(full).reduce((s,b)=>s+b,0)>=20*4*48*4);
 });
 
+test('walls and houses mark the buildings they draw, so the extrusion keeps only roofs and leaves house footprints out', () => {
+  const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
+    'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
+  const features = footprints(4);
+  features.push({ id:99, properties:{render_height:9,render_min_height:0,material:'blue'},
+    geometry:{type:'Polygon',coordinates:[[[40,0],[60,0],[60,10],[40,0]]]} });
+  const map = buildingMap(features), gl = buildingGl([]);
+  let ms = 1000;
+  a.performance = { now: () => ms };
+  pinBands(a, map, 0);
+  const walls = a.solidFacadeLayer('material','tiles',true), houses = a.bulgarianHouseLayer('material','tiles',false);
+  const marked = flag => [...map.state.marks].filter(([, s]) => s[flag]).map(([id]) => id).sort((x, y) => x - y);
+  const render = () => { for (let i=0;i<3;i++) { walls.render(gl,new Float32Array(16)); if (map.state.houses) houses.render(gl,new Float32Array(16)); ms+=300; } };
+  walls.onAdd(map,gl); houses.onAdd(map,gl);
+  render();
+  assert.deepEqual([marked('walled'),marked('modelled')],[[1,2,3,4,99],[]]);   // no house layer yet: every building has walls
+  map.state.houses=true; render();
+  assert.deepEqual([marked('walled'),marked('modelled')],[[99],[1,2,3,4]]);   // the house models replace four boxes
+  map.state.zoom=14.6; map.fire('move'); render();   // below house zoom: walls again, boxes back
+  assert.deepEqual([marked('walled'),marked('modelled')],[[1,2,3,4,99],[]]);
+  map.state.zoom=16; map.fire('move'); render();   // back at house zoom the models mark their footprints again
+  assert.deepEqual(marked('modelled'),[1,2,3,4]);
+  walls.onRemove(map,gl); houses.onRemove(map,gl);   // removed layers release every mark
+  assert.deepEqual([marked('walled'),marked('modelled')],[[],[]]);
+});
+
+test('buildings take a band by ground distance, hold it near a boundary, and drop one past the triangle budget', () => {
+  const a = app(['features/view3d/building-view']);
+  const m = 1/111320, square = (east, north, id, h = 16) => ({ id, properties:{render_height:h,render_min_height:0},
+    geometry:{type:'Polygon',coordinates:[[[east*m,north*m],[(east+20)*m,north*m],[(east+20)*m,(north+20)*m],[east*m,(north+20)*m],[east*m,north*m]]]} });
+  const features = [square(100,0,1), square(530,0,2), square(1000,0,3), square(2000,0,4), square(3000,0,5)];
+  const map = buildingMap(features);
+  let west = 0;
+  map.getCenter = () => Object.assign([west*m, 0], { lng: west*m, lat: 0 });
+  const view = a.buildingView(map, 'material'), bands = () => features.map(f => view.bandOf(f));
+  view.refresh(1000);
+  assert.deepEqual([...bands()], [0,0,1,2,3]);   // near < 550 m, middle < 1500 m, far < 2400 m, then past the radius
+  assert.deepEqual([...view.lod.counts], [2,1,1,1]);
+  west = -60; view.refresh(1100);           // building 2 is now 600 m away: within 75 m of the edge, it stays near
+  assert.equal(view.bandOf(features[1]), 0);
+  west = -100; view.refresh(1200);          // 640 m: middle
+  assert.equal(view.bandOf(features[1]), 1);
+  map.state.zoom = 15; view.refresh(1300);  // under zoom 15.5 nothing is near
+  assert.deepEqual(bands().slice(0, 3), [1,1,1]);
+  // 300 tall blocks within 500 m: the nearest stay near until the estimate reaches the budget, the rest drop to middle.
+  const crowd = [];
+  for (let i = 0; i < 300; i++) crowd.push(square((i % 20) * 25, Math.floor(i / 20) * 25, 1000 + i, 60));
+  const map2 = buildingMap(crowd), view2 = a.buildingView(map2, 'material');
+  view2.refresh(1000);
+  const near = crowd.filter(f => view2.bandOf(f) === 0), middle = crowd.filter(f => view2.bandOf(f) === 1);
+  assert.ok(near.length > 50 && near.length < 200 && near.length + middle.length === 300, near.length + ' near');
+  assert.ok(view2.lod.estimate[0] + view2.lod.estimate[1] <= a.BUILDING_TRIANGLE_BUDGET);
+  assert.ok(Math.max(...near.map(f => f.lod.distance)) <= Math.min(...middle.map(f => f.lod.distance)) + 1e-9);
+});
+
+test('near blocks get plinth, cornice, parapet and balconies; middle ones plain walls; far ones none', () => {
+  const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
+    'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
+  const block = id => ({ id, properties:{render_height:18,render_min_height:0,material:'blue',style:'panel'},
+    geometry:{type:'Polygon',coordinates:[[[0,0],[32,0],[32,16],[0,16],[0,0]]]} });
+  const features = [block(1), block(2), block(3)], map = buildingMap(features), gl = buildingGl([]);
+  let ms = 1000;
+  a.performance = { now: () => ms };
+  a.buildingView(map, 'material').bandOf = f => f.id - 1;   // 1 near, 2 middle, 3 far
+  const walls = a.solidFacadeLayer('material','tiles',true);
+  walls.onAdd(map,gl);
+  for (let i=0;i<3;i++) { walls.render(gl,new Float32Array(16)); ms+=300; }
+  const marked = [...map.state.marks].filter(([, s]) => s.walled).map(([id]) => id).sort();
+  assert.deepEqual(marked, [1,2]);                     // the far block keeps MapLibre's whole extrusion
+  const t = a.buildingView(map, 'material').lod.triangles.walls;
+  assert.equal(t[1], 8);                               // four walls of two triangles
+  assert.ok(t[0] > 8 + 4*16, t[0]);                    // plus the detail
+  a.debug3d.detail = false; walls.redraw();
+  for (let i=0;i<3;i++) { walls.render(gl,new Float32Array(16)); ms+=300; }
+  assert.equal(t[0], 8);                               // the HUD switch leaves the detail out
+  a.debug3d.detail = true;
+});
+
 test('every wall carries whole window bays and floors in one colour per building', () => {
   const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
     'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
@@ -192,6 +284,7 @@ test('every wall carries whole window bays and floors in one colour per building
     bufferSubData: (_, at, data) => uploads.push(Array.from(data)) }, { get: (o,k) => k in o ? o[k] : noop });
   let ms = 1000;
   a.performance = { now: () => ms };
+  pinBands(a, map, 1);
   const walls = a.solidFacadeLayer('material','tiles',true);
   walls.onAdd(map,gl);
   for (let i=0;i<3;i++) { walls.render(gl,new Float32Array(16)); ms+=40; }
@@ -228,7 +321,7 @@ test('a footprint keeps its look, parts follow their building and mapped colours
   assert.ok(tints.size>=styles[names.indexOf('brick')].tints.length*5);
   names.forEach((_,i) => {
     const set = images(i);
-    assert.deepEqual([set.ground.width,set.ground.height,set.middle.height,set.crown.height],[128,64,128,64]);
+    assert.deepEqual([set.ground.width,set.ground.height,set.middle.height,set.crown.height],[256,128,256,128]);
   });
 });
 

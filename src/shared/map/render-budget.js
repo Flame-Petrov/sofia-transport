@@ -1,35 +1,69 @@
   // Back off after sustained frame pressure. Keep text/controls at native scale
   // and leave all of the rider's feature switches untouched.
+  // Levels: 0 full resolution (up to MAP_DPR_MAX), 1 pixel ratio 1, 2 pixel ratio 0.75. A desktop GPU never goes
+  // below 1. Level 2 is for software WebGL, or a phone in an emergency (under about 20 frames a second).
+  // A step down needs two slow 1.8 s windows in a row. A step up needs RECOVER windows at 60 frames a second;
+  // a step down soon after a step up doubles that wait, so the resolution does not see-saw.
   var renderBudget=(function(){
-    let g=null,software=false,level=0,last=0,elapsed=0,samples=0,fast=0;
+    const WINDOW_MS=1800, SLOW_MS=34, EMERGENCY_MS=50, FAST_MS=20, RECOVER=3, RECOVER_MAX=24;
+    let g=null,software=false,phone=false,level=0,last=0,elapsed=0,samples=0,fast=0,slow=0,locked=false;
+    let recover=RECOVER,raisedAt=-Infinity,loweredAt=-Infinity;
+    const changed=[];
+    function softwareRenderer(ctx){
+      const ext=ctx && ctx.getExtension('WEBGL_debug_renderer_info');
+      return !!ext && /swiftshader|llvmpipe|software|basic render/i.test(ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+    }
+    function ratioFor(lv){ return Math.min(mapPixelRatio(),lv===2 ? .75 : lv===1 ? 1 : 2); }
     function apply(){
       if(!g)return;
-      const ratio=Math.min(mapPixelRatio(),level===2 ? .75 :level===1?1:2);
-      if(g.setPixelRatio && g.getPixelRatio()!==ratio)g.setPixelRatio(ratio);
+      const lv=locked?0:level;   // the 3D debug HUD's "Lock DPR at max" keeps the full resolution
+      const ratio=ratioFor(lv);
+      if(g.setPixelRatio && g.getPixelRatio()!==ratio){
+        g.setPixelRatio(ratio);
+        for(let i=0;i<changed.length;i++)changed[i](ratio);
+      }
     }
     function attach(mapGL){
       g=mapGL;
-      last=elapsed=samples=fast=0;
+      last=elapsed=samples=fast=slow=0;recover=RECOVER;raisedAt=loweredAt=-Infinity;
       if(!g){software=true;level=1;return;}
       const ctx=g.getCanvas().getContext('webgl2') || g.getCanvas().getContext('webgl');
-      const ext=ctx?.getExtension('WEBGL_debug_renderer_info');
-      software=!!ext && /swiftshader|llvmpipe|software|basic render/i.test(ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+      software=softwareRenderer(ctx);
+      phone=typeof isPhone==='function' && isPhone();
       level=software?1:0;
       apply();
     }
+    function floor(){ return software?1:0; }
+    function lowest(average){ return software || (phone && average>EMERGENCY_MS) ? 2 : 1; }
     function sample(ts){
       const dt=ts-last;last=ts;
       if(!g)return;
-      if(document.hidden || dt<=0 || dt>300){elapsed=samples=fast=0;return;}
+      if(document.hidden || dt<=0 || dt>300){elapsed=samples=0;return;}
       elapsed+=dt;samples++;
-      if(elapsed<1800)return;
-      const average=elapsed/samples, before=level;
+      if(elapsed<WINDOW_MS)return;
+      const average=elapsed/samples, before=level, now=ts;
       elapsed=samples=0;
-      if(average>34){level=Math.min(2,level+1);fast=0;}
-      else if(average<20 && (g.isMoving() || following || loc.follow)){
-        if(++fast>=4){level=Math.max(software?1:0,level-1);fast=0;}
-      } else fast=0;
+      if(average>SLOW_MS){
+        fast=0;
+        if(++slow>=2){
+          slow=0;
+          const next=Math.min(lowest(average),level+1);
+          if(next>level){
+            level=next;loweredAt=now;
+            if(now-raisedAt<20000)recover=Math.min(RECOVER_MAX,recover*2);   // it was raised too soon
+          }
+        }
+      } else if(average<FAST_MS){
+        slow=0;
+        if(level>floor() && ++fast>=recover){level--;fast=0;raisedAt=now;}
+      } else {slow=0;fast=0;}
+      if(now-loweredAt>60000)recover=RECOVER;
       if(before!==level)apply();
     }
-    return {attach,sample,get software(){return software;},get slow(){return level>0;},get level(){return level;}};
+    function lock(on){locked=!!on;apply();}
+    // fn(ratio) runs after the map's pixel ratio changed (overlays drawn at the map's resolution follow it).
+    function onChange(fn){changed.push(fn);}
+    return {attach,sample,lock,onChange,softwareRenderer,ratioFor,
+      get software(){return software;},get slow(){return level>0;},get level(){return level;},get locked(){return locked;},
+      get recover(){return recover;}};
   })();
