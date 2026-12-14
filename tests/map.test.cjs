@@ -20,7 +20,7 @@ test('following a vehicle hands the camera to 3D and releases it when toggled of
   const calls = [];
   const selected = { pos: [42.7, 23.3], dot: { isPopupOpen: () => false } };
   const a = app(['features/vehicles/follow'], {
-    selected, followCam: {},
+    selected, followCam: {}, window: { addEventListener: noop },
     setLocFollow: on => calls.push(['location', on]), refreshVehPopup: noop,
     view3d: { on: true, followChanged: on => calls.push(['follow', on]),
       flyFollow: vehicle => calls.push(['fly', vehicle]) },

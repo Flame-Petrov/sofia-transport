@@ -6,6 +6,16 @@
   var feedInterval = 10000;   // measured time between new reports (ms)
   var lastNewDataAt = 0;
 
+  // One clock for planning and drawing movement: wall-clock milliseconds that advance with performance.now(), so
+  // each frame (given its requestAnimationFrame time) moves by the display interval and not by callback jitter.
+  // Drift from Date.now() is corrected 2 % per call. A jump over a second (sleep, clock change) is taken at once.
+  var clockBase = Date.now() - performance.now();
+  function motionClock(t) {
+    var drift = Date.now() - performance.now() - clockBase;
+    clockBase += Math.abs(drift) > 1000 ? drift : drift * 0.02;
+    return clockBase + (t === undefined ? performance.now() : t);
+  }
+
   function syncMarkerPosition(marker, pos, tolerance) {
     var ll = marker.getLatLng();
     if (ll.lat === pos[0] && ll.lng === pos[1]) return;
@@ -62,8 +72,9 @@
   }
   function planMotion(v, isNew) {
     makeMotionPlan(v, isNew);
-    if (motionEnded(v.mo, Date.now())) {
-      var pos = posAt(v, Date.now());
+    var now = motionClock();
+    if (motionEnded(v.mo, now)) {
+      var pos = posAt(v, now);
       if (pos) setPos(v, pos[0], pos[1]);
       forgetMotion(v);
     } else {
@@ -72,7 +83,7 @@
     }
   }
   function makeMotionPlan(v, isNew) {
-    var d = v.d, now = Date.now();
+    var d = v.d, now = motionClock();
     if (d.metroPlan) {
       v.mo = d.metroPlan;
       var pos = posAt(v, now);
@@ -187,7 +198,7 @@
     if (typeof renderBudget !== 'undefined') renderBudget.sample(ts);
     if (typeof flatFleet !== 'undefined') flatFleet.frame(ts);
     if (zooming) { lastFull = 0; invalidatePathSync(); return; }   // catch up in full right after the zoom
-    var now = Date.now();
+    var now = motionClock(ts);
     var full = now - lastFull > 500;
     if (!viewBounds01) updateMotionViewBounds();
     var minLat = viewBounds01.minLat, maxLat = viewBounds01.maxLat, minLon = viewBounds01.minLon, maxLon = viewBounds01.maxLon;
@@ -222,8 +233,9 @@
       if (selected && movingVehicles.has(selected) && !(batch && visibleMoving.has(selected))) advance(selected);
     }
     onScreenCount = visibleMoving.size;
-    followFrame();
+    followFrame(ts);   // vehicle Follow draws the map now, in this frame (viewport.js, live pans)
     locFrame();
+    camSettle();
     if (view3d.on) view3d.frame(now);
     if (selected) syncPath(selected);
     if (selected && now - lastPassCheck > 300) { lastPassCheck = now; checkPassedStops(); }

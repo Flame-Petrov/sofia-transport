@@ -76,7 +76,7 @@
     var zoom = viewZoom(), show = zoom >= (searching ? 11 : STOP_ZOOM);
     var metroOnly = activeTypes[1] && !activeTypes[0] && !activeTypes[3] && !activeTypes[11];
     var showMetro = activeTypes[1] && zoom >= (searching || metroOnly ? 11 : 13);
-    var b = viewLBounds(0.2);
+    var b = viewLBounds(trackedViewPad(0.2));
     var minLat = b.getSouth(), maxLat = b.getNorth(), minLon = b.getWest(), maxLon = b.getEast();
     var live = Object.keys(tuByTrip).length > 0, now = Date.now();
     function eligible(st) {

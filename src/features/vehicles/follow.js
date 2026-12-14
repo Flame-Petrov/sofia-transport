@@ -36,13 +36,25 @@
   // so the follow camera carries on without a second move (before: it aimed at where the vehicle was at
   // take-off, without the lean, then glided to the vehicle and eased the lean in over ~1.2 s).
   // The initial pan and the moving camera share one unobstructed target.
-  function followTarget(v) {
+  // The moving camera passes the frame time: it reads the layout (panel, sheet, card) at most every
+  // FOLLOW_LAYOUT_MS instead of forcing a layout each frame. A change there moves the target, and the camera
+  // eases it in (followJog in follow-camera.js).
+  var FOLLOW_LAYOUT_MS = 250, followBox = null, followBoxAt = 0;
+  function followLayout(now) {
+    if (followBox && now !== undefined && now - followBoxAt < FOLLOW_LAYOUT_MS && now >= followBoxAt) return followBox;
     var size = map.getSize(), top = freeTop(), room = vpCardRoom();
     var bottom = room ? vpFreeBottom() : freeBottom();
-    var left = followPanelLeftInset;
+    followBoxAt = now === undefined ? 0 : now;
+    followBox = { size: size, top: top, room: room, bottom: bottom, left: followPanelLeftInset,
+                  y: room ? vpTargetY(bottom) : (top + bottom) / 2 };
+    return followBox;
+  }
+  window.addEventListener('resize', function () { followBox = null; });
+  function followTarget(v, now) {
+    var b = followLayout(now);
     return {
-      center: L.point((left + size.x) / 2, room ? vpTargetY(bottom) : (top + bottom) / 2),
-      lean: lookAhead(v, size.x - left, Math.max(0, bottom - top - room))
+      center: L.point((b.left + b.size.x) / 2, b.y),
+      lean: lookAhead(v, b.size.x - b.left, Math.max(0, b.bottom - b.top - b.room))
     };
   }
   function panToFollow(v) {
@@ -50,7 +62,7 @@
     var size = map.getSize(), z = map.getZoom(), frame = followTarget(v), lean = frame.lean;
     lookFor = v; lookOff = lean; lookAt = 0;
     var dur = reduceMotion ? 0 : flyDur(v.pos, z);
-    var at = predictedPosition(v, Date.now() + dur * 1000);
+    var at = predictedPosition(v, motionClock() + dur * 1000);
     var target = frame.center.subtract(lean);
     var center = map.unproject(map.project(at, z).subtract(target.subtract(size.divideBy(2))), z);
     map.panTo(center, { animate: dur > 0, duration: dur });

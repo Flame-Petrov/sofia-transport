@@ -2845,8 +2845,9 @@
     return {point,latLng,bounds,latLngBounds,project,unproject,Events,DomUtil,extend:Object.assign,
       stamp:o=>o.overlayId || (o.overlayId=++id),divIcon:options=>({options}),svg:options=>options};
   })();
-  // One camera for both projections. While following, translate the last picture
-  // with the overlays until the buffer margin needs replenishing.
+  // One camera for both projections. Vehicle Follow draws the map at the new camera in the same frame as the
+  // overlays (live pans). Location Follow translates the last picture with the overlays for up to six pixels, then
+  // draws the map in the same task that clears that offset.
   function createViewport(root, initial, initialZoom) {
     const m=new L.Events(), create=L.DomUtil.create, panes={}, items=new Set();
     root.classList.add('leaflet-container');
@@ -2857,7 +2858,7 @@
     function attribution() { credits.innerHTML=[...sources].join(' &middot; '); }
     let size=L.point(root.clientWidth,root.clientHeight), z=initialZoom, center=L.latLng(initial);
     let origin,shift=L.point(0,0), base, pending=false, syncing=false, dragging=false, animating=false;
-    let gl=null, imageDraw=null;
+    let gl=null, imageDraw=null, slid=false, pressed=false, wheelAt=-Infinity;
     function topLeft() { return L.project(center,z).subtract(size.divideBy(2)); }
     function layout(reset) {
       const current=topLeft();
@@ -2867,20 +2868,27 @@
       if(reset) for(const item of items) item.update();
       if(imageDraw) imageDraw();
     }
+    // Move MapLibre to the viewport's camera and draw it now. jumpTo alone draws at the next animation frame, which
+    // would show one frame of the old picture without its CSS offset. redraw() renders synchronously and cancels the
+    // queued frame, so the canvas, its offset and the overlays reach the screen together.
+    function drawNow() {
+      pending=false;
+      syncing=true;
+      try {
+        if(slid) {L.DomUtil.setPosition(surface,L.point(0,0));slid=false;}
+        gl.jumpTo({center:[center.lng,center.lat],zoom:z-1});
+        gl.redraw();
+        base=topLeft();
+      } finally { syncing=false; }
+    }
     function sync(force) {
       if(!gl || view3d.on || !pending) return;
       const delta=base.subtract(topLeft());
       if(!force && Math.max(Math.abs(delta.x),Math.abs(delta.y))<6) {
-        L.DomUtil.setPosition(surface,delta);
+        L.DomUtil.setPosition(surface,delta);slid=true;
         return;
       }
-      pending=false;
-      syncing=true;
-      try {
-        L.DomUtil.setPosition(surface,L.point(0,0));
-        gl.jumpTo({center:[center.lng,center.lat],zoom:z-1});
-        base=topLeft();
-      } finally { syncing=false; }
+      drawNow();
     }
     function attach(g) {
       gl=g; base=topLeft();m.followZoom(following);
@@ -2892,7 +2900,7 @@
       listen('move',()=>{
         const next=g.getZoom()+1, zoom=next!==z;
         center=L.latLng(g.getCenter()); z=next; base=topLeft(); pending=false;
-        L.DomUtil.setPosition(surface,L.point(0,0));
+        if(slid) {L.DomUtil.setPosition(surface,L.point(0,0));slid=false;}
         layout(zoom);
         if(zoom) m.fire('zoom');
         m.fire('move');
@@ -2906,8 +2914,8 @@
         const ev=e.originalEvent;
         m.input(name,ev ? L.point(ev.clientX,ev.clientY) : size.divideBy(2),ev);
       });
-      surface.addEventListener('pointerdown',()=>sync(true),true);
-      surface.addEventListener('wheel',()=>sync(true),{capture:true,passive:true});
+      surface.addEventListener('pointerdown',()=>{pressed=true;sync(true);},true);
+      surface.addEventListener('wheel',()=>{wheelAt=performance.now();sync(true);},{capture:true,passive:true});
     }
     function move(c,level,options={},fly=false) {
       c=L.latLng(c); level=Math.max(9,Math.min(19,level ?? z));
@@ -2965,19 +2973,27 @@
       },
       zoomIn:(d=1)=>view3d.on ? view3d.zoomBy(d) : m.setZoomAround(size.divideBy(2),z+d),
       zoomOut:(d=1)=>view3d.on ? view3d.zoomBy(-d) : m.setZoomAround(size.divideBy(2),z-d),
-      dragging:{moving:()=>dragging},_panAnim:{get _inProgress(){return animating;},stop:()=>gl?.stop()},
+      dragging:{moving:()=>dragging},
+      // A finger, the mouse button or a wheel zoom on the map. jumpTo stops MapLibre's gesture handlers, so a
+      // following camera must pause from the first touch, before a drag or pinch has started.
+      handsOn:()=>pressed || performance.now()-wheelAt<300,_panAnim:{get _inProgress(){return animating;},stop:()=>gl?.stop()},
       stop:()=>gl?.stop(),
-      _rawPanBy(step) {
+      // live: draw the map at this camera now (vehicle Follow, once per frame). Otherwise slide the last picture.
+      _rawPanBy(step,live) {
         center=L.unproject(L.project(center,z).add(step),z);
-        layout(false);pending=true;sync(false);
+        layout(false);pending=true;
+        if(live && gl && !view3d.on) drawNow();
+        else sync(false);
       },
+      // The follow camera's light refresh: re-base the overlay origin once it has drifted far.
+      rebase() {if(Math.abs(shift.x)+Math.abs(shift.y)>250) layout(true);},
       flush:()=>sync(true),
       restoreFlat() {
         z=gl.getZoom()+1;center=L.latLng(gl.getCenter());pending=animating=dragging=false;
         base=topLeft();layout(true);m.fire('viewreset');
       },
       useImages(draw) {
-        gl=null;pending=animating=dragging=zooming=false;imageDraw=draw;
+        gl=null;pending=animating=dragging=zooming=false;imageDraw=draw;slid=false;
         L.DomUtil.setPosition(surface,L.point(0,0));layout(true);
       },
       createPane(name) {
@@ -2999,9 +3015,10 @@
     m.createPane('popupPane').style.zIndex=700;
     m.createPane('overlayPane').style.zIndex=400;
     layout(true);
+    for(const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,()=>{pressed=false;},true);
     m.on('dragstart',()=>{dragging=true;});
     m.on('dragend',()=>{dragging=false;});
-    m.on('moveend',()=>{sync(true);if(Math.abs(shift.x)+Math.abs(shift.y)>250) layout(true);});
+    m.on('moveend',()=>{sync(true);m.rebase();});
     window.addEventListener('resize',()=>{
       size=L.point(root.clientWidth,root.clientHeight);
       if(!view3d.on) {sync(true);layout(true);base=topLeft();}
@@ -3189,10 +3206,12 @@
   // below 1. Level 2 is for software WebGL, or a phone in an emergency (under about 20 frames a second).
   // A step down needs two slow 1.8 s windows in a row. A step up needs RECOVER windows at 60 frames a second;
   // a step down soon after a step up doubles that wait, so the resolution does not see-saw.
+  // In 2D a change waits while a camera moves the map (cameraBusy in follow-camera.js): setPixelRatio resizes and
+  // clears the canvas. It applies once the camera rests, and the map is drawn again in the same task.
   var renderBudget=(function(){
     const WINDOW_MS=1800, SLOW_MS=34, EMERGENCY_MS=50, FAST_MS=20, RECOVER=3, RECOVER_MAX=24;
     let g=null,software=false,phone=false,level=0,last=0,elapsed=0,samples=0,fast=0,slow=0,locked=false;
-    let recover=RECOVER,raisedAt=-Infinity,loweredAt=-Infinity;
+    let recover=RECOVER,raisedAt=-Infinity,loweredAt=-Infinity,waiting=false;
     const changed=[];
     function softwareRenderer(ctx){
       const ext=ctx && ctx.getExtension('WEBGL_debug_renderer_info');
@@ -3203,9 +3222,13 @@
       if(!g)return;
       const lv=locked?0:level;   // the 3D debug HUD's "Lock DPR at max" keeps the full resolution
       const ratio=ratioFor(lv);
+      waiting=false;
       if(g.setPixelRatio && g.getPixelRatio()!==ratio){
+        const flat=!view3d.on;
+        if(flat && typeof cameraBusy==='function' && cameraBusy()){waiting=true;return;}
         g.setPixelRatio(ratio);
         for(let i=0;i<changed.length;i++)changed[i](ratio);
+        if(flat && g.redraw)g.redraw();
       }
     }
     function attach(mapGL){
@@ -3223,6 +3246,7 @@
     function sample(ts){
       const dt=ts-last;last=ts;
       if(!g)return;
+      if(waiting && !(!view3d.on && cameraBusy()))apply();
       if(document.hidden || dt<=0 || dt>300){elapsed=samples=0;return;}
       elapsed+=dt;samples++;
       if(elapsed<WINDOW_MS)return;
@@ -3250,7 +3274,7 @@
     function onChange(fn){changed.push(fn);}
     return {attach,sample,lock,onChange,softwareRenderer,ratioFor,
       get software(){return software;},get slow(){return level>0;},get level(){return level;},get locked(){return locked;},
-      get recover(){return recover;}};
+      get recover(){return recover;},get waiting(){return waiting;}};
   })();
   // ---------- Map ----------
   var sofiaCenter = [42.6977, 23.3219], overviewZoom = 13;
@@ -5956,7 +5980,7 @@
     var zoom = viewZoom(), show = zoom >= (searching ? 11 : STOP_ZOOM);
     var metroOnly = activeTypes[1] && !activeTypes[0] && !activeTypes[3] && !activeTypes[11];
     var showMetro = activeTypes[1] && zoom >= (searching || metroOnly ? 11 : 13);
-    var b = viewLBounds(0.2);
+    var b = viewLBounds(trackedViewPad(0.2));
     var minLat = b.getSouth(), maxLat = b.getNorth(), minLon = b.getWest(), maxLon = b.getEast();
     var live = Object.keys(tuByTrip).length > 0, now = Date.now();
     function eligible(st) {
@@ -7433,13 +7457,25 @@
   // so the follow camera carries on without a second move (before: it aimed at where the vehicle was at
   // take-off, without the lean, then glided to the vehicle and eased the lean in over ~1.2 s).
   // The initial pan and the moving camera share one unobstructed target.
-  function followTarget(v) {
+  // The moving camera passes the frame time: it reads the layout (panel, sheet, card) at most every
+  // FOLLOW_LAYOUT_MS instead of forcing a layout each frame. A change there moves the target, and the camera
+  // eases it in (followJog in follow-camera.js).
+  var FOLLOW_LAYOUT_MS = 250, followBox = null, followBoxAt = 0;
+  function followLayout(now) {
+    if (followBox && now !== undefined && now - followBoxAt < FOLLOW_LAYOUT_MS && now >= followBoxAt) return followBox;
     var size = map.getSize(), top = freeTop(), room = vpCardRoom();
     var bottom = room ? vpFreeBottom() : freeBottom();
-    var left = followPanelLeftInset;
+    followBoxAt = now === undefined ? 0 : now;
+    followBox = { size: size, top: top, room: room, bottom: bottom, left: followPanelLeftInset,
+                  y: room ? vpTargetY(bottom) : (top + bottom) / 2 };
+    return followBox;
+  }
+  window.addEventListener('resize', function () { followBox = null; });
+  function followTarget(v, now) {
+    var b = followLayout(now);
     return {
-      center: L.point((left + size.x) / 2, room ? vpTargetY(bottom) : (top + bottom) / 2),
-      lean: lookAhead(v, size.x - left, Math.max(0, bottom - top - room))
+      center: L.point((b.left + b.size.x) / 2, b.y),
+      lean: lookAhead(v, b.size.x - b.left, Math.max(0, b.bottom - b.top - b.room))
     };
   }
   function panToFollow(v) {
@@ -7447,7 +7483,7 @@
     var size = map.getSize(), z = map.getZoom(), frame = followTarget(v), lean = frame.lean;
     lookFor = v; lookOff = lean; lookAt = 0;
     var dur = reduceMotion ? 0 : flyDur(v.pos, z);
-    var at = predictedPosition(v, Date.now() + dur * 1000);
+    var at = predictedPosition(v, motionClock() + dur * 1000);
     var target = frame.center.subtract(lean);
     var center = map.unproject(map.project(at, z).subtract(target.subtract(size.divideBy(2))), z);
     map.panTo(center, { animate: dur > 0, duration: dur });
@@ -9627,6 +9663,16 @@
   var feedInterval = 10000;   // measured time between new reports (ms)
   var lastNewDataAt = 0;
 
+  // One clock for planning and drawing movement: wall-clock milliseconds that advance with performance.now(), so
+  // each frame (given its requestAnimationFrame time) moves by the display interval and not by callback jitter.
+  // Drift from Date.now() is corrected 2 % per call. A jump over a second (sleep, clock change) is taken at once.
+  var clockBase = Date.now() - performance.now();
+  function motionClock(t) {
+    var drift = Date.now() - performance.now() - clockBase;
+    clockBase += Math.abs(drift) > 1000 ? drift : drift * 0.02;
+    return clockBase + (t === undefined ? performance.now() : t);
+  }
+
   function syncMarkerPosition(marker, pos, tolerance) {
     var ll = marker.getLatLng();
     if (ll.lat === pos[0] && ll.lng === pos[1]) return;
@@ -9683,8 +9729,9 @@
   }
   function planMotion(v, isNew) {
     makeMotionPlan(v, isNew);
-    if (motionEnded(v.mo, Date.now())) {
-      var pos = posAt(v, Date.now());
+    var now = motionClock();
+    if (motionEnded(v.mo, now)) {
+      var pos = posAt(v, now);
       if (pos) setPos(v, pos[0], pos[1]);
       forgetMotion(v);
     } else {
@@ -9693,7 +9740,7 @@
     }
   }
   function makeMotionPlan(v, isNew) {
-    var d = v.d, now = Date.now();
+    var d = v.d, now = motionClock();
     if (d.metroPlan) {
       v.mo = d.metroPlan;
       var pos = posAt(v, now);
@@ -9808,7 +9855,7 @@
     if (typeof renderBudget !== 'undefined') renderBudget.sample(ts);
     if (typeof flatFleet !== 'undefined') flatFleet.frame(ts);
     if (zooming) { lastFull = 0; invalidatePathSync(); return; }   // catch up in full right after the zoom
-    var now = Date.now();
+    var now = motionClock(ts);
     var full = now - lastFull > 500;
     if (!viewBounds01) updateMotionViewBounds();
     var minLat = viewBounds01.minLat, maxLat = viewBounds01.maxLat, minLon = viewBounds01.minLon, maxLon = viewBounds01.maxLon;
@@ -9843,8 +9890,9 @@
       if (selected && movingVehicles.has(selected) && !(batch && visibleMoving.has(selected))) advance(selected);
     }
     onScreenCount = visibleMoving.size;
-    followFrame();
+    followFrame(ts);   // vehicle Follow draws the map now, in this frame (viewport.js, live pans)
     locFrame();
+    camSettle();
     if (view3d.on) view3d.frame(now);
     if (selected) syncPath(selected);
     if (selected && now - lastPassCheck > 300) { lastPassCheck = now; checkPassedStops(); }
@@ -9876,51 +9924,108 @@
     return len > lead ? vec.multiplyBy(lead / len) : vec;
   }
 
-  var followEndAt = 0, camPanned = 0;
-  var MOVEEND_SHARE = 0.05, MOVEEND_MAX_MS = 2000;   // v90: see camStep
+  // While a camera follows, the full 'moveend' (fleet filter, results list, stop cards, layout measurements) waits
+  // until it settles. A light 'followrefresh' every FOLLOW_REFRESH_PX of pan or FOLLOW_REFRESH_MS brings markers and
+  // stops into the padded view (trackedViewPad keeps that pad at least FOLLOW_REFRESH_PX wide). The camera counts as
+  // settled CAM_SETTLE_MS after its last step: the vehicle stopped, or Follow ended.
+  var FOLLOW_REFRESH_PX = 300, FOLLOW_REFRESH_MS = 5000, CAM_SETTLE_MS = 600;
+  var camPanned = 0, camRefreshAt = 0, camLastStep = -Infinity, camDirty = false;
   // v90: the "offset decay" lock (feed-forward, from the research report): each frame the camera moves by
   // exactly the subject's own motion, and only the gap left over from a start, a switch, a zoom, a drag or a
   // flight (st.off) shrinks, by exp(−dt/τ) — the same feel at 30, 60 or 120 frames a second. No lag behind
   // a moving subject and nothing to snap at the end. Before: 12 % of the gap per frame (τ 130 ms at 60 Hz,
   // 65 ms at 120 Hz, 261 ms at 30 Hz), then a jump of up to 3 px once within 3 px.
-  var FOLLOW_TAU = 130;   // ms
+  // A sudden jump of the subject (a replanned path) or of the target (a panel, card or inset changed size) goes into
+  // a second offset (st.jog) that eases out over JUMP_TAU, so the map glides instead of moving the whole jump in
+  // one frame. Ordinary motion never reaches it, so the steady state keeps no lag.
+  var FOLLOW_TAU = 130, JUMP_TAU = 200;   // ms
+  var JUMP_SPEED = 40, TELEPORT_M = 1500;   // m/s faster than any vehicle; a longer jump re-centres like a switch
   var followCam = { off: null }, locCam = { off: null, at: 0, rest: false };
-  function lockCam(st, icon, target, dt, tau) {
+  function lockCam(st, icon, target, dt, tau, live, jog) {
     var gap = icon.subtract(target);
-    if (!st.off || reduceMotion) st.off = reduceMotion ? L.point(0, 0) : gap;
+    if (!st.off || reduceMotion) { st.off = reduceMotion ? L.point(0, 0) : gap; st.jog = L.point(0, 0); }
+    else if (jog) st.jog = (st.jog || L.point(0, 0)).add(jog);
     st.off = st.off.multiplyBy(Math.exp(-dt / tau));
     if (Math.abs(st.off.x) < 0.005 && Math.abs(st.off.y) < 0.005) st.off = L.point(0, 0);
-    var step = gap.subtract(st.off);
+    if (st.jog) {
+      st.jog = st.jog.multiplyBy(Math.exp(-dt / JUMP_TAU));
+      if (Math.abs(st.jog.x) < 0.005 && Math.abs(st.jog.y) < 0.005) st.jog = L.point(0, 0);
+    }
+    var step = st.jog ? gap.subtract(st.off).subtract(st.jog) : gap.subtract(st.off);
     if (Math.abs(step.x) < 0.005 && Math.abs(step.y) < 0.005) return;
-    camStep(step);
+    camStep(step, live);
   }
   map.on('zoomend', function () { followCam.off = null; locCam.off = null; });
-  function camStep(step) {
-    map._rawPanBy(step);
+  function camStep(step, live) {
+    map._rawPanBy(step, live);
     map.fire('move');
-    // Reconcile visible labels and stops after a significant pan or two seconds.
+    var now = performance.now(), size = map.getSize();
+    camLastStep = now; camDirty = true;
     camPanned += Math.abs(step.x) + Math.abs(step.y);
-    var now = Date.now(), size = map.getSize();
-    if (camPanned >= MOVEEND_SHARE * Math.min(size.x, size.y) || now - followEndAt > MOVEEND_MAX_MS) {
-      followEndAt = now; camPanned = 0; map.fire('moveend');
+    if (camPanned >= FOLLOW_REFRESH_PX || now - camRefreshAt > FOLLOW_REFRESH_MS) {
+      camRefreshAt = now; camPanned = 0; map.fire('followrefresh');
     }
   }
+  // Called once a frame after the cameras: the full settle work once the camera has rested CAM_SETTLE_MS.
+  function camSettle() {
+    if (camDirty && performance.now() - camLastStep > CAM_SETTLE_MS) {
+      camDirty = false;
+      if (map.flush) map.flush();
+      map.fire('moveend');
+    }
+  }
+  map.on('moveend', function () { camDirty = false; camPanned = 0; camRefreshAt = performance.now(); });
+  // A camera is moving the flat map: the render budget keeps the canvas size until it rests.
+  function cameraBusy() {
+    return performance.now() - camLastStep < CAM_SETTLE_MS || zooming ||
+      !!(map._panAnim && map._panAnim._inProgress) || mapHandsOn();
+  }
+  // The rider is touching, dragging or wheel-zooming the map: the following cameras pause (no jumpTo).
+  function mapHandsOn() {
+    return !!(map.dragging && map.dragging.moving()) || !!(map.handsOn && map.handsOn());
+  }
+  // Markers and stops are culled to the view padded by `pad`. While a flat camera follows, the light refresh runs
+  // only every FOLLOW_REFRESH_PX, so the pad grows to cover that distance.
+  function trackedViewPad(pad) {
+    if (view3d.on || !(following || (typeof loc !== 'undefined' && loc && loc.follow))) return pad;
+    var size = map.getSize();
+    return Math.max(pad, FOLLOW_REFRESH_PX / Math.max(1, Math.min(size.x, size.y)));
+  }
   function exactLayerPoint(ll) { return map.project(ll).subtract(map.getPixelOrigin()); }
-  function followFrame() {
+  // A discontinuity since the last frame, to fold into the camera's jump offset: the vehicle moving faster than
+  // JUMP_SPEED (its path was replanned) or the target point moving (layout). Positions are world pixels at zoom z.
+  function followJog(st, world, center, z, dt) {
+    var jog = null;
+    if (st.off && st.world && st.z === z) {
+      var moved = world.subtract(st.world), px = Math.sqrt(moved.x * moved.x + moved.y * moved.y);
+      if (px > 2) {
+        var metres = px * metersPerPixel(selected.pos[0]);
+        if (metres >= TELEPORT_M) st.off = null;
+        else if (metres / (Math.max(dt, 8) / 1000) > JUMP_SPEED) jog = moved;
+      }
+      var shifted = center.subtract(st.center);
+      if (st.off && (Math.abs(shifted.x) > 0.25 || Math.abs(shifted.y) > 0.25)) jog = (jog || L.point(0, 0)).subtract(shifted);
+    }
+    st.world = world; st.center = center; st.z = z;
+    return jog;
+  }
+  function followFrame(now) {
     if (view3d.on) { followCam.off = null; return; }   // v100: the 3D map has its own camera
     if (!following || followHold || (map._panAnim && map._panAnim._inProgress) || !selected || !selected.pos || zooming ||
-        (map.dragging && map.dragging.moving())) { followCam.off = null; return; }
-    var frame = followTarget(selected);
+        mapHandsOn()) { followCam.off = null; return; }
+    var frame = followTarget(selected, now);
     // ease the lean towards the look-ahead direction (starts centred for a newly followed vehicle)
-    var t = performance.now(), dt = lookAt ? Math.min(100, t - lookAt) : 16;
+    var t = now, dt = lookAt ? Math.min(100, t - lookAt) : 16;
     lookAt = t;
     if (lookFor !== selected) { lookFor = selected; lookOff = L.point(0, 0); followCam.off = null; }
     lookOff = lookOff.add(frame.lean.subtract(lookOff).multiplyBy(1 - Math.exp(-dt / LOOK_EASE_MS)));
     var target = frame.center.subtract(lookOff);
     // The map glides by fractions of a pixel (moving it only in whole pixels made the whole map, and every
     // icon on it, tick 1 px about 10 times a second at street zoom). The vehicle lands exactly on target.
-    var icon = exactLayerPoint(selected.pos).add(map._getMapPanePos());   // where the vehicle is on screen
-    lockCam(followCam, icon, target, dt, FOLLOW_TAU);
+    var z = map.getZoom(), world = map.project(selected.pos, z);
+    var jog = followJog(followCam, world, frame.center, z, dt);
+    var icon = world.subtract(map.getPixelOrigin()).add(map._getMapPanePos());   // where the vehicle is on screen
+    lockCam(followCam, icon, target, dt, FOLLOW_TAU, true, jog);
   }
 
   // v89: your location, kept in view the same way: every frame, the camera locks on to the dot as it glides
@@ -9938,7 +10043,7 @@
       }
     }
     if (view3d.on) { locCam.off = null; locCam.at = 0; return; }   // v100: the glide above feeds the 3D dot; its camera is the 3D map's
-    if (!loc.follow || following || loc.camHold || zooming || (map.dragging && map.dragging.moving())) {
+    if (!loc.follow || following || loc.camHold || zooming || mapHandsOn()) {
       locCam.off = null; locCam.at = 0; return;
     }
     var dt = locCam.at ? Math.min(100, now - locCam.at) : 16;
@@ -9948,12 +10053,12 @@
     var icon = exactLayerPoint(sh.ll).add(map._getMapPanePos()), gap = icon.subtract(target);
     // v90: moving (≥ 1 m/s): locked like a vehicle. Standing: GPS wanders a few metres, so the camera rests
     // while the dot stays within ME_DEAD_PX of the middle, and only re-centres (gently) once it leaves.
-    if (meSpeed() >= 1) { locCam.rest = false; lockCam(locCam, icon, target, dt, ME_TAU); return; }
+    if (meSpeed() >= 1) { locCam.rest = false; lockCam(locCam, icon, target, dt, ME_TAU, false); return; }
     locCam.off = null;
     var dist = Math.sqrt(gap.x * gap.x + gap.y * gap.y);
     if (locCam.rest && dist <= ME_DEAD_PX) return;
     locCam.rest = dist < 0.5;
-    if (!locCam.rest) camStep(gap.multiplyBy(1 - Math.exp(-dt / ME_RECENTRE_MS)));
+    if (!locCam.rest) camStep(gap.multiplyBy(1 - Math.exp(-dt / ME_RECENTRE_MS)), false);
   }
   var ME_TAU = 300, ME_DEAD_PX = 24, ME_RECENTRE_MS = 500;
   // walking pace or faster? The phone's own speed when it gives one, else the last ~6 s of readings
@@ -10463,8 +10568,17 @@
       clusterLayer.addLayer(mk);
     });
   }
+  // The follow cameras' light refresh (follow-camera.js): vehicle markers and stops for the padded view, without
+  // the filter pass, chips, results list or layout reads of render().
+  function renderInView() {
+    if (view3d.on) return;
+    var keys = Object.keys(vehicles), matched = [];
+    for (var i = 0; i < keys.length; i++) if (vehicles[keys[i]].filterMatch) matched.push(vehicles[keys[i]]);
+    renderVehicleMarkers(keys, matched);
+    renderStops();
+  }
   function flatMarkerView() {
-    var b = viewLBounds(0.2);
+    var b = viewLBounds(trackedViewPad(0.2));
     return { south: b.getSouth(), north: b.getNorth(), west: b.getWest(), east: b.getEast(),
              labels: viewZoom() >= LABEL_ZOOM || labelsBySearch, cluster: clusterHas };
   }
@@ -10945,6 +11059,12 @@
   map.on('moveend', function () {
     render(false);
     if (!view3d.on) scheduleViewportPrefetch();
+  });
+  // A following camera skips moveend until it settles (follow-camera.js): only markers, stops and the overlay origin.
+  map.on('followrefresh', function () {
+    if (view3d.on) return;
+    renderInView();
+    map.rebase();
   });
   // Day and night cycle for the 3D view: where the sun and moon are over Sofia right now, and the
   // light, sky and lamp levels that follow from it. Pure calculation plus a one-minute clock; the
@@ -19250,7 +19370,7 @@
     // Follow switched on from a stop's list: the flight lands where the vehicle will be, already heading-up
     view3d.flyFollow = function (v) {
       if (!m3 || !v || !v.pos) return;
-      var dur = reduceMotion ? 0 : 900, at = predictedPosition(v, Date.now() + dur), b = headingUp ? vehBearing(v) : 0;
+      var dur = reduceMotion ? 0 : 900, at = predictedPosition(v, motionClock() + dur), b = headingUp ? vehBearing(v) : 0;
       fc.off = null;
       cam({ center: [at[1], at[0]], bearing: b === null ? m3.getBearing() : b, padding: padAt(followY()).pad, duration: dur }, false);
     };

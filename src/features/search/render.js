@@ -241,8 +241,17 @@
       clusterLayer.addLayer(mk);
     });
   }
+  // The follow cameras' light refresh (follow-camera.js): vehicle markers and stops for the padded view, without
+  // the filter pass, chips, results list or layout reads of render().
+  function renderInView() {
+    if (view3d.on) return;
+    var keys = Object.keys(vehicles), matched = [];
+    for (var i = 0; i < keys.length; i++) if (vehicles[keys[i]].filterMatch) matched.push(vehicles[keys[i]]);
+    renderVehicleMarkers(keys, matched);
+    renderStops();
+  }
   function flatMarkerView() {
-    var b = viewLBounds(0.2);
+    var b = viewLBounds(trackedViewPad(0.2));
     return { south: b.getSouth(), north: b.getNorth(), west: b.getWest(), east: b.getEast(),
              labels: viewZoom() >= LABEL_ZOOM || labelsBySearch, cluster: clusterHas };
   }

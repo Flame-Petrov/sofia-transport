@@ -1,4 +1,4 @@
-"""Repeatable desktop performance smoke test. Use --cpu for WebGL disabled."""
+"""Repeatable desktop performance smoke test. Use --cpu for WebGL disabled, --baseline [--rev=HEAD] for an older page."""
 import sys, subprocess, base64
 from playwright.sync_api import sync_playwright
 from browser_support import SITE, launch, serve, route_fixture_tiles
@@ -58,7 +58,8 @@ with sync_playwright() as pw:
     page.on('console',lambda msg: print(msg.text[:160]) if msg.type=='error' and 'Failed to load' not in msg.text else None)
     start='  // ---------- Start ----------'
     if '--baseline' in sys.argv:
-        html=subprocess.check_output(['git','-C',str(SITE),'show','054d15d:index.html']).decode()
+        rev=next((x.split('=',1)[1] for x in sys.argv if x.startswith('--rev=')),'054d15d')   # --rev=HEAD: the last commit
+        html=subprocess.check_output(['git','-C',str(SITE),'show',rev+':index.html']).decode()
         hooks=hooks.replace('renderBudget.software,renderBudget.level,vectorMap?.getPixelRatio()', 'null,null,null')
     else:
         html=(SITE/'index.html').read_text(encoding='utf8')

@@ -82,3 +82,9 @@
     render(false);
     if (!view3d.on) scheduleViewportPrefetch();
   });
+  // A following camera skips moveend until it settles (follow-camera.js): only markers, stops and the overlay origin.
+  map.on('followrefresh', function () {
+    if (view3d.on) return;
+    renderInView();
+    map.rebase();
+  });

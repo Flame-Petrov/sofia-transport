@@ -1,5 +1,6 @@
-  // One camera for both projections. While following, translate the last picture
-  // with the overlays until the buffer margin needs replenishing.
+  // One camera for both projections. Vehicle Follow draws the map at the new camera in the same frame as the
+  // overlays (live pans). Location Follow translates the last picture with the overlays for up to six pixels, then
+  // draws the map in the same task that clears that offset.
   function createViewport(root, initial, initialZoom) {
     const m=new L.Events(), create=L.DomUtil.create, panes={}, items=new Set();
     root.classList.add('leaflet-container');
@@ -10,7 +11,7 @@
     function attribution() { credits.innerHTML=[...sources].join(' &middot; '); }
     let size=L.point(root.clientWidth,root.clientHeight), z=initialZoom, center=L.latLng(initial);
     let origin,shift=L.point(0,0), base, pending=false, syncing=false, dragging=false, animating=false;
-    let gl=null, imageDraw=null;
+    let gl=null, imageDraw=null, slid=false, pressed=false, wheelAt=-Infinity;
     function topLeft() { return L.project(center,z).subtract(size.divideBy(2)); }
     function layout(reset) {
       const current=topLeft();
@@ -20,20 +21,27 @@
       if(reset) for(const item of items) item.update();
       if(imageDraw) imageDraw();
     }
+    // Move MapLibre to the viewport's camera and draw it now. jumpTo alone draws at the next animation frame, which
+    // would show one frame of the old picture without its CSS offset. redraw() renders synchronously and cancels the
+    // queued frame, so the canvas, its offset and the overlays reach the screen together.
+    function drawNow() {
+      pending=false;
+      syncing=true;
+      try {
+        if(slid) {L.DomUtil.setPosition(surface,L.point(0,0));slid=false;}
+        gl.jumpTo({center:[center.lng,center.lat],zoom:z-1});
+        gl.redraw();
+        base=topLeft();
+      } finally { syncing=false; }
+    }
     function sync(force) {
       if(!gl || view3d.on || !pending) return;
       const delta=base.subtract(topLeft());
       if(!force && Math.max(Math.abs(delta.x),Math.abs(delta.y))<6) {
-        L.DomUtil.setPosition(surface,delta);
+        L.DomUtil.setPosition(surface,delta);slid=true;
         return;
       }
-      pending=false;
-      syncing=true;
-      try {
-        L.DomUtil.setPosition(surface,L.point(0,0));
-        gl.jumpTo({center:[center.lng,center.lat],zoom:z-1});
-        base=topLeft();
-      } finally { syncing=false; }
+      drawNow();
     }
     function attach(g) {
       gl=g; base=topLeft();m.followZoom(following);
@@ -45,7 +53,7 @@
       listen('move',()=>{
         const next=g.getZoom()+1, zoom=next!==z;
         center=L.latLng(g.getCenter()); z=next; base=topLeft(); pending=false;
-        L.DomUtil.setPosition(surface,L.point(0,0));
+        if(slid) {L.DomUtil.setPosition(surface,L.point(0,0));slid=false;}
         layout(zoom);
         if(zoom) m.fire('zoom');
         m.fire('move');
@@ -59,8 +67,8 @@
         const ev=e.originalEvent;
         m.input(name,ev ? L.point(ev.clientX,ev.clientY) : size.divideBy(2),ev);
       });
-      surface.addEventListener('pointerdown',()=>sync(true),true);
-      surface.addEventListener('wheel',()=>sync(true),{capture:true,passive:true});
+      surface.addEventListener('pointerdown',()=>{pressed=true;sync(true);},true);
+      surface.addEventListener('wheel',()=>{wheelAt=performance.now();sync(true);},{capture:true,passive:true});
     }
     function move(c,level,options={},fly=false) {
       c=L.latLng(c); level=Math.max(9,Math.min(19,level ?? z));
@@ -118,19 +126,27 @@
       },
       zoomIn:(d=1)=>view3d.on ? view3d.zoomBy(d) : m.setZoomAround(size.divideBy(2),z+d),
       zoomOut:(d=1)=>view3d.on ? view3d.zoomBy(-d) : m.setZoomAround(size.divideBy(2),z-d),
-      dragging:{moving:()=>dragging},_panAnim:{get _inProgress(){return animating;},stop:()=>gl?.stop()},
+      dragging:{moving:()=>dragging},
+      // A finger, the mouse button or a wheel zoom on the map. jumpTo stops MapLibre's gesture handlers, so a
+      // following camera must pause from the first touch, before a drag or pinch has started.
+      handsOn:()=>pressed || performance.now()-wheelAt<300,_panAnim:{get _inProgress(){return animating;},stop:()=>gl?.stop()},
       stop:()=>gl?.stop(),
-      _rawPanBy(step) {
+      // live: draw the map at this camera now (vehicle Follow, once per frame). Otherwise slide the last picture.
+      _rawPanBy(step,live) {
         center=L.unproject(L.project(center,z).add(step),z);
-        layout(false);pending=true;sync(false);
+        layout(false);pending=true;
+        if(live && gl && !view3d.on) drawNow();
+        else sync(false);
       },
+      // The follow camera's light refresh: re-base the overlay origin once it has drifted far.
+      rebase() {if(Math.abs(shift.x)+Math.abs(shift.y)>250) layout(true);},
       flush:()=>sync(true),
       restoreFlat() {
         z=gl.getZoom()+1;center=L.latLng(gl.getCenter());pending=animating=dragging=false;
         base=topLeft();layout(true);m.fire('viewreset');
       },
       useImages(draw) {
-        gl=null;pending=animating=dragging=zooming=false;imageDraw=draw;
+        gl=null;pending=animating=dragging=zooming=false;imageDraw=draw;slid=false;
         L.DomUtil.setPosition(surface,L.point(0,0));layout(true);
       },
       createPane(name) {
@@ -152,9 +168,10 @@
     m.createPane('popupPane').style.zIndex=700;
     m.createPane('overlayPane').style.zIndex=400;
     layout(true);
+    for(const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,()=>{pressed=false;},true);
     m.on('dragstart',()=>{dragging=true;});
     m.on('dragend',()=>{dragging=false;});
-    m.on('moveend',()=>{sync(true);if(Math.abs(shift.x)+Math.abs(shift.y)>250) layout(true);});
+    m.on('moveend',()=>{sync(true);m.rebase();});
     window.addEventListener('resize',()=>{
       size=L.point(root.clientWidth,root.clientHeight);
       if(!view3d.on) {sync(true);layout(true);base=topLeft();}

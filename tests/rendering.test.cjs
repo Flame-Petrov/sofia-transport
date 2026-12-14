@@ -7,8 +7,8 @@ test('300 settled vehicles leave the frame loop, then a new fix wakes one vehicl
   const bounds = { south: 42, north: 43, west: 23, east: 24 };
   const fleet = new Proxy({}, { get(target, key) { visits++; return target[key]; } });
   const a = app(['features/vehicles/motion'], {
-    vehicles: fleet, Date: { now: () => now }, selected: null, hoverV: null, zooming: false,
-    followFrame: noop, locFrame: noop, routeVeh: {}, updateFlatVehicle: noop, flatMarkerView: () => bounds,
+    vehicles: fleet, Date: { now: () => now }, performance: { now: () => now - 100000 }, selected: null, hoverV: null, zooming: false,
+    followFrame: noop, locFrame: noop, camSettle: noop, routeVeh: {}, updateFlatVehicle: noop, flatMarkerView: () => bounds,
     toRad: d => d*Math.PI/180, distM: () => 0, shapes: null, trips: {}, MOTION_MAX_AHEAD: 300
   });
   a.getMotionBounds = () => a.viewBounds01;

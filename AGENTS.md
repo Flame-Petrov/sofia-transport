@@ -29,6 +29,15 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 ## Current roadmap and handoff
 
+**2026-12-14 — [Flat Follow in one frame](docs/single-map.md#flat-follow-in-one-frame-2026-12-14).** Rebuilt 114. Fixes whole-map jitter and periodic frame drops in 2D vehicle Follow.
+
+- `viewport.js`: vehicle Follow pans live. `drawNow()` runs `jumpTo` plus a synchronous `redraw()` in the `motionFrame` callback, so the canvas, its CSS offset and the overlays change in one frame. `sync(true)` uses the same path. `map.handsOn()` pauses the cameras while the map is touched or wheel-zoomed, because `jumpTo` stops MapLibre's gestures.
+- `follow-camera.js`: no synthetic `moveend` during Follow. `followrefresh` every 300 px or 5 s (`renderInView()` in `render.js`, `map.rebase()`), with the cull pad widened by `trackedViewPad()`. `camSettle()` fires the full `moveend` 600 ms after the last step. `followJog()` folds path replans and target or inset changes into an offset with τ 200 ms. `follow.js` reads the layout every 250 ms.
+- `motion.js`: `motionClock()`, a monotonic wall clock driven by the frame time. `render-budget.js`: no `setPixelRatio` in 2D while `cameraBusy()`, and a redraw in the same task when applied.
+- Both builds and 154 Node tests passed (new `tests/follow-camera.test.cjs`). `tests/follow-smooth-browser.py` passed: 0 stale frames, 0 CSS offset frames, 0 mid-Follow `moveend`, 7.4 px and 17.9 px largest steps after a replan and a panel fold (last commit: 91.8 px and 218.5 px), drag ends Follow, switching, wheel zoom and a 3D round trip keep Follow. `tests/location-browser.py` passed. Flat Follow main-thread time rose from about 250 to 520 ms per 3.2 s window (`frame-profile-browser.py --baseline --rev=HEAD`). Screenshots are in the workspace's `debug images/2026-12-14-follow-smooth/`.
+- `tests/rendering-browser.py` fails its 3D house-upload assertion with or without this change. It fails on 030345a as well (sub-pixel camera steps re-upload house geometry). `tests/stop-card-fit-browser.py` found no cards without the live feed, also on release 113.
+- Next: Follow on a physical phone and a low-end PC with the full map style, for the per-frame redraw cost.
+
 <!-- AGENT-HANDOFF:START -->
 
 **2026-12-14 — [3D performance Phases 2–4](docs/rendering-performance.md#less-overdraw-and-per-frame-work-2026-12-14).** Rebuilt 114.
