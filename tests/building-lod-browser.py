@@ -15,6 +15,8 @@ parser.add_argument('--night', action='store_true')
 parser.add_argument('--quick', action='store_true')
 parser.add_argument('--gallery',action='store_true',help='inspect fitted building types at street scale')
 parser.add_argument('--retail',action='store_true',help='inspect the mixed-use Lyulin block and central retail streets')
+parser.add_argument('--markets',action='store_true',help='inspect the six dedicated supermarket designs')
+parser.add_argument('--transport',action='store_true',help='inspect metro access, stations and parking models')
 parser.add_argument('--view',help='run a single named camera')
 parser.add_argument('--phone', action='store_true', help='use a 390 by 844 CSS pixel viewport')
 args = parser.parse_args()
@@ -90,11 +92,21 @@ with sync_playwright() as pw:
         views=[('lyulin',23.26078,42.71514,19.5,-30),('storefront',23.260928,42.715286,20.95,-32),
                ('oblique',23.260928,42.715286,20.5,-10), ('vitosha',23.31905,42.6897,19.8,228),
                ('graf',23.32432,42.69249,19.8,286)]
+    if args.markets:
+        views=[('lidl',23.2529445,42.7215833,19.5,325),('kaufland',23.3792494,42.6459594,19.0,276),
+               ('billa',23.3794162,42.6479582,19.3,306),('fantastico',23.3413860,42.6501763,19.4,164),
+               ('t-market',23.2699115,42.7132793,19.4,55),('market-hall',23.3005154,42.6607449,19.6,98),
+               ('grocery-entrance',23.273293,42.6702288,20.0,46)]
+    if args.transport:
+        views=[('entrance',23.3357717,42.6915859,21.5,-59),('parking',23.3346766,42.689359,19.65,-19),
+               ('garage',23.3758343,42.6268559,19.1,-58),('airport',23.4161749,42.6879804,18.9,-56),
+               ('musagenitsa',23.3644139,42.658552,19.4,28),('lift',23.3103341,42.699738,21.45,69),
+               ('platform-hall',23.2872798,42.7404834,19.75,-108)]
     if args.view:
         views=[v for v in views if v[0]==args.view]
         assert views, 'unknown camera'
     for name,lng,lat,zoom,bearing in (views[:2] if args.quick else views):
-        close=args.retail and name!='lyulin'
+        close=(args.retail and name!='lyulin') or args.markets or args.transport
         if close and args.phone:
             zoom-=1.4
         camera = {'center':[lng,lat], 'zoom':zoom, 'pitch':64 if close else 55, 'bearing':bearing}
@@ -105,7 +117,7 @@ with sync_playwright() as pw:
         page.screenshot(path=str(args.shots / f'{name}.png'), style='.d3hud, .leaflet-control-container, #map ~ * { visibility: hidden !important }' if args.gallery or close else '.d3hud { visibility: hidden }')
         if not args.baseline:
             assert re.search(r'City [1-9]\d* buildings',hud) and 'failed 0' in hud, hud
-            if name=='lyulin':
+            if name in ('lyulin','entrance'):
                 assert 'pending 0' in hud
                 page.evaluate("""async c => {
                   for (let i=0;i<20;i++) {
@@ -123,7 +135,12 @@ with sync_playwright() as pw:
             page.wait_for_timeout(500)
             page.screenshot(path=str(args.shots / 'shops-off.png'),style='.d3hud, .leaflet-control-container, #map ~ * { visibility: hidden !important }')
             page.evaluate("document.querySelector('#v3Shops').click()")
-        if args.gallery or args.retail: continue
+        if args.markets and name=='lidl':
+            page.evaluate("document.querySelector('#v3Shops').click()")
+            page.wait_for_timeout(500)
+            page.screenshot(path=str(args.shots / 'unbranded.png'),style='.d3hud, .leaflet-control-container, #map ~ * { visibility: hidden !important }')
+            page.evaluate("document.querySelector('#v3Shops').click()")
+        if args.gallery or args.retail or args.markets or args.transport: continue
         times=[page.evaluate('qaBurst(10)') for _ in range(3)]
         frames=sorted(page.evaluate('qaPan(400,3000)'))
         print(name,'GPU',times,'frames',len(frames),'p50/p95/max', [round(frames[i],2) for i in [len(frames)//2,int(.95*len(frames)),-1]],flush=True)

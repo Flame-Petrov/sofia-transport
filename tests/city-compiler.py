@@ -6,13 +6,86 @@ import unittest
 
 import numpy as np
 from shapely.geometry import Polygon
+from shapely import STRtree, box
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from prepare_city import compile_tile, family, profile, WORLD, GRID
 from shop_data import fit, reserve, storefront_run, GAP
+from supermarkets import design_for, eligible, resolve_overlaps, roof, SOLAR, Store
+import transport_sites as transport
 
 
 class Architecture(unittest.TestCase):
+    def test_bays_clear_the_footprint_holes_and_road(self):
+        area=box(0,0,66,34).difference(box(8,4,19,25))
+        road=box(39,0,44,34)
+        rows=transport.bay_rows(area,STRtree([]),STRtree([road]))
+        self.assertGreater(sum(row[3] for row in rows),25)
+        for x,y,a,count,width,depth in rows:
+            stripe=transport.rect(x,y,a,count*width,depth)
+            self.assertTrue(area.contains(stripe))
+            self.assertFalse(road.intersects(stripe))
+
+    def test_mapped_bay_overrides_inferred_rows(self):
+        bay=box(10,8,12.5,13)
+        rows=transport.bay_rows(box(0,0,50,45),STRtree([bay]),STRtree([]))
+        self.assertEqual(len(rows),1)
+        x,y,a,count,w,d=rows[0]
+        self.assertEqual(count,1)
+        self.assertTrue(bay.contains(transport.rect(x,y,a,w,d)))
+
+    def test_metro_access_respects_tracks_and_other_entrances(self):
+        rails=STRtree([box(-20,-20,20,20)])
+        self.assertIsNone(transport.access((0,0),0,False,rails,[]))
+        first,g,a=transport.access((25,0),0,False,rails,[])
+        self.assertEqual(first,'vault')
+        self.assertGreater(g.centroid.x,25)
+        second,other,a=transport.access((25,0),0,True,rails,[g])
+        self.assertFalse(other.intersects(g))
+        self.assertFalse(rails.geometries[0].intersects(other))
+
+    def test_only_dedicated_ground_floor_supermarkets_get_a_hall(self):
+        grocery={'name':'Local store','model':'supermarket','level':0}
+        low={'render_min_height':0,'render_height':4}
+        retail={'building':'retail'}
+        self.assertTrue(eligible(retail,low,1500,grocery))
+        self.assertFalse(eligible(retail,low,599,grocery))
+        self.assertFalse(eligible({'building':'apartments'},low,1500,grocery))
+        self.assertFalse(eligible(retail,low,1500,dict(grocery,level=1)))
+        self.assertFalse(eligible(retail,low,1500,dict(grocery,model='convenience')))
+        self.assertFalse(eligible(retail,low,11000,dict(grocery,name='Lidl')))
+        self.assertTrue(eligible(dict(retail,shop='supermarket'),low,11000,grocery))
+        for index,label in enumerate(('Local store','Лидл','BILLA','Kaufland','Фантастико','Т-Маркет')):
+            self.assertEqual(design_for(dict(grocery,brand=label)),index)
+
+    def test_empty_parent_cannot_draw_a_second_wall_through_the_entrance(self):
+        parent=Polygon([(0,0),(50,0),(50,40),(0,40)])
+        child=Polygon([(0,0),(45,0),(45,40),(0,40)])
+        props={'render_min_height':0,'render_height':5}
+        for occupied in (False,True):
+            part=dict(props,stores={0:Store(3,0,.5,20,3,False)})
+            items=[(0,101,parent,props),(0,102,child,part)]
+            resolve_overlaps({1:items},{(101,0):{}} if occupied else {})
+            if occupied:
+                self.assertNotIn('stores',part)
+                self.assertEqual(items[0][2],parent)
+            else:
+                self.assertIn('stores',part)
+                self.assertEqual(items[0][2].intersection(child).area,0)
+                self.assertAlmostEqual(items[0][2].area+child.area,parent.area)
+
+    def test_solar_rows_clear_the_roof_courtyard(self):
+        ring=[(0,0),(55,0),(55,37),(0,37)]
+        holes=[[(20,10),(33,10),(33,22),(20,22)]]
+        poly=Polygon(ring,holes)
+        panels=[]
+        def capture(a,b,z0,z1,angle,color,flag,back=None):
+            if flag==SOLAR:
+                panels.append(Polygon([a,b,back[1],back[0]]))
+        roof(Store(1,0,.5,15,3,True),ring,holes,5,capture,lambda *args:None)
+        self.assertTrue(panels)
+        self.assertTrue(all(poly.contains(p) for p in panels))
+
     def test_reserved_lobby_and_parking_are_never_assigned_to_shops(self):
         wall={'L':26.35,'m0':.2,'m1':.2,'used':[]}
         self.assertTrue(reserve(wall,13.175,2.4,'lobby'))

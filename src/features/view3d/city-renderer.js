@@ -23,7 +23,11 @@
         float k=smoothstep(3.6,6.4,px/max(.01,depth));
         if(k==0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
         vec3 q=cube.xyz*.5;
-        p.xy+=along*dim.x*q.x+outwards*dim.y*(k*(q.y+.5)-.5);
+        if(info.w==5. || info.w==6.) {
+          // Both car pieces shrink about the centre. Taper the glass towards the roof.
+          float taper=info.w==6.?mix(1.,.72,q.z+.5):mix(.92,1.,q.z+.5);
+          p.xy+=(along*dim.x*q.x+outwards*dim.y*q.y)*k*taper;
+        } else p.xy+=along*dim.x*q.x+outwards*dim.y*(k*(q.y+.5)-.5);
         p.z+=dim.z*(q.z+.5)*(info.w==3.?k:1.);
         if(cube.w<2.) n=vec3(outwards*(1.-2.*cube.w),0.);
         else if(cube.w<4.) n=vec3(along*(5.-2.*cube.w),0.);
@@ -38,7 +42,7 @@
         if(position.w>=120.){
           n=position.w==121.?normalize(vec3(n.xy*.65,1.)):vec3(0.,0.,1.);
           uv=p.xy;
-        } else if(paint.w==246.) n=vec3(0.,0.,1.);
+        } else if(paint.w==246. || paint.w==239. || (paint.w>=222. && paint.w<=224.) || paint.w==228.) n=vec3(0.,0.,1.);
         else if(paint.w==247.) n=vec3(0.,0.,-1.);
         else ao=mix(.81,1.,min(1.,info.y));
         meta=vec4(position.w,info.z,paint.w,0.);
@@ -52,7 +56,8 @@
     precision highp float;
     precision highp sampler2DArray;
     uniform sampler2DArray sheets;
-    uniform float shadow,lit;
+    uniform bool shopSigns;
+    uniform float shadow,lit,lamp;
     in vec2 uv;
     in vec3 shade,surface;
     flat in vec4 meta;
@@ -64,11 +69,119 @@
     }
     void main() {
       if(shadow>0.){color=vec4(0.,0.,0.,shadow);return;}
-      vec3 c=surface;
+      vec3 c=surface,light=shade;
       float glow=0.;
-      // Recesses belong to the building. A closed, neutral shop remains
-      // between the jambs even while business-specific details are loading.
-      if(meta.x<120. && meta.z>=246. && meta.z<=253.) {
+      // Parking and station models are opaque, including their stylised glass.
+      if(meta.x<120. && meta.z>=218. && meta.z<=229.) {
+        vec2 aa=max(fwidth(uv),vec2(.0001));
+        float x=fract(uv.x),y=fract(uv.y);
+        float edge=min(x,1.-x);
+        if(meta.z==218.) {
+          if(y<.08 || y>.92)c*=.72;
+          else if(edge>.044 && y>.32) {
+            c=vec3(.11,.15,.19)+.13*(1.-y);
+            if(y<.39 || abs(y-.5)<.013)c=vec3(.42,.49,.53);
+            if(y>.82 && y<.85 && edge>.33){c=vec3(.84,.80,.62);glow=lamp;}
+          } else if(y<.32)c=mix(c,vec3(.23,.39,.51),.64);
+        } else if(meta.z==220. || meta.z==221.) {
+          vec2 p=vec2(1.-uv.x,uv.y);
+          float ink;
+          if(meta.z==220.) {
+            float stem=abs(abs(p.x-.5)-.288);
+            float vee=abs(.36+1.52*abs(p.x-.5)-p.y)*.55;
+            ink=min(stem,p.y>.31?vee:1.);
+          } else {
+            float stem=abs(p.x-.32);
+            vec2 q=vec2(max(0.,p.x-.53),p.y-.65);
+            float bowl=abs(length(q)-.178);
+            ink=min(stem,p.x>.32?bowl:1.);
+          }
+          float a=min(.08,max(aa.x,aa.y)*.6);
+          float white=1.-smoothstep(.059-a,.059+a,max(ink,abs(p.y-.5)-.329));
+          c=mix(c,vec3(1.),white);
+          // Public signs stay legible when most residential lights are off.
+          light=mix(light,vec3(.82,.89,1.),lamp*(.58+.42*white));
+        } else if(meta.z==222.) {
+          float fade=1.-smoothstep(.12,.48,aa.x);
+          float stripe=1.-smoothstep(.012,.024+aa.x*.5,edge);
+          float stop=step(.93,uv.y)*step(uv.y,.953);
+          c=mix(c*.87,vec3(.94,.93,.84),max(stripe,stop)*fade);
+          light+=vec3(.11)*lamp*max(stripe,stop)*fade;
+        } else if(meta.z==223.) {
+          c*=1.04;
+        } else if(meta.z==224.) {
+          float stepEdge=1.-smoothstep(.06,.27,fract(uv.y*15.));
+          c=(c+.24*stepEdge)*mix(1.,.18,uv.y);
+          if(uv.y<.048)c=vec3(.99,.74,.2);
+          light+=vec3(.42,.36,.25)*lamp*(1.-uv.y);
+        } else if(meta.z==226.) {
+          glow=lamp;
+        } else if(meta.z==228.) {
+          float rib=abs(fract(uv.y+.5)-.5);
+          float seam=abs(fract(uv.y*4.+.5)-.5);
+          c=mix(c,vec3(.61,.79,.84),.42);
+          c*=1.-.55*(1.-smoothstep(.011,.026+aa.y*.5,rib))*(1.-smoothstep(.1,.45,aa.y));
+          c*=1.-.33*(1.-smoothstep(.012,.036+aa.y,seam))*(1.-smoothstep(.023,.1,aa.y));
+          c*=1.-.27*(1.-smoothstep(.018,.04+aa.x*.5,edge))*(1.-smoothstep(.1,.46,aa.x));
+          light+=vec3(.22,.24,.25)*lamp;
+        } else if(meta.z==229.) {
+          c=vec3(.10,.13,.16)*(.5+edge);
+          if(edge<.064 || y>.84)c=vec3(.68,.69,.67);
+          else if(y>.72)c=fract((x+y*.6)*9.)<.48?vec3(.99,.76,.19):vec3(.12);
+          else if(y>.31 && y<.38)c=fract(x*6.)<.5?vec3(.87,.86,.81):vec3(.78,.15,.13);
+          else if(y>.6 && abs(x-.5)<.055){c=vec3(.31,.86,.52);light+=vec3(.62)*lamp;}
+        } else {
+          bool door=meta.z==227.;
+          c=vec3(.12,.27,.34)+vec3(.23,.29,.31)*uv.y+.09*step(.69,uv.y);
+          if(door && edge>.058 && uv.y<.69) {
+            c=vec3(.29,.42,.49)+uv.y*.24;
+            if(abs(uv.y-.36)<.019)c=vec3(.86,.87,.82);
+          }
+          if(edge<.039 || abs(y-.69)<.018 || (door && abs(x-.5)<.018))c=vec3(.17,.22,.26);
+          else glow=lamp*.32;
+        }
+      // Grocery halls share the wall pass. Filter narrow seams as the view recedes.
+      } else if(meta.x<120. && meta.z>=232. && meta.z<=244.) {
+        vec2 aa=max(fwidth(uv),vec2(.0001));
+        if(meta.z<238.) {
+          float ink=texture(sheets,vec3(1.-uv,meta.z+8.)).a;
+          if(!shopSigns) ink=0.;
+          vec3 type=meta.z==234.?vec3(.8,.08,.12):meta.z==233.?vec3(1.,.85,.19):vec3(1.);
+          c=mix(c,type,ink);
+          glow=lit*ink*.68;
+        } else if(meta.z==238.) {
+          float seam=min(fract(uv.x),1.-fract(uv.x));
+          c*=1.-.19*(1.-smoothstep(.004,.012+aa.x,seam))*(1.-smoothstep(.04,.18,aa.x));
+          c*=mix(.78,1.,smoothstep(0.,.2,uv.y));
+        } else if(meta.z==239.) {
+          vec2 n=uv*vec2(8.,3.);
+          vec2 seam=abs(fract(n+.5)-.5);
+          float fade=1.-smoothstep(.17,.53,max(aa.x*8.,aa.y*3.));
+          c+=vec3(.27,.29,.28)*fade*(1.-smoothstep(.012,.05,min(seam.x,seam.y)));
+          c+=vec3(.065,.08,.095)*uv.y;
+        } else if(meta.z==240. || meta.z==241.) {
+          bool door=meta.z==241.;
+          float x=uv.x*(door?4.:1.);
+          float mullion=abs(fract(x+.5)-.5);
+          float glass=smoothstep(.018,.056,mullion)*step(.068,uv.y)*step(uv.y,.95);
+          if(abs(uv.y-.72)<.018)glass=0.;
+          vec3 pane=vec3(.20,.31,.38)+uv.y*.19+.09*step(.72,uv.y);
+          if(door && abs(uv.x-.5)<.24)pane*=.72;
+          c=mix(c,pane,glass);
+          if(door && abs(uv.y-.35)<.024)c=vec3(.89,.88,.79);
+          glow=glass*lit*.65;
+        } else if(meta.z==242.) {
+          float border=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
+          if(border>.062) {
+            c=vec3(.62,.67,.68);
+            c*=1.-.24*(1.-smoothstep(.0,.11,fract(uv.y*13.)))*(1.-smoothstep(.012,.036,aa.y));
+            if(uv.y>.66 && uv.y<.79 && abs(uv.x-.5)<.31)c=vec3(.21,.29,.34);
+          }
+        } else if(meta.z==243.) {
+          c*=1.-.19*(1.-smoothstep(.08,.14,fract(uv.x*24.)))*(1.-smoothstep(.006,.02,aa.x));
+        }
+      // Recesses keep a closed, neutral shop while business details load.
+      } else if(meta.x<120. && meta.z>=246. && meta.z<=253.) {
         float x=abs(uv.x-.5);
         if(meta.z==252. || meta.z==251.) {
           bool lobby=meta.z==251.;
@@ -142,9 +255,23 @@
         } else if(meta.x==134. && meta.z<2.) {
           if(uv.y<.09 || uv.y>.91) c=vec3(.9,.89,.83);
           else if(abs(uv.y-.50)<.13 && abs(uv.x-.50)<.22) c=vec3(.93,.92,.89);
+        } else if(meta.x==135.) {
+          float x=abs(uv.x-.5);
+          if(uv.y<.19)c*=.27;
+          if(meta.z<2.) {
+            if(uv.y>.4 && uv.y<.74 && x>.25)c=meta.z==0.?vec3(.98,.94,.78):vec3(.83,.12,.08);
+            if(uv.y>.22 && uv.y<.45 && x<.22)c=vec3(.12,.14,.16);
+          } else {
+            float r=length(vec2((x-.29)*5.,uv.y-.22));
+            if(r<.43)c=r<.21?vec3(.52):vec3(.085);
+          }
+        } else if(meta.x==136.) {
+          float x=abs(uv.x-.5);
+          if(uv.y>.09 && uv.y<.91 && x<.452 && (meta.z<2. || x>.025))
+            c=vec3(.10,.18,.23)+.14*uv.y;
         }
       }
-      color=vec4(mix(c*shade,vec3(1.,.79,.49),.91*glow),1.);
+      color=vec4(mix(c*light,vec3(1.,.79,.49),.91*glow),1.);
     }`;
 
   function cityCube() {
@@ -248,8 +375,9 @@
           if(next!==aniso){gl.texParameterf(gl.TEXTURE_2D_ARRAY,sharp.TEXTURE_MAX_ANISOTROPY_EXT,next);aniso=next;}
         }
         gl.uniform1i(loc.sheets,0);
+        gl.uniform1i(loc.shopSigns,typeof shops!=='undefined' && shops.shown());
         gl.uniform3fv(loc.sunDir,light.dir);gl.uniform3fv(loc.sunColor,light.color);gl.uniform3fv(loc.ambient,light.ambient);
-        gl.uniform1f(loc.lit,light.lit);gl.uniform1f(loc.shadow,0);
+        gl.uniform1f(loc.lit,light.lit);gl.uniform1f(loc.lamp,light.lamp);gl.uniform1f(loc.shadow,0);
         shadowPass=false;
         store.tiles.forEach(drawTile);
         if(strength) {
@@ -273,7 +401,7 @@
         map=owner;gl=g;
         if(!gl.texStorage3D)return;
         program=glProgram(gl,CITY_VERTEX,CITY_FRAGMENT,['position','info','paint','cube']);
-        ['anchor','offsets','px','sunDir','sunColor','ambient','lit','reach','shadow','sheets','fittings'].forEach(function(k){loc[k]=gl.getUniformLocation(program,k);});
+        ['anchor','offsets','px','sunDir','sunColor','ambient','lit','lamp','reach','shadow','sheets','fittings','shopSigns'].forEach(function(k){loc[k]=gl.getUniformLocation(program,k);});
         sharp=gl.getExtension('EXT_texture_filter_anisotropic');
         if(sharp)maxAniso=gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
         texture=cityMaterials.upload(gl);

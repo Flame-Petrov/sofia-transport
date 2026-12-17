@@ -104,11 +104,49 @@
         }
       }
     }
+    // Grocery signs have their own mip chains, after the 240 wall sheets.
+    // Stroke paths keep lettering identical on phones without font downloads.
+    var labels=['МАРКЕТ','LIDL','BILLA','KAUFLAND','ФАНТАСТИКО','T MARKET'];
+    var layers=240+labels.length;
+    function signs(data) {
+      // Each pair of digits is an x,y point on a 4 by 6 grid.
+      var letters={
+        A:'062046 1434', B:'06003041423303 3344453606', C:'4130100105163645',
+        D:'060020314244352606', E:'40000646 0333', F:'060040 0333', H:'0006 0343 4046',
+        I:'1030 2026 1636', K:'0006 4004 2346', L:'000646', M:'0600234046',
+        N:'06004640', O:'103041453616050110', P:'06003041423303', R:'06003041423303 2346',
+        T:'0040 2026', U:'000516364540', Ф:'2026 110204153544423111', И:'0600 064046'
+      };
+      var latin={М:'M',А:'A',Р:'P',К:'K',Е:'E',Т:'T',Н:'H',С:'C',О:'O'};
+      labels.forEach(function(text,index){
+        var start=(240+index)*8192, scale=111/(text.length*6.6-2.6);
+        function stroke(x0,y0,x1,y1) {
+          var dx=x1-x0, dy=y1-y0;
+          for(var y=Math.floor(Math.min(y0,y1)-6);y<=Math.ceil(Math.max(y0,y1)+6);y++)
+            for(var x=Math.floor(Math.min(x0,x1)-4);x<=Math.ceil(Math.max(x0,x1)+4);x++) {
+              var t=Math.min(1,Math.max(0,((x-x0)*dx+(y-y0)*dy)/(dx*dx+dy*dy)));
+              var distance=Math.hypot((x-x0-t*dx)/scale,(y-y0-t*dy)/6);
+              var value=Math.round(255*Math.max(0,Math.min(1,(.62-distance)*scale+.5)));
+              var at=start+y*128+x;
+              if(value>(data[at]>>>24))data[at]=value<<24;
+            }
+        }
+        for(var i=0;i<text.length;i++) {
+          if(text[i]===' ')continue;
+          var x=8+i*6.6*scale;
+          letters[latin[text[i]]||text[i]].split(' ').forEach(function(path){
+            for(var p=2;p<path.length;p+=2)
+              stroke(x+path[p-2]*scale,14+path[p-1]*6,x+path[p]*scale,14+path[p+1]*6);
+          });
+        }
+      });
+    }
     function sheets() {
       if(!pixels) {
-        pixels=new Uint8Array(240*8192*4);
+        pixels=new Uint8Array(layers*8192*4);
         var data=new Uint32Array(pixels.buffer);
         for(var i=0;i<120;i++){paint(data,i,true);paint(data,i,false);}
+        signs(data);
       }
       return pixels;
     }
@@ -117,8 +155,8 @@
       gl.bindTexture(target,tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
-      gl.texStorage3D(target,8,gl.RGBA8,128,64,240);
-      gl.texSubImage3D(target,0,0,0,0,128,64,240,gl.RGBA,gl.UNSIGNED_BYTE,sheets());
+      gl.texStorage3D(target,8,gl.RGBA8,128,64,layers);
+      gl.texSubImage3D(target,0,0,0,0,128,64,layers,gl.RGBA,gl.UNSIGNED_BYTE,sheets());
       gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
       gl.generateMipmap(target);
       gl.bindTexture(target,null);

@@ -12,6 +12,8 @@ import sys
 import zlib
 
 import shop_data
+import supermarkets
+import transport_sites as transport
 
 import mapbox_vector_tile
 import numpy as np
@@ -193,8 +195,11 @@ def prepare(path):
         tiles[tx,ty].append((cell,fid,g,p,typ,variant,seed,props.get('roof:shape','')))
     print('Zones',profiles,'families',[(f[0],sum(counts[i*6+j] for j in range(6))) for i,f in enumerate(FAMILIES)],flush=True)
     print('Designs used',len(counts),'of',len(FAMILIES)*6,flush=True)
-    del groups,tags,zone_tree,point_tree
-    layout,fronts=shop_data.plan(path,tiles,surfaces)
+    del groups,zone_tree,point_tree
+    layout,fronts=shop_data.plan(path,tiles,surfaces,tags)
+    supermarkets.resolve_overlaps(tiles,layout)
+    del tags
+    transport.plan(transport.read(path),tiles,layout)
     return tiles,layout,fronts
 
 
@@ -242,7 +247,18 @@ def compile_tile(tx,ty,items,layout=None,fronts=None):
         boxes.extend(struct.pack('<4h4H4B',round(x*16),round(y*16),round(z*16),round(angle*10000),
                                  round(width*100),round(depth*100),round(height*100),kind,*c,seed%256))
 
-    def wall(a,b,main,outer,slots=()):
+    def store_face(a,b,bottom,top,angle,c,flag,back=None,cols=1,rows=1):
+        # A sloping or horizontal panel can also have independent heights on its two ends.
+        l,r=bottom if isinstance(bottom,tuple) else (bottom,bottom)
+        tl,tr=top if isinstance(top,tuple) else (top,top)
+        u,v=back or (a,b)
+        first=vertex(a,l,design,0,0,angle,c,flag)
+        vertex(b,r,design,cols,0,angle,c,flag)
+        vertex(v,tr,design,cols,rows,angle,c,flag)
+        vertex(u,tl,design,0,rows,angle,c,flag)
+        indices.extend((first,first+1,first+2,first,first+2,first+3))
+
+    def wall(a,b,main,outer,slots=(),display=False,delivery=False):
         dx,dy=b[0]-a[0],b[1]-a[1]
         length=math.hypot(dx,dy)
         if length<.05:return
@@ -266,11 +282,40 @@ def compile_tile(tx,ty,items,layout=None,fronts=None):
         # 254 marks an upper storey and 255 a blank wall. A one-based bay
         # number puts the regular entrance directly below its canopy.
         flags=255 if narrow else 254 if base else bays//2+1 if main else 0
-        if not ground:
+        if transport_kind and not slots:
+            gate=outer and length>=15 and (main or transport_kind=='metro')
+            if gate:
+                # Partition the face at the doors so the front cannot fight a wall.
+                garage=transport_kind=='garage'
+                lintel=ground or eave/floors
+                half=(3.9 if garage else 3.25)/length
+                l,r=[(a[0]+dx*t,a[1]+dy*t) for t in (.5-half,.5+half)]
+                for lo,hi in ((a,l),(r,b)):
+                    face(lo,hi,0,lintel,cladding,color,max(1,round(bays*(.5-half))))
+                face(l,r,0,lintel,transport.GATE if garage else transport.PORTAL,transport.STEEL,2)
+                if floors>1:face(a,b,lintel,eave,cladding,color,bays,floors-1)
+            else:
+                face(a,b,base,eave,cladding,color,bays,floors)
+        elif store and not slots:
+            glazed=display and length>=2.4
+            start=min(eave-.65,4.35) if glazed else 0
+            if glazed:
+                face(a,b,0,start,supermarkets.GLASS,supermarkets.STEEL,min(250,max(2,round(length/1.82))))
+            face(a,b,start,eave-.52,supermarkets.PANEL,color,min(250,max(1,round(length/2.5))))
+            face(a,b,eave-.52,eave,supermarkets.SOLID,accent)
+            if delivery:
+                # Flush receiving shutters on the service side, clear of mapped shop bays.
+                for shift in (-2.45,2.45):
+                    def jamb(x):
+                        t=.5+(shift+x)/length
+                        return a[0]+t*dx+.15*nx,a[1]+t*dy+.15*ny
+                    face(jamb(-1.9),jamb(1.9),0,min(4.1,eave-.6),supermarkets.SHUTTER,supermarkets.STEEL)
+        elif not ground:
             face(a,b,base,eave,flags,color,bays,floors)
         else:
             if floors>1:
-                face(a,b,ground,eave,255 if narrow else 254,color,bays,floors-1)
+                upper=cladding if transport_kind else supermarkets.PANEL if store else 255 if narrow else 254
+                face(a,b,ground,eave,upper,color,bays,floors-1)
             if not slots:
                 face(a,b,0,ground,flags,color,bays)
             else:
@@ -279,7 +324,11 @@ def compile_tile(tx,ty,items,layout=None,fronts=None):
 
                 def pier(lo,hi):
                     span=(hi-lo)*length
-                    if span>3.1:
+                    if transport_kind and span>2:
+                        face(pt(lo),pt(hi),0,head,cladding,color,min(250,max(1,round(span/bay))))
+                    elif store and span>2:
+                        face(pt(lo),pt(hi),0,head,supermarkets.GLASS,supermarkets.STEEL,min(250,max(1,round(span/1.8))))
+                    elif span>3.1:
                         # Keep complete window bays on long unoccupied sections.
                         face(pt(lo),pt(hi),0,head,0,color,min(250,max(1,round(span/bay))))
                     elif span>.04:
@@ -314,7 +363,8 @@ def compile_tile(tx,ty,items,layout=None,fronts=None):
                                        w/spec['width'],(opening-.035)/spec['height'],terrace,fid))
                     elif use=='lobby':
                         opening=min(3.125,head)
-                        piece(center,opening-.08,w+.24,1.08,.16,0,accent if typ in (0,1,5) else course)
+                        if not store or not display:
+                            piece(center,opening-.08,w+.24,1.08,.16,0,accent if typ in (0,1,5) else course)
                     else:
                         opening=min(3.25,head)
                     if opening<head:
@@ -333,6 +383,27 @@ def compile_tile(tx,ty,items,layout=None,fronts=None):
                         vertex(l,z,design,0,1,angle,stone,flag)
                         indices.extend((first,first+1,first+2,first,first+2,first+3))
                 pier(end,1.)
+        if transport_kind:
+            if outer and length>=1:
+                garage=transport_kind=='garage'
+                piece(.5,eave-.29,length,.31,.89 if garage else .58,0,transport.SILVER if garage else transport.BLUE)
+                if garage:
+                    for level in range(1,floors):
+                        z=ground+(eave-ground)*(level-1)/(floors-1) if ground else eave*level/floors
+                        piece(.5,z-.13,length,.26,.27,0,transport.SILVER)
+                elif not slots and length>12:
+                    piece(.5,min(eave-.59,3.55),min(14,length*.72),1.72,.23,0,transport.SILVER)
+                if not slots:
+                    for j in range(1,bays,2 if garage else 3):
+                        if gate and abs(j/bays-.5)<half+.16/length:continue
+                        piece(j/bays,base,.31,.32,eave-base,0,transport.SILVER)
+            return
+        if store:
+            if outer and length>=2:
+                piece(.5,eave-.09,length,.27,.39,0,supermarkets.STEEL)
+                if not slots and not display and length>12:
+                    piece(.5,.05,length,.16,.51,0,supermarkets.ALUMINIUM)
+            return
         if narrow or not outer or length<3.8 or eave-base<2.8:return
         unit=(eave-ground)/(floors-1) if ground and floors>1 else (eave-base)/floors
         def slab(level):
@@ -388,25 +459,34 @@ def compile_tile(tx,ty,items,layout=None,fronts=None):
         lengths=[math.dist(a,b) for a,b in zip(ring,ring[1:]+ring[:1])]
         longest=lengths.index(max(lengths))
         # Two ridge vertices also give non-square detached houses a hip roof without clipping the footprint.
-        pitched=(len(ring)==4 and not g.interiors and g.equals(g.convex_hull) and min(lengths)>3.2 and
+        pitched=(not store and not transport_kind and len(ring)==4 and not g.interiors and g.equals(g.convex_hull) and min(lengths)>3.2 and
                  roof_shape!='flat' and (roof_shape in ('gabled','hipped','pyramidal') or typ in (6,19) or
                  typ in (4,7,12,13,17) and variant in (0,2,5)))
         rise=min(3.8,min(lengths)*(.19+.024*variant),.31*(height-base)) if pitched else 0
         if edges:rise=min(rise,height-4.25)
         eave=height-rise
         floors=max(1,min(250,round((eave-base)/floor)))
+        if transport_kind=='metro':floors=1
         ground=0
         if edges:
             # Keep the mapped roof height. Only drop a storey if keeping it
             # would squeeze upstairs windows into less than 2.45 metres.
             floors=min(floors,1+int((eave-4.25)/2.45))
             ground=4.25 if floors>1 else eave
+        rear=None
+        if store:
+            a,b=ring[store.edge],ring[(store.edge+1)%len(ring)]
+            rear=max((j for j,(l,r) in enumerate(zip(ring,ring[1:]+ring[:1]))
+                      if j not in edges and lengths[j]>18 and
+                      (b[0]-a[0])*(r[0]-l[0])+(b[1]-a[1])*(r[1]-l[1]) < -.85*lengths[j]*lengths[store.edge]),
+                     key=lengths.__getitem__,default=None)
         for j,(a,b) in enumerate(zip(ring,ring[1:]+ring[:1])):
-            wall(a,b,j==longest and not edges,True,edges.get(j,()))
+            wall(a,b,j==longest and not edges,True,edges.get(j,()),store and store.edge==j,j==rear)
         for hole in g.interiors:
             pts=[xy(p) for p in hole.coords]
             for a,b in zip(pts,pts[1:]):wall(a,b,False,False)
         roof=tag_roof or rgb((TERRA if pitched or typ in (4,6,19) else SLATE)[seed%6])
+        if transport_kind:roof=transport.SILVER if transport_kind=='metro' else transport.PAVING
         code=121 if pitched else 120
         if pitched:
             r=ring[longest:]+ring[:longest]
@@ -433,7 +513,14 @@ def compile_tile(tx,ty,items,layout=None,fronts=None):
                     for p in list(tri.exterior.coords)[:3]:
                         if p not in shared:shared[p]=vertex(xy(p),height,code,0,0,0,roof)
                         indices.append(shared[p])
-            if typ not in (6,18,19) and g.area*u*u>115 and not base and (height>15 or typ==11 or seed%3):
+            if transport_kind:
+                holes=[[xy(p) for p in h.coords] for h in g.interiors]
+                transport.hall(transport_kind,ring,holes,height,store_face,box,seed)
+            elif store:
+                supermarkets.frontage(store,ring,height,store_face,box)
+                holes=[[xy(p) for p in h.coords] for h in g.interiors]
+                supermarkets.roof(store,ring,holes,height,store_face,box)
+            elif typ not in (6,18,19) and g.area*u*u>115 and not base and (height>15 or typ==11 or seed%3):
                 # A lift room or screened ventilation bank, placed inside concave outlines too.
                 p=g.representative_point()
                 clear=min(2.6+.38*variant,p.distance(g.boundary)*u*.65)
@@ -461,6 +548,28 @@ def compile_tile(tx,ty,items,layout=None,fronts=None):
         x0,y0=xy(g.bounds[:2]); x1,y1=xy(g.bounds[2:])
         bounds=[min(bounds[0],math.floor((x0-6)*16)),min(bounds[1],math.floor((y0-6)*16)),
                 max(bounds[2],math.ceil((x1+6)*16)),max(bounds[3],math.ceil((y1+6)*16)),max(bounds[4],(height+4)*16)]
+        if p.get('site'):
+            if p['site']=='lot':
+                shared={}
+                for pad in surfaces(p['paving']):
+                    for tri in shapely.constrained_delaunay_triangles(pad).geoms:
+                        for pt in list(tri.exterior.coords)[:3]:
+                            if pt not in shared:
+                                shared[pt]=vertex(xy(pt),.0625,design,0,0,0,transport.PAVING,transport.ASPHALT)
+                            indices.append(shared[pt])
+                scale=u/transport.UNIT
+                runs=[(*xy((transport.X0+rx/transport.UNIT,transport.Y0+ry/transport.UNIT)),
+                       a,n,w*scale,d*scale) for rx,ry,a,n,w,d in p['rows']]
+                transport.parking_rows(runs,seed,store_face,box)
+            else:
+                transport.entrance(p['site'],x,y,p['angle'],store_face,box)
+            continue
+        transport_kind=p.get('transport')
+        if transport_kind:
+            garage=transport_kind=='garage'
+            cladding=transport.DECK if garage else transport.HALL
+            bay,floor=(5.4,3.5) if garage else (2.6,height)
+            color=transport.SILVER if garage else transport.TURQUOISE
         eave=floors=ground=0
         # Shop surrounds follow their building, independently of shop branding.
         stone=tuple(round(c*.72+62) for c in color)
@@ -474,7 +583,14 @@ def compile_tile(tx,ty,items,layout=None,fronts=None):
         elif typ in (11,12):
             course=accent
         for part_id,part in enumerate(surfaces(g)):
+            store=p.get('stores',{}).get(part_id)
+            if store:
+                original=color,course,accent
+                color,accent,_=supermarkets.palette(store)
+                course=accent
             mesh(part,layout.get((fid,part_id),{}) if layout else {})
+            if store:
+                color,course,accent=original
     finish_cell()
     width=2 if len(verts)//16<65536 else 4
     idx=np.array(indices,dtype='<u'+str(width)).tobytes()

@@ -68,6 +68,42 @@
         }
       }
     }
+    // Musagenitsa is the wide station span between two narrow track covers.
+    // Follow the surveyed eaves and leave the central ten metres free for trains.
+    function platform(a,b,opposite,endOpposite) {
+      var blue=[.08,.29,.58],white=[.98,.98,.92],glass=[.27,.46,.54];
+      function point(t,inset,z) {
+        var edge=mix(a,b,t),far=mix(opposite,endOpposite,t);
+        var p=mix(edge,far,inset/Math.hypot(far[0]-edge[0],far[1]-edge[1]));
+        p[2]+=z;
+        return p;
+      }
+      function wall(inset,z,h,color,left=.01,right=.99) {
+        quad(point(left,inset,z),point(right,inset,z),point(right,inset,h),point(left,inset,h),color);
+      }
+      function floor(l,r,color) {
+        quad(point(.01,l,.87),point(.99,l,.87),point(.99,r,.87),point(.01,r,.87),color);
+      }
+      floor(0,2.4,concrete);
+      floor(2.4,2.6,[1.,.72,.17]);
+      floor(2.6,2.8,concrete);
+      wall(2.8,0,.87,frame);
+      wall(.1,0,1.3,concrete);
+      wall(.1,1.3,3.06,glass);
+      wall(.1,3.06,3.15,frame);
+      wall(.1,3.15,3.8,[.4,.57,.65]);
+      for(var bay=1;bay<34;bay++)wall(-.04,1.3,3.8,frame,bay/34-.0008,bay/34+.0008);
+      wall(-.26,3.8,4.52,blue);
+      for(var t of [.185,.475,.76]) {
+        wall(-.38,1.46,4.46,blue,t-.014,t+.014);
+        wall(-.46,1.94,3.98,white,t-.01,t-.006);
+        wall(-.46,1.94,3.98,white,t+.006,t+.01);
+        for(var s of [-1,1]) {
+          quad(point(t+s*.01,-.46,3.98),point(t+s*.006,-.46,3.98),
+            point(t,-.46,3.06),point(t,-.46,2.42),white);
+        }
+      }
+    }
     metroRoofSections.forEach(function(rows, section) {
       var distance=0, spacing=8, ribWidth=.48;
       for(var j=1;j<rows.length;j++) {
@@ -78,6 +114,10 @@
         if (!visible.has(section+'/'+j)) continue;
         var left=ground(a.slice(0,2)), right=ground(a.slice(2));
         var endLeft=ground(b.slice(0,2)), endRight=ground(b.slice(2));
+        if(section===3){
+          platform(left,endLeft,right,endRight);
+          platform(right,endRight,left,endLeft);
+        }
         var cuts=[0,length];
         for(var bay=Math.floor(start/spacing)*spacing;bay<distance;bay+=spacing) {
           for(var edge of [bay,bay+ribWidth]) if(edge>start && edge<distance) cuts.push(edge-start);

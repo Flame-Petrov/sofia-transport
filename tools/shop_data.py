@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import osmium
 import shapely
+import supermarkets
 from shapely import wkb
 from shapely.geometry import LineString, Point, Polygon
 from shapely.strtree import STRtree
@@ -176,7 +177,7 @@ def read_osm(path):
             g = shapely.transform(g, local_array)
             pt, area, is_building = g.representative_point(), g, t.get("building") not in (None, "no")
         places.append(dict(pt=pt, area=area, model=model, level=level_of(t), building=is_building,
-                           name=t.get("name", ""), oid=oid, kind="n" if o.is_node() else "a"))
+                           name=t.get("name", ""), brand=t.get("brand", ""), oid=oid, kind="n" if o.is_node() else "a"))
     return places, roads, entries
 
 
@@ -219,7 +220,7 @@ def storefront_run(slots, length):
     return result
 
 
-def plan(path, tiles, surfaces):
+def plan(path, tiles, surfaces, tags):
     """Return a layout by (feature, polygon, edge) and independent street objects."""
     ground = []
     for _,items in sorted(tiles.items()):
@@ -425,6 +426,7 @@ def plan(path, tiles, surfaces):
                 if k in ('lobby','garage'):
                     counts[k]+=1
     print("Ground floors",len(layout),dict(counts),flush=True)
+    supermarkets.assign(ground, all_tree, layout, places, entries, tags, street_ahead)
     return layout,fronts
 
 

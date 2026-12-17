@@ -31,15 +31,19 @@
     var spans=new DataView(restore(buildings,20).buffer), vertices=restore(nv,16);
     // Find the owner of each commercial floor once, while decoding. Flag 252
     // is the solid back of an actual shop opening (not a garage or lobby).
-    var hosts=[];
+    var hosts=[],buildingCount=0;
     for(var k=0;k<buildings;k++){
+      // Freestanding parking and metro spans use the same terrain anchors
+      // and draw ranges, but have no matching basemap building or shop.
+      if(spans.getFloat64(k*20,true)<0)continue;
+      buildingCount++;
       var stop=(k+1<buildings?spans.getUint32(k*20+32,true):nv)*16;
       for(var v=spans.getUint32(k*20+12,true)*16+15;v<stop;v+=16){
         if(vertices[v]===252){hosts.push(spans.getFloat64(k*20,true),k);break;}
       }
     }
     return {key:key,origin:{x:x,y:y,unit:unit},cells:cells,spans:spans,count:buildings,
-      hosts:hosts,vertices:vertices,indices:restore(ni,width),details:restore(nb,20),width:width,
+      buildingCount:buildingCount,hosts:hosts,vertices:vertices,indices:restore(ni,width),details:restore(nb,20),width:width,
       bytes:nv*16+ni*width+nb*20,anchor:new Float32Array(4),offsets:new Float32Array(16)};
   }
 
@@ -88,6 +92,7 @@
       var id={source:sourceId,sourceLayer:'building',id:0}, flag={modelled:on};
       for(var i=0;i<t.count;i++){
         id.id=t.spans.getFloat64(i*20,true);
+        if(id.id<0)continue;
         map.setFeatureState(id,flag);
       }
     }
@@ -136,7 +141,7 @@
     function discard(t) {
       if(!paused) mark(t,false);
       gl.deleteBuffer(t.vbo);gl.deleteBuffer(t.ibo);gl.deleteBuffer(t.instances);
-      stats.bytes-=t.bytes; stats.buildings-=t.count; resident.delete(t.key); stats.evictions++;
+      stats.bytes-=t.bytes; stats.buildings-=t.buildingCount; resident.delete(t.key); stats.evictions++;
     }
     function upload(t) {
       while(stats.bytes+t.bytes>limit) {
@@ -167,7 +172,7 @@
       }
       t.indices=null; // terrain only updates vertices and instances
       t.used=last;
-      resident.set(t.key,t); stats.bytes+=t.bytes; stats.buildings+=t.count; stats.uploads++;
+      resident.set(t.key,t); stats.bytes+=t.bytes; stats.buildings+=t.buildingCount; stats.uploads++;
       if(!paused)mark(t,true);
       map.triggerRepaint();
     }
