@@ -3,13 +3,13 @@
   var flatFleet=(function(){
     const items=new Set(), sprites=new Map(), pane=map.createPane('fleetPane');
     pane.style.zIndex=580;
-    let canvas,ctx,batch,dirty=false,due=0,over=null;
+    let canvas,ctx,batch,dirty=false,due=0,over=null,drawn=null;
     function software(){
       batch=null;
       canvas?.remove();
       canvas=L.DomUtil.create('canvas','veh-dots',pane);
       ctx=canvas.getContext('2d');
-      dirty=true;
+      dirty=true;drawn=null;
     }
     function attach(g){
       if(canvas){if(!g && batch)software();return;}
@@ -54,6 +54,9 @@
     }
     function frame(ts){
       if(!canvas || !dirty || ts<due || view3d.on)return;
+      draw(ts);
+    }
+    function draw(ts){
       dirty=false;due=ts+(renderBudget.slow?66:34);
       // A small margin lets the entire overlay slide on the compositor during a pan.
       const size=map.getSize(),pad=32,w=size.x+2*pad,h=size.y+2*pad;
@@ -63,6 +66,7 @@
         canvas.style.width=w+'px';canvas.style.height=h+'px';
       }
       L.DomUtil.setPosition(canvas,map.containerPointToLayerPoint([-pad,-pad]));
+      drawn={origin:map.getPixelOrigin(),zoom:map.getZoom()};
       if(batch)batch.begin(w,h);
       else {ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);}
       const dim=map.getContainer().classList.contains('rt-dim') ? .35 : 1;
@@ -92,6 +96,15 @@
       if(hit && name==='click'){hit.fire('click',{latlng:hit.getLatLng()});return true;}
       return false;
     }
+    // The picture's sprites are placed against the layer origin of its draw. When the viewport resets the origin
+    // (end of a pan, each zoom step, Follow's rebase), shift the canvas by the same amount in that task, or one frame
+    // shows every icon and number off by the whole pan. A new zoom cannot be shifted, so it is drawn at once.
+    map.on('originreset',()=>{
+      if(!canvas || !drawn || view3d.on)return;
+      if(drawn.zoom!==map.getZoom()){draw(performance.now());return;}
+      const o=map.getPixelOrigin(), p=canvas.screenPoint, dx=drawn.origin.x-o.x, dy=drawn.origin.y-o.y;
+      if(dx || dy){L.DomUtil.setPosition(canvas,L.point(p.x+dx,p.y+dy));drawn.origin=o;}
+    });
     map.on('zoom resize moveend viewreset',()=>{dirty=true;due=0;});
     map.on('move',()=>{
       if(!canvas?.screenPoint)return;

@@ -53,6 +53,24 @@ python tests/frame-profile-browser.py
 
 The smoothness check also drags the map to end Follow, switches the followed bus, wheel-zooms while following and toggles 3D and back while following. `tests/follow-camera.test.cjs` covers the jump offset, the refresh and settle cadence, the cull pad, the clock and the render-budget hold.
 
+## Vehicle icons on pan and zoom (2026-12-17)
+
+In 2D, the vehicle icons and line numbers jumped for one frame at the end of a drag and appeared in another place. Every viewport pixel-origin reset caused the jump: `moveend`, each zoom step and Follow's `rebase()`. The fleet canvas in [dot-canvas.js](../src/features/vehicles/dot-canvas.js) is positioned in layer coordinates against the origin of its last draw. `layout(true)` in [viewport.js](../src/shared/map/viewport.js) moved the origin, and the redraw came only with the next `motionFrame`. In that frame every sprite was offset by the whole pan since the last reset.
+
+- `layout(true)` fires `originreset` after the DOM items update, in the same task.
+- `flatFleet` remembers the origin and zoom of its last draw. When the zoom is unchanged it moves the canvas by the origin difference, an O(1) transform change with no redraw. When the zoom has changed it draws at once.
+
+`tests/fleet-pan-browser.py OUT [--old]` reads every displayed frame and compares the canvas's real on-screen position (`getBoundingClientRect`) with the camera's move since the last picture. It covers mouse drags with parked and moving buses, a wheel zoom and Follow through a rebase. Screenshots 02 and 03 pan with the fleet's frame loop paused. The release before the fix leaves the icons behind, and the fix keeps them on their vehicles.
+
+| 1280 × 800, 60 fixture buses | Before (`--old`) | After |
+| --- | ---: | ---: |
+| Drags, parked buses: frames off / largest offset | 2 / 409 px | 0 |
+| Drags, moving buses | 1 / 461 px | 0 |
+| Wheel zoom: frames at the old zoom | 24 of 109 | 0 |
+| Follow with a rebase | 1 / 279 px | 0 |
+
+`tests/follow-smooth-browser.py` passed with the fix in 2 of the 4 full runs that finished (a fifth gave no result). In the first two runs the panel-fold glide took one 34.5 px step, two frames of motion in one, against a 30 px limit. In the later runs and four timing probes it stayed at 17.6–19.7 px, and without the fix it stayed at 18 px in all four. Repeat the check on a physical device before treating it as noise.
+
 ## Verification
 
 Run the build and Node suite as described in [the roadmap](../AGENTS.md). Use the Playwright Python environment from [feature tests](feature-tests.md) in the repository directory.
@@ -62,6 +80,7 @@ python tests/frame-profile-browser.py --baseline
 python tests/frame-profile-browser.py
 python tests/frame-profile-browser.py --cpu
 python tests/rendering-browser.py
+python tests/fleet-pan-browser.py "../debug images/fleet-pan"
 python tests/view3d-close-failure-browser.py "../debug images/one-map-close"
 python tests/location-browser.py "../debug images/one-map-location"
 python tests/stop-card-fit-browser.py "../debug images/single-stop"

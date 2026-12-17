@@ -40,6 +40,12 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 <!-- AGENT-HANDOFF:START -->
 
+**2026-12-17 — [Vehicle icons on pan and zoom](docs/single-map.md#vehicle-icons-on-pan-and-zoom-2026-12-17).** Rebuilt 114, pushed to main. In 2D, vehicle icons and numbers no longer jump to another place for one frame when a drag ends, on wheel zoom or on Follow's rebase.
+
+- `viewport.js`: `layout(true)` fires `originreset` in the same task. `dot-canvas.js`: `flatFleet` remembers the origin and zoom of its last draw. It moves the canvas by the origin difference, or draws at once after a zoom change.
+- New `tests/fleet-pan-browser.py` measures the canvas's real on-screen offset per displayed frame. Before: 409–461 px stale frames after drags, 24 old-zoom frames during a wheel zoom, and 279 px on a Follow rebase. After: 0. Both builds and 154 Node tests passed. Screenshots: `debug images/2026-12-17-fleet-pan-flicker/`.
+- `tests/follow-smooth-browser.py` passed in 2 of the 4 runs that finished. In the first two runs the panel-fold step was 34.5 px against a 30 px limit. Later runs and four probes gave 17.6–19.7 px, and without the fix it was 18 px. Next: repeat it, then drag and zoom on a physical phone.
+
 **2026-12-15 — [Shop fronts in 3D](docs/3d-shops.md).** Rebuilt 114, pushed to main. 20,659 shop, café, office and service fronts on the ground-floor walls, from the 35 Astra models (77 GLBs in `models/shops/`, four coplanar defects fixed in the workspace's `reference/poi-catalog/build_shop_models.py` first).
 
 - New `tools/shop_data.py` → `shop-tiles.js` (168 tiles, 225 KB), `shops.js` (instanced layer, near/far versions, terraces, 180k/90k triangle budget, frustum fence), switch **Shop fronts** (`sofia_3d_shops`, shown only with buildings on). The layer goes before the first label layer, so POI icons and names stay on top. `build.py` embeds models and tiles in the numbered release (+1 MB) and writes `tiles/shops/14/` for the hosted page. HUD pass `shops` (index 8; `MAPLIBRE` is now 9).

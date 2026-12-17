@@ -13,12 +13,14 @@
     let origin,shift=L.point(0,0), base, pending=false, syncing=false, dragging=false, animating=false;
     let gl=null, imageDraw=null, slid=false, pressed=false, wheelAt=-Infinity;
     function topLeft() { return L.project(center,z).subtract(size.divideBy(2)); }
+    // A reset moves the layer origin under everything in the overlay pane. DOM items update here, and 'originreset'
+    // lets the fleet canvas follow in the same task, so no frame shows a picture placed for the old origin.
     function layout(reset) {
       const current=topLeft();
       if(reset) origin=current;
       shift=origin.subtract(current);
       L.DomUtil.setPosition(overlays,shift);
-      if(reset) for(const item of items) item.update();
+      if(reset) {for(const item of items) item.update();m.fire('originreset');}
       if(imageDraw) imageDraw();
     }
     // Move MapLibre to the viewport's camera and draw it now. jumpTo alone draws at the next animation frame, which
