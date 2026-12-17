@@ -29,6 +29,12 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 ## Current roadmap and handoff
 
+**2026-12-17 — [Stable shop detail on mobile](docs/3d-shops.md#tests).** GitHub Pages release from `release-shop-stability-114` on top of `a2825aa`.
+
+- In Detailed 3D with Shop fronts on, a half-pixel pan at hospital 1576901142 used to switch both blue clinics repeatedly. `shops.js` now measures continuous camera distance and remembers each front's detail level across small reversals. It can keep drawing an available model while the other downloads. Tree behaviour and triangle budgets are unchanged.
+- In the 390 × 844 phone simulation with local vector tiles and the live feed disabled, four alternating camera positions kept the detailed models and ten stationary redraws matched. Compare the workspace screenshots in `debug images/static-city/flicker-before` and `flicker-after`. Check for residual flicker on physical phones, including idle views and Follow.
+- All 159 Node tests passed, including four added cases in `tests/shops.test.cjs`. Build, output check, launcher byte comparison and the hosted Chrome shop fixture passed. The desktop rotation test on Vitosha Boulevard recorded 16.7 ms median frame intervals with shops on and off.
+
 **2026-12-17 — [Integrated street-level shops](docs/3d-shops.md).** GitHub Pages release from `release-static-city-114` on top of 3659481. Open Detailed 3D at Lyulin (23.260928, 42.715286) with Shop fronts on. The bank, middle shop and pharmacy now share a lintel. See `debug images/static-city/shop-comparison.html` in the workspace.
 
 - Always generate both sets of tiles together with `tools/prepare_city.py` and the same OSM extract. `shop_data.py` reserves entrances first. The [city compiler](docs/3d-building-textures.md) cuts 20,692 commercial openings into walls. 71 standalone objects remain independent. Storefronts share their host's elevation and use neutral glazed backs when hidden. The hosted manifests include cache versions. The numbered page is now 38.5 MB.

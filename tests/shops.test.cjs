@@ -14,6 +14,85 @@ const unpack = key => { const b = zlib.gunzipSync(Buffer.from(table[key], 'base6
 const manifest = JSON.parse(readFileSync(path.join(site, 'models/shops/manifest.json'), 'utf8'));
 const meshOf = name => shops.meshOf(new Uint8Array(readFileSync(path.join(site, 'models/shops', name + '.glb'))));
 
+function clinics(count) {
+  const tile = shops.decode(unpack('9252/6039'), 9252, 6039);
+  const start = tile.owner.indexOf(1576901142);
+  assert.ok(start >= 0);
+  const t = Object.fromEntries(Object.entries(tile).map(([k, v]) => [k, v.slice(start, start + count)]));
+  assert.ok(t.owner.every(id => id === 1576901142) && t.model.every(m => shops.models[m] === 'clinic'));
+  return t;
+}
+
+function clinicFiles() {
+  const files = {};
+  for (const name of ['clinic.lod0.glb', 'clinic.lod1.glb']) {
+    files[name] = readFileSync(path.join(site, 'models/shops', name)).toString('base64');
+  }
+  return files;
+}
+
+test('phone clinic corner: half-pixel pans keep both detailed fronts and move the eye by centimetres', () => {
+  shops.useFiles(clinicFiles());
+  const tile = clinics(2);
+  const map = {getPitch: () => 60, getBearing: () => -152.6660057300922, getZoom: () => 18.8};
+  const focal = 844 * 1.5, x = context.mercatorX(23.307661414146423);
+  let prev;
+  for (const step of [0, 1, 0, 1]) {
+    const lat = 42.68550936305977 + step * .06296 / 111195;
+    const y = context.mercatorY(lat), unit = 1 / (2 * Math.PI * 6371008.8 * Math.cos(lat * Math.PI / 180));
+    const eye = shops.cameraEye(map, x, y, unit, focal, {});
+    if (prev) {
+      const metres = Math.hypot((eye.x - prev.x) / unit, (eye.y - prev.y) / unit, eye.height - prev.height);
+      assert.ok(metres > .062 && metres < .064, String(metres));
+    }
+    const rows = shops.rows([tile], {x, y, unit}, eye, focal, 90000);
+    assert.equal(rows.view.near, 2);
+    assert.equal(rows.groups[0].name, 'clinic.lod0');
+    prev = eye;
+  }
+});
+
+test('detail survives zoom jitter and budget fallback separately for two shops in the same building', () => {
+  shops.useFiles(clinicFiles());
+  const t = clinics(2), origin = {x: 0, y: 0, unit: 1};
+  t.y.fill(0);
+  function draw(a, b, budget = 90000) {
+    // At focal length 1000 a 4.5 m reference front projects to a or b CSS pixels.
+    t.x.set([4500 / a, 4500 / b]);
+    return shops.rows([t], origin, {...origin, height: 0}, 1000, budget);
+  }
+  assert.equal(draw(33, 29).view.near, 1);
+  const reversed = draw(27, 31);
+  assert.equal(reversed.view.near, 1);
+  assert.equal(reversed.groups[0].name, 'clinic.lod1');
+  assert.equal(draw(29, 30, 120).view.far, 2);
+  assert.equal(draw(29, 30).view.near, 1);
+  assert.equal(draw(25, 30).view.near, 0);
+  assert.equal(draw(31, 31).view.near, 0);
+  assert.equal(draw(33, 33).view.near, 2);
+  assert.equal(draw(4.7, 4.4).view.far, 1);
+  assert.equal(draw(4.7, 4.7).view.far, 1);
+  assert.equal(draw(5.1, 5.1).view.far, 2);
+});
+
+test('a newly decoded fallback mesh must fit the remaining triangle budget', () => {
+  shops.useFiles(clinicFiles());
+  const t = clinics(1), origin = {x: t.x[0], y: t.y[0], unit: 1};
+  assert.equal(shops.rows([t], origin, {...origin, height: 90}, 1000, 10).view.triangles, 0);
+});
+
+test('zooming out keeps an already loaded near mesh visible while its far GLB downloads', () => {
+  const pending = app(['features/view3d/shops'], {TextDecoder, atob, fetch: () => new Promise(() => {})}).shops;
+  pending.useFiles({...clinicFiles(), 'clinic.lod1.glb': 'models/shops/clinic.lod1.glb'});
+  const t = clinics(1), origin = {x: t.x[0], y: t.y[0], unit: 1};
+  const draw = (height, budget) => pending.rows([t], origin, {...origin, height}, 1000, budget).view;
+  assert.equal(draw(90, 90000).near, 1);
+  const waiting = draw(220, 90000);
+  assert.equal(waiting.waiting, 1);
+  assert.equal(waiting.near, 1);
+  assert.equal(draw(220, 100).triangles, 0);
+});
+
 test('the model list matches tools/shop_data.py and the manifest', () => {
   const tool = readFileSync(path.join(site, 'tools/shop_data.py'), 'utf8');
   const listed = JSON.parse(tool.match(/MODELS = (\[[^\]]*\])/)[1].replace(/'/g, '"'));

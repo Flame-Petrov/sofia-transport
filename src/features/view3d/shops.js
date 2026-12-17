@@ -15,7 +15,9 @@
     var files = /*{{shop-models}}*/ {};
     var MIN_ZOOM = 15;     // MapLibre zoom (16 on the flat map)
     var FRONT_M = 4.5;     // a front's height, for its size on screen
-    var NEAR_PX = 36, FAR_PX = 5;   // near version while the front is taller than NEAR_PX, far one down to FAR_PX
+    // CSS pixels. A receding shop keeps its current model until it clears the lower threshold.
+    var NEAR_PX = 32, KEEP_NEAR_PX = 26, FAR_PX = 5, KEEP_FAR_PX = 4.5;
+    var HIDDEN = 0, FAR = 1, NEAR = 2;
     var ROW = 7;           // instance floats: x, y, z (metres from the origin), cos and sin of the heading, width and height scales
     var FENCE = 1.25, REACH_M = 13, TOP_M = 7;   // the fence round the screen, a model's reach from its anchor, and its top
     var VERTEX = 10;       // mesh floats: position, normal, colour, role (0 plain, 1 glass, 2 lit sign)
@@ -38,7 +40,8 @@
       var view = new DataView(buffer), n = view.getUint32(0, true);
       if (buffer.byteLength !== 4 + n * 18) throw new Error('Bad shop tile');
       var t = { x: new Float64Array(n), y: new Float64Array(n), heading: new Float32Array(n), model: new Uint8Array(n),
-        scale: new Float32Array(n), vertical: new Float32Array(n), owner: new Float64Array(n), terrace: new Uint8Array(n) }, s = 1 / 16384;
+        scale: new Float32Array(n), vertical: new Float32Array(n), owner: new Float64Array(n), terrace: new Uint8Array(n),
+        detail: new Uint8Array(n) }, s = 1 / 16384;
       for (var i = 0; i < n; i++) {
         var o = 4 + i * 18;
         t.x[i] = (tx + view.getUint16(o, true) / 65536) * s; t.y[i] = (ty + view.getUint16(o + 2, true) / 65536) * s;
@@ -114,22 +117,39 @@
     function triangles(name) { var m = meshes[name]; return m ? m.length / VERTEX / 3 : 0; }
 
     // ---- instance rows ----
+    // Use the continuous camera position. The tree layer rounds its own eye to a grid
+    // tens of metres across, which can flip a whole row of shops on a subpixel pan.
+    function cameraEye(map, cx, cy, unit, focal, out) {
+      var pitch = map.getPitch() * Math.PI / 180, bearing = map.getBearing() * Math.PI / 180;
+      var distance = focal / (512 * Math.pow(2, map.getZoom())), offset = distance * Math.sin(pitch);
+      out.x = cx - offset * Math.sin(bearing);
+      out.y = cy + offset * Math.cos(bearing);
+      out.height = distance * Math.cos(pitch) / unit;
+      out.unit = unit;
+      return out;
+    }
+
     // Fronts by distance from the camera: near ones take their near version (and terrace where there is room), farther
-    // ones the far version, until `budget` triangles are spent or fronts are under FAR_PX. `fence` (planes in Mercator
+    // ones the far version, until `budget` triangles are spent or fronts are too small. `fence` (planes in Mercator
     // units) leaves out fronts wholly off screen first. Returns { data, groups: [{ name, first, count }], view }.
-    var order = new Float64Array(0), refs = new Int32Array(0), slots = new Int16Array(0);
+    var order = new Float64Array(0), refs = new Int32Array(0);
     function rows(list, origin, eye, focal, budget, fence, lift) {
-      var total = 0, i, k, f, n = 0;
+      var total = 0, i, k, n = 0;
       list.forEach(function (t) { total += t.x.length; });
-      if (order.length < total) { order = new Float64Array(total + 1024); refs = new Int32Array((total + 1024) * 2); slots = new Int16Array(total + 1024); }
+      if (order.length < total) { order = new Float64Array(total + 1024); refs = new Int32Array((total + 1024) * 2); }
       var nearD = FRONT_M * focal / NEAR_PX, farD = FRONT_M * focal / FAR_PX, per = 1 / eye.unit, up = eye.height * eye.height;
+      var keepNearD = FRONT_M * focal / KEEP_NEAR_PX, keepFarD = FRONT_M * focal / KEEP_FAR_PX;
       var u = origin.unit, reach = REACH_M * u, top = TOP_M * u, culled = 0;
       for (k = 0; k < list.length; k++) {
         var t = list[k];
         for (i = 0; i < t.x.length; i++) {
           var dx = (t.x[i] - eye.x) * per, dy = (t.y[i] - eye.y) * per, d = Math.sqrt(dx * dx + dy * dy + up);
-          if (d > farD) continue;
+          // History belongs to the decoded record, even when sorting changes or several
+          // businesses share a building. Loading a GLB or hitting the budget cannot reset it.
+          var previous = t.detail[i];
+          if (d > (previous === HIDDEN ? farD : keepFarD)) { t.detail[i] = HIDDEN; continue; }
           if (fence && !frustum.classify(fence, t.x[i] - reach, t.y[i] - reach, 0, t.x[i] + reach, t.y[i] + reach, lift ? 3000 * u : top)) { culled++; continue; }
+          t.detail[i] = d <= (previous === NEAR ? keepNearD : nearD) ? NEAR : FAR;
           order[n] = d; refs[n * 2] = k; refs[n * 2 + 1] = i; n++;
         }
       }
@@ -147,13 +167,25 @@
       for (var r = 0; r < n; r++) {
         var at = idx[r], tk = refs[at * 2], ti = refs[at * 2 + 1], tt = list[tk], model = MODELS[tt.model[ti]];
         if (!model) continue;
-        var d2 = dist[at], lod = d2 < nearD ? 'lod0' : 'lod1', name = model + '.' + lod;
-        if (!mesh(name)) { waiting++; if (lod === 'lod0') { lod = 'lod1'; name = model + '.lod1'; if (!mesh(name)) continue; } else continue; }
-        var cost = triangles(name), withTerrace = lod === 'lod0' && tt.terrace[ti] && TERRACES[model] && mesh(model + '.terrace');
+        var lod = tt.detail[ti] === NEAR ? 'lod0' : 'lod1', name = model + '.' + lod;
+        if (!mesh(name)) {
+          waiting++;
+          // Keep the loaded version visible during a handover in either direction.
+          // Only request the expensive mesh when the front is actually close.
+          if (lod === 'lod1' && !meshes[model + '.lod0']) continue;
+          lod = lod === 'lod0' ? 'lod1' : 'lod0';
+          name = model + '.' + lod;
+          if (!mesh(name)) continue;
+        }
+        var cost = triangles(name), withTerrace = tt.detail[ti] === NEAR && lod === 'lod0' && tt.terrace[ti] && TERRACES[model] && mesh(model + '.terrace');
         if (withTerrace) cost += triangles(model + '.terrace');
         if (spent + cost > budget) {
-          if (lod === 'lod0' && spent + triangles(model + '.lod1') <= budget && mesh(model + '.lod1')) { lod = 'lod1'; name = model + '.lod1'; cost = triangles(name); withTerrace = false; }
-          else break;
+          if (lod !== 'lod0') break;
+          lod = 'lod1'; name = model + '.lod1'; withTerrace = false;
+          // Embedded models decode synchronously on first use. Check cost after decoding.
+          if (!mesh(name)) continue;
+          cost = triangles(name);
+          if (spent + cost > budget) break;
         }
         spent += cost;
         if (lod === 'lod0') near++; else far++;
@@ -231,10 +263,11 @@
         render: function (gl, matrix) {
           if (!shown || map.getZoom() < MIN_ZOOM) return;
           var center = map.transform && map.transform.center || map.getCenter(), lat = center.lat, now = performance.now();
-          var cx = (180 + center.lng) / 360, cy = (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))) / 360;
+          var cx = mercatorX(center.lng), cy = mercatorY(lat);
           var unit = 1 / (2 * Math.PI * MERCATOR_EARTH_RADIUS_M * Math.cos(lat * Math.PI / 180));
-          if (!origin || Math.hypot(cx - origin.x, cy - origin.y) > 0.0004) {
-            origin = new maplibregl.MercatorCoordinate(cx, cy, 0); origin.unit = origin.meterInMercatorCoordinateUnits(); dirty = true;
+          var rebase = !origin || Math.hypot(cx - origin.x, cy - origin.y) > 0.0004;
+          if (rebase) {
+            origin = new maplibregl.MercatorCoordinate(cx, cy, 0); origin.unit = origin.meterInMercatorCoordinateUnits();
           }
           var terrain = map.getTerrain(), top = (terrain ? 3000 : TOP_M) * origin.unit;
           var culling = frustum.enabled() && !!frustum.planes(matrix, 1, screen) && !!frustum.planes(matrix, FENCE, fence);
@@ -257,11 +290,10 @@
           }
           picked.length = count;
           var h = map.getCanvas().clientHeight || 600, fov = map.transform && map.transform.fov || 36.87, focal = h / 2 / Math.tan(fov * Math.PI / 360);
-          var eye = trees.eye(map, Object.assign(new maplibregl.MercatorCoordinate(cx, cy, 0), {}));
-          eyeNow.x = eye.x; eyeNow.y = eye.y; eyeNow.height = eye.height; eyeNow.unit = unit;
-          var key2 = sig + '|' + eye.x + '|' + eye.y + '|' + eye.height + '|' + focal.toFixed(0) + '|' + !!terrain + '|' + loadedCount + '|' + culling;
+          cameraEye(map, cx, cy, unit, focal, eyeNow);
+          var key2 = sig + '|' + eyeNow.x + '|' + eyeNow.y + '|' + eyeNow.height + '|' + focal.toFixed(0) + '|' + !!terrain + '|' + loadedCount + '|' + culling;
           var outside = culling && !frustum.covers(builtFence, screen, 0, top);
-          if (hostsAtBuild !== hostVersion || ((key2 !== builtKey || outside || dirty) && now - lastBuild > 150)) {
+          if (rebase || hostsAtBuild !== hostVersion || ((key2 !== builtKey || outside || dirty) && now - lastBuild > 150)) {
             hostsAtBuild = hostVersion;
             var lift = terrain ? function (x, y) { return map.queryTerrainElevation(new maplibregl.MercatorCoordinate(x, y).toLngLat()) || 0; } : null;
             var made = rows(picked, origin, eyeNow, focal, budget, culling ? fence : null, lift);
@@ -307,7 +339,7 @@
     }
 
     return {
-      models: MODELS, minZoom: MIN_ZOOM, layer: layer, decode: decode, meshOf: meshOf, rows: rows,
+      models: MODELS, minZoom: MIN_ZOOM, layer: layer, decode: decode, meshOf: meshOf, rows: rows, cameraEye: cameraEye,
       setHosts: setHosts,
       setShown: function (value) { shown = !!value; }, shown: function () { return shown; },
       // Tests: the model files as the numbered release embeds them ({ 'cafe.lod0.glb': base64, … }).
