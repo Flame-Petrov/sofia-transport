@@ -6,7 +6,6 @@ basemap and the live feed (network needed); --fixture uses the offline fixture s
 """
 import argparse, json, statistics
 from pathlib import Path
-from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 from browser_support import launch, newest_release, route_fixture_tiles, serve
 
@@ -28,6 +27,8 @@ size = {'width': 390, 'height': 844} if args.phone else {'width': 1280, 'height'
 style = {'version': 8, 'glyphs': 'ofm://fixture.example/fonts/{fontstack}/{range}.pbf',
     'sources': {'street': {'type': 'vector', 'minzoom': 0, 'maxzoom': 14, 'tiles': ['ofm://fixture.example/14mock/{z}/{x}/{y}.pbf']}},
     'layers': [{'id': 'background', 'type': 'background', 'paint': {'background-color': '#e9ebe6'}},
+        # Keep a visible vector layer in 2D before the building extrusions turn on.
+        {'id': 'road_minor', 'type': 'line', 'source': 'street', 'source-layer': 'transportation'},
         {'id': 'blocks', 'type': 'fill-extrusion', 'source': 'street', 'source-layer': 'building', 'filter': ['!', ['has', 'hide_3d']],
          'paint': {'fill-extrusion-height': ['get', 'render_height']}}]}
 
@@ -35,25 +36,28 @@ server, base = serve(root)
 html = (newest_release() if args.standalone else root / 'index.html').read_text(encoding='utf-8')
 html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
 start = '  // ---------- Start ----------'
-html = html.replace(start, 'window.qaMode=()=>mapMode; window.qaFlat=map; window.qaShops=shops;\n' + start)
+html = html.replace(start, ('showReload=()=>{};' if args.fixture else '')+'window.qaMode=()=>mapMode; window.qaFlat=map; window.qaShops=shops;\n' + start)
 report = {'errors': []}
 
 
 def open_page(browser, query='', storage=None):
     ctx = browser.new_context(viewport=size, device_scale_factor=3 if args.phone else 1, has_touch=args.phone, is_mobile=args.phone)
+    ctx.add_init_script("localStorage.setItem('sofia_3d_help_seen','1')")
     if storage:
         ctx.add_init_script('(' + json.dumps(storage) + ').forEach(([k, v]) => localStorage.setItem(k, v))')
     page = ctx.new_page()
     page.on('pageerror', lambda e: report['errors'].append(str(e)))
     page.on('console', lambda m: report['errors'].append(m.text) if m.type == 'error' and 'api/v1' not in m.text and '503' not in m.text
             and 'Failed to load resource' not in m.text else None)
-    page.route(lambda u: urlsplit(u).path == '/' and urlsplit(u).port == server.server_port, lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
+    page.route(lambda url: url.split('?')[0] == base + '/', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
     page.set_default_timeout(30000)
     if args.fixture:
         page.route('https://tiles.openfreemap.org/styles/liberty', lambda r: r.fulfill(json=style))
         route_fixture_tiles(page)
     page.goto(base + '/?' + query, wait_until='domcontentloaded', timeout=90000)
-    page.wait_for_function('window.qaMode && qaMode() === "vector map"', timeout=60000)
+    page.wait_for_function('window.qaMode',timeout=20000)
+    print('Fixture map ready' if args.fixture else 'Map ready',page.evaluate('qaMode()'),flush=True)
+    page.wait_for_function('qaMode() === "vector map"', timeout=60000)
     page.evaluate('qaFlat.setView([42.6925,23.3193],17,{animate:false})')
     page.evaluate('document.querySelector(".leaflet-control-3d a").click()')
     page.wait_for_function('window.qaMap && qaMap.getLayer("v3-shops")', timeout=60000)
@@ -64,11 +68,11 @@ def open_page(browser, query='', storage=None):
 
 def settle(page, ms=3000):
     page.wait_for_function('qaShops.stats().loading === 0', timeout=30000)
-    try:
-        page.wait_for_function('qaMap.loaded() && qaMap.areTilesLoaded()', timeout=20000)
-    except Exception:
-        pass
+    if args.fixture:
+        page.wait_for_function('qaMap.areTilesLoaded()', timeout=20000)
     page.wait_for_timeout(ms)
+    assert not report['errors'],report['errors']
+    assert page.evaluate('qaShops.stats().failures===0'), 'shop tile failure'
 
 
 def look(page, cam):

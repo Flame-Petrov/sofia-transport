@@ -1,8 +1,7 @@
-// Export the app's house vertex streams and one 32 px bay of the façade style behind each catalog material.
+// Export the legacy sample vertex streams and one 32 px bay of the façade style behind each catalog material.
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const source = path.join(__dirname, '../src/features/view3d');
 const origin = {x: 0.012345, y: 0.023456, unit: 1e-7};
 const context = vm.createContext({
   ImageData: class { constructor(w,h) { this.width = w; this.height = h; this.data = new Uint8ClampedArray(w*h*4); } },
@@ -11,8 +10,8 @@ const context = vm.createContext({
     meterInMercatorCoordinateUnits: () => origin.unit
   }) } }
 });
-vm.runInContext(fs.readFileSync(path.join(source,'bulgarian-houses.js'),'utf8'),context);
-vm.runInContext(fs.readFileSync(path.join(source,'facade-styles.js'),'utf8'),context);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'catalog-shapes.cjs'),'utf8'),context);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'catalog-materials.cjs'),'utf8'),context);
 const textures = {};
 const map = {getTerrain: () => false};
 const models = [];

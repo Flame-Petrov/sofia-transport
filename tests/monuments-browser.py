@@ -58,7 +58,7 @@ with sync_playwright() as pw:
         page.evaluate('document.querySelector(".leaflet-control-3d a").click()')
         page.wait_for_function('window.qaMap && qaMap.getLayer("v3-trees")', timeout=30000)
         page.evaluate('''() => { document.querySelector("#v3Help button")?.click();
-            document.querySelector("#v3Textures").click(); document.querySelector("#v3Trees").click(); }''')
+            document.querySelector("#v3BuildLevel [data-level=detailed]").click(); document.querySelector("#v3Trees").click(); }''')
         page.add_style_tag(content='#map ~ *, .leaflet-control-container, .maplibregl-control-container { visibility: hidden !important; }')
         for name, lng, lat, zoom, pitch, bearing in CAMERAS:
             page.evaluate('c => qaMap.jumpTo({center:[c[0],c[1]], zoom:c[2], pitch:c[3], bearing:c[4]})', [lng, lat, zoom, pitch, bearing])

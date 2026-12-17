@@ -217,7 +217,7 @@ CULL_STATS = """() => {
 }"""
 
 OPEN_3D = """() => { document.querySelector("#v3Help button")?.click();
-  document.querySelector("#v3Textures").click(); document.querySelector("#v3HouseDesigns").click(); }"""
+  document.querySelector("#v3BuildLevel [data-level=detailed]").click(); }"""
 
 
 def open_page(browser, variant):

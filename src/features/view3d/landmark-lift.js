@@ -2,7 +2,7 @@
   // models stand (MapLibre zoom 12 up to where the buildings stand), a model under the mouse rises off the ground and
   // spins, and lands again facing the way it is mapped when the mouse leaves. On a touch screen a tap does the same,
   // and a second tap (on it, another model or the empty map) lands it. A small card above the model names it and
-  // says a sentence or two about it (landmark-info.js). The fixed-model layer in bulgarian-houses.js draws each moving
+  // says a sentence or two about it (landmark-info.js). The fixed-model layer in fixed-models.js draws each moving
   // model with its own turn and rise (poses()); landmarks.js reports the layer's projection, used here for picking.
   // See docs/3d-landmark-lift.md.
   var landmarkLift = (function () {

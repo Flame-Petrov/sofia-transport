@@ -38,9 +38,8 @@ with sync_playwright() as pw:
             html = artifact.read_text(encoding='utf-8')
         if mode=='before': html=html.replace('m3 = new maplibregl.Map','m3 = window.qaMap = new maplibregl.Map')
         html=html.replace('m3=vectorMap;','m3=window.qaMap=vectorMap;')
-        html=html.replace('gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);','window.qaHouseBytes+=data.byteLength; gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);')
-        # Houses now write only the changed buildings into their buffer.
-        sync = 'gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, data);'
+        sync = ('gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);' if mode=='before' else
+                'gl.bufferData(target,data,gl.STATIC_DRAW);')
         html=html.replace(sync,'window.qaHouseBytes+=data.byteLength; '+sync)
         start = '  // ---------- Start ----------'
         controls = """
@@ -116,7 +115,7 @@ with sync_playwright() as pw:
             page.evaluate('qaFlat.setView([42.698,23.322],17,{animate:false});qaBus(42.698,23.322)')
             page.evaluate('document.querySelector(".leaflet-control-3d a").click()')
             page.wait_for_function('window.qaMap && qaMap.getLayer("v3-models")',timeout=30000)
-            page.evaluate('document.querySelector("#v3Help button").click(); document.querySelector("#v3HouseDesigns").click()')
+            page.evaluate('document.querySelector("#v3Help button").click(); document.querySelector("#v3BuildLevel [data-level=detailed],#v3HouseDesigns").click()')
             page.wait_for_timeout(2100)
             page.evaluate('qaMap.jumpTo({center:[23.322,42.698],zoom:16.3,pitch:55});qaBus(42.698,23.322)')
             page.wait_for_function('window.qaHouseBytes > 0 && qaState().model',timeout=30000)
@@ -134,7 +133,7 @@ with sync_playwright() as pw:
             if mode != 'before':
                 assert sample['uploaded'] == 0, sample
                 # Moving far enough to change the visible set must submit fresh geometry.
-                page.evaluate('qaMap.jumpTo({center:[23.328,42.698]})')
+                page.evaluate('qaMap.jumpTo({center:[23.260,42.715]})')
                 page.wait_for_function(f'qaHouseBytes > {sample["initial"]}',timeout=20000)
                 page.evaluate('qaMap.jumpTo({center:[23.322,42.698]})')
                 page.wait_for_function('qaState().model')
@@ -159,10 +158,12 @@ with sync_playwright() as pw:
             print(mode, sample, 'models', models, 'tile requests', tiles, 'page errors', errors, flush=True)
             assert not errors,errors
             if mode == 'after':
-                assert models == ['/models/bus.glb'] and tiles > 0
+                assert [m for m in models if not m.startswith('/models/shops/')] == ['/models/bus.glb']
+                assert any(m.startswith('/models/shops/') for m in models)
+                assert any(m.startswith('/tiles/city/') for m in requests)
             if mode=='standalone': assert not requests
         except Exception:
-            print('FAILED',mode,errors,page.evaluate('({title:document.title,state:window.qaState?.(),bytes:window.qaHouseBytes,body:document.body.innerText.slice(0,350)})'),flush=True)
+            print('FAILED',mode,errors,ascii(page.evaluate('({title:document.title,state:window.qaState?.(),bytes:window.qaHouseBytes,body:document.body.innerText.slice(0,350)})')),flush=True)
             raise
         finally:
             ctx.close()

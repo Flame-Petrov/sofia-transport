@@ -124,8 +124,8 @@ with sync_playwright() as pw:
 
     def hud():
         text = page.evaluate('document.querySelector(".d3hud pre").textContent')
-        passes = {m[1]: (int(m[2]), m[3]) for m in re.finditer(r'^(facades|houses|landmarks|metro-roofs|roads|trees|vehicles|shadows|maplibre)\s+(\d+)\s+(\S+)', text, re.M)}
-        cpu = {m[1].strip(): int(m[2]) for m in re.finditer(r'^(advanceVehicles|buildVeh \+ setData|number overlay|building query|building rebuild)\s+\S+\s+(\d+)', text, re.M)}
+        passes = {m[1]: (int(m[2]), m[3]) for m in re.finditer(r'^(architecture|fittings|landmarks|metro-roofs|roads|trees|vehicles|shadows|maplibre)\s+(\d+)\s+(\S+)', text, re.M)}
+        cpu = {m[1].strip(): int(m[2]) for m in re.finditer(r'^(advanceVehicles|buildVeh \+ setData|number overlay|city decode|city upload)\s+\S+\s+(\d+)', text, re.M)}
         caches = re.search(r'custom layers (\d+)', text)
         return text, passes, cpu, int(caches[1])
 
@@ -134,7 +134,7 @@ with sync_playwright() as pw:
     shoot('hud-all-on')
     assert re.search(r'FPS \d', text) and 'WebGL' in text and 'landmark layers 1' in text, text
     assert live == page.evaluate(LIFE)['custom'], (live, page.evaluate(LIFE))
-    for p in ('facades', 'houses', 'landmarks', 'roads', 'trees', 'vehicles', 'shadows', 'maplibre'):
+    for p in ('architecture', 'landmarks', 'roads', 'trees', 'vehicles', 'shadows', 'maplibre'):
         assert passes[p][0] > 0, (p, passes)
 
     def box(key):
@@ -144,25 +144,25 @@ with sync_playwright() as pw:
         page.evaluate(f'b => {{ const box = {box(label)}; if (box.checked !== b) box.click(); }}', on)
         page.wait_for_timeout(1200)
 
-    for label, pass_names in [('Textured walls', ['facades']), ('House models', ['houses']), ('Landmarks & metro roofs', ['landmarks']),
+    for label, pass_names in [('City models', ['architecture']), ('Architectural details', ['fittings']), ('Landmarks & metro roofs', ['landmarks']),
                               ('Custom roads', ['roads']), ('Trees', ['trees']), ('3D vehicle models', ['vehicles'])]:
-        marks = lambda: [int(x) for x in re.search(r'walled (\d+) · modelled (\d+)', hud()[0]).groups()]
+        marks = lambda: [int(x) for x in re.search(r'modelled (\d+)', hud()[0]).groups()]
         before = marks()
         switch(label, False)
         text, passes, cpu, _ = hud()
         for p in pass_names:
             assert passes[p][0] == 0, (label, p, passes)
         # a layer that stops drawing gives its buildings their extrusion back, and marks them again when it resumes
-        if label in ('Textured walls', 'House models'):
-            i = 0 if label == 'Textured walls' else 1
+        if label == 'City models':
+            i = 0
             off = marks()
             print(f'{label}: marked {before[i]} -> off {off[i]}', flush=True)
             assert before[i] > 0 and off[i] == 0, (label, before, off)
         print(f'off: {label} -> ' + ', '.join(f'{k} {v[0]}' for k, v in passes.items()), flush=True)
-        if label == 'Textured walls':
+        if label == 'City models':
             shoot('walls-off')
         switch(label, True)
-        if label in ('Textured walls', 'House models'):
+        if label == 'City models':
             page.wait_for_timeout(1000)
             again = marks()
             assert again[i] > 0, (label, again)
@@ -210,7 +210,7 @@ with sync_playwright() as pw:
     page.wait_for_timeout(800)
     m = re.search(r'façade anisotropy (\S+) / max (\d+)', hud()[0])
     print('anisotropy default ->', m and m.group(0))
-    if m: assert m[1] == str(min(16, int(m[2]))), m.group(0)   # desktop default: up to 16
+    if m: assert m[1] == str(min(4, int(m[2]))), m.group(0)   # desktop default: up to 4
 
     # Shift+D: off resets the switches, on again shows the HUD
     switch('Trees', False)

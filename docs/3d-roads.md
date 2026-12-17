@@ -48,7 +48,7 @@ Trams: while the meshes cover the view, `refreshRails` in `view.js` builds the r
 
 The layer is a 2D custom layer placed before the first building extrusion. MapLibre gives it a read-only depth test at its place in the style, so opaque layers above it still cover it, and buildings, ground shadows, route lines, stops, vehicles and labels draw over it unchanged. Colours come from a material table in the shader, multiplied by the same day and night grade the basemap colours get (`daylight.state()`), so the roads darken with the map. Kerb faces are lit by the sun's direction.
 
-Vertex positions are whole steps from the tile's origin. The origin is multiplied by the map matrix in double precision on the CPU and the steps by a scaled matrix in the shader, the method `solid-facades.js` uses, so there is no jitter at close zoom.
+Vertex positions are whole steps from the tile's origin. The origin is multiplied by the map matrix in double precision on the CPU and the steps by a scaled matrix in the shader, the method `city-renderer.js` uses, so there is no jitter at close zoom.
 
 ## Tile format
 

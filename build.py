@@ -3,6 +3,7 @@
 import argparse
 import base64
 import gzip
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -38,6 +39,9 @@ def render(standalone):
     def hosted_tile(relative, data):
         """The hosted page fetches each prepared tile from its own file when it is first needed."""
         tiles[SITE / relative] = data
+        # City shells and their shop placements must agree across browser caches.
+        if relative.startswith(("tiles/city/", "tiles/shops/")):
+            return relative + "?v=" + hashlib.sha256(data).hexdigest()[:12]
         return relative
 
     def include(match):
@@ -61,6 +65,11 @@ def render(standalone):
                 manifest = {key: hosted_tile(f"tiles/roads/15/{key}.bin.gz", base64.b64decode(value.removeprefix("-")))
                             for key, value in entries.items()}
             return tile_table_js(head, "sofiaRoadTiles", manifest, compact=True)
+        if path.name == "city-tiles.js" and not standalone:
+            head, entries = split_tile_table(content, "sofiaCityTiles")
+            manifest = {key: hosted_tile(f"tiles/city/14/{key}.bin.gz", base64.b64decode(value))
+                        for key, value in entries.items()}
+            return tile_table_js(head, "sofiaCityTiles", manifest, compact=True)
         if path.name == "shop-tiles.js" and not standalone:
             head, entries = split_tile_table(content, "sofiaShopTiles")
             manifest = {key: hosted_tile(f"tiles/shops/14/{key}.bin.gz", base64.b64decode(value))

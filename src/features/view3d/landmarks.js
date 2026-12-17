@@ -641,7 +641,7 @@
       return data;
     }
 
-    // The source the fixed-model layer in bulgarian-houses.js draws: which sites are in view, and their vertices.
+    // The source the fixed-model layer in fixed-models.js draws: which sites are in view, and their vertices.
     // A site with `z` (small monuments) waits for that MapLibre zoom; the others show from minZoom.
     function visible(bounds, zoom) {
       var seen = new Set(), west = bounds.getWest(), east = bounds.getEast(), south = bounds.getSouth(), north = bounds.getNorth();

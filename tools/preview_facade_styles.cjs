@@ -8,7 +8,7 @@ const zlib = require('node:zlib');
 const context = vm.createContext({
   ImageData: class { constructor(w, h) { this.width = w; this.height = h; this.data = new Uint8ClampedArray(w * h * 4); } }
 });
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/features/view3d/facade-styles.js'), 'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(__dirname, 'catalog-materials.cjs'), 'utf8'), context);
 const { styles, images } = context.facadeStyles;
 
 const BAYS = 5, FLOORS = 5, CELL = 64, GAP = 16, TINTS = 4;

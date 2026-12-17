@@ -16,23 +16,35 @@
     var MIN_ZOOM = 15;     // MapLibre zoom (16 on the flat map)
     var FRONT_M = 4.5;     // a front's height, for its size on screen
     var NEAR_PX = 36, FAR_PX = 5;   // near version while the front is taller than NEAR_PX, far one down to FAR_PX
-    var ROW = 6;           // instance floats: x, y, z (metres from the origin), cos and sin of the heading, width scale
+    var ROW = 7;           // instance floats: x, y, z (metres from the origin), cos and sin of the heading, width and height scales
     var FENCE = 1.25, REACH_M = 13, TOP_M = 7;   // the fence round the screen, a model's reach from its anchor, and its top
     var VERTEX = 10;       // mesh floats: position, normal, colour, role (0 plain, 1 glass, 2 lit sign)
     var table = typeof sofiaShopTiles === 'object' && sofiaShopTiles ? sofiaShopTiles : {};
     var shown = true;
+    // The tile store publishes only uploaded buildings with recessed shop bays.
+    // In Simple mode, or on a failed city request, fronts stay on the extrusion.
+    var hosts = new Map(), hostVersion = 0;
+    function setHosts(ids,heights,on) {
+      for(var i=0;i<ids.length;i+=2) {
+        if(on)hosts.set(ids[i],heights?heights[ids[i+1]]/16:0);
+        else hosts.delete(ids[i]);
+      }
+      if(ids.length)hostVersion++;
+    }
 
     // ---- the tile store: all of Sofia's fronts are some 20,000 rows, so decoded tiles are kept ----
     var tiles = new Map(), loading = 0, failures = 0, changed = null, loadedCount = 0;
     function decode(buffer, tx, ty) {
       var view = new DataView(buffer), n = view.getUint32(0, true);
-      if (buffer.byteLength !== 4 + n * 10) throw new Error('Bad shop tile');
+      if (buffer.byteLength !== 4 + n * 18) throw new Error('Bad shop tile');
       var t = { x: new Float64Array(n), y: new Float64Array(n), heading: new Float32Array(n), model: new Uint8Array(n),
-        scale: new Float32Array(n), terrace: new Uint8Array(n) }, s = 1 / 16384;
+        scale: new Float32Array(n), vertical: new Float32Array(n), owner: new Float64Array(n), terrace: new Uint8Array(n) }, s = 1 / 16384;
       for (var i = 0; i < n; i++) {
-        var o = 4 + i * 10;
+        var o = 4 + i * 18;
         t.x[i] = (tx + view.getUint16(o, true) / 65536) * s; t.y[i] = (ty + view.getUint16(o + 2, true) / 65536) * s;
         t.heading[i] = view.getUint16(o + 4, true) / 65536 * 2 * Math.PI; t.model[i] = view.getUint8(o + 6);
+        t.vertical[i] = view.getUint8(o + 9) / 200;
+        t.owner[i] = view.getFloat64(o + 10, true);
         t.scale[i] = 0.75 + view.getUint8(o + 7) / 400; t.terrace[i] = view.getUint8(o + 8) & 1;
       }
       return t;
@@ -154,9 +166,13 @@
       groups.forEach(function (g) {
         for (var q = 0; q < g.items.length; q++) {
           var a = g.items[q], tt = list[refs[a * 2]], ti = refs[a * 2 + 1], h = tt.heading[ti];
-          data[o] = (tt.x[ti] - origin.x) / u; data[o + 1] = (tt.y[ti] - origin.y) / u;
-          data[o + 2] = lift ? lift(tt.x[ti], tt.y[ti]) : 0;
-          data[o + 3] = Math.cos(h); data[o + 4] = Math.sin(h); data[o + 5] = tt.scale[ti];
+          var id=tt.owner[ti], fitted=hosts.has(id), furniture=g.name.endsWith('.terrace');
+          var nx=Math.cos(h), ny=Math.sin(h), inset=fitted && !furniture ? .30 : 0;
+          data[o] = (tt.x[ti] - origin.x) / u - inset*nx;
+          data[o + 1] = (tt.y[ti] - origin.y) / u - inset*ny;
+          data[o + 2] = fitted ? hosts.get(id) : lift ? lift(tt.x[ti],tt.y[ti]) : 0;
+          data[o + 3] = nx; data[o + 4] = ny; data[o + 5] = tt.scale[ti];
+          data[o + 6] = furniture ? 1 : tt.vertical[ti];
           o += ROW;
         }
         g.items = null;
@@ -169,6 +185,7 @@
     var lastView = null;
     function layer(options) {
       var map, program, meshBuffers = {}, rowBuffer, loc = {}, instanced, origin = null, groups = [], attribs = [], dirty = true, lastBuild = 0;
+      var hostsAtBuild = -1;
       var budget = (options && options.budget) || 180000, picked = [], eyeNow = {}, builtKey = '', builtFence = null;
       var screen = new Float64Array(24), fence = new Float64Array(24), anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);
       function poke() { dirty = true; if (map) map.triggerRepaint(); }
@@ -178,19 +195,33 @@
           map = owner; changed = poke;
           instanced = glInstancing(gl);
           program = glProgram(gl, [
-            'attribute vec3 pos, nrm, col; attribute float role; attribute vec3 place, turn;',
+            'attribute vec3 pos, nrm, col; attribute float role; attribute vec3 place; attribute vec4 turn;',
             'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, sunColor, ambient; uniform float lamp;',
-            'varying vec3 tint;',
+            'varying mediump vec3 tint, pane;',
             'void main(){',
-            // turn: the outward normal (east/south plane) and the width scale. +X runs to the right of someone facing the front.
+            // turn: the outward normal (east/south plane) and the width and height scales. +X runs to the right of someone facing the front.
             '  vec2 n = turn.xy, r = vec2(n.y, -n.x);',
-            '  vec3 world = vec3(place.xy + r * (pos.x * turn.z) + n * pos.z, place.z + pos.y);',
+            '  vec3 world = vec3(place.xy + r * (pos.x * turn.z) + n * pos.z, place.z + pos.y * turn.w);',
             '  gl_Position = anchor + offsets * vec4(world, 0.0);',
-            '  vec3 facing = vec3(r * nrm.x + n * nrm.z, nrm.y);',
-            '  vec3 lit = col * (ambient + sunColor * max(dot(facing, sunDir), 0.0));',
+            '  vec3 facing = vec3(r * (nrm.x / turn.z) + n * nrm.z, nrm.y / turn.w);',
+            '  vec3 lit = col * (ambient + sunColor * max(dot(normalize(facing), sunDir), 0.0));',
             '  float glass = step(0.5, role) * step(role, 1.5), sign = step(1.5, role);',
+            '  pane = vec3(pos.xy * turn.zw, glass);',
             '  tint = lit * (1.0 - 0.35 * lamp * glass) + lamp * (glass * vec3(0.95, 0.76, 0.46) * 0.8 + sign * col * 0.95); }'
-          ].join('\n'), 'precision mediump float; varying vec3 tint; void main(){ gl_FragColor = vec4(tint, 1.0); }');
+          ].join('\n'), [
+            'precision mediump float; varying mediump vec3 tint, pane;',
+            'void main(){',
+            '  vec3 c=tint;',
+            // Light from the sky above the street, with a darker interior below.
+            '  if(pane.z>.5){',
+            '    float sky=smoothstep(1.35,1.52,pane.y+.065*pane.x);',
+            '    float high=smoothstep(0.,2.85,pane.y);',
+            '    c*=.77+.22*high+.16*sky;',
+            '    c+=vec3(.035,.045,.053)*sky;',
+            '  }',
+            '  gl_FragColor=vec4(c,1.);',
+            '}'
+          ].join('\n'));
           ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'lamp'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
           ['pos', 'nrm', 'col', 'role', 'place', 'turn'].forEach(function (k) { loc[k] = gl.getAttribLocation(program, k); });
           attribs = [loc.pos, loc.nrm, loc.col, loc.role, loc.place, loc.turn];
@@ -230,7 +261,8 @@
           eyeNow.x = eye.x; eyeNow.y = eye.y; eyeNow.height = eye.height; eyeNow.unit = unit;
           var key2 = sig + '|' + eye.x + '|' + eye.y + '|' + eye.height + '|' + focal.toFixed(0) + '|' + !!terrain + '|' + loadedCount + '|' + culling;
           var outside = culling && !frustum.covers(builtFence, screen, 0, top);
-          if ((key2 !== builtKey || outside || dirty) && now - lastBuild > 150) {
+          if (hostsAtBuild !== hostVersion || ((key2 !== builtKey || outside || dirty) && now - lastBuild > 150)) {
+            hostsAtBuild = hostVersion;
             var lift = terrain ? function (x, y) { return map.queryTerrainElevation(new maplibregl.MercatorCoordinate(x, y).toLngLat()) || 0; } : null;
             var made = rows(picked, origin, eyeNow, focal, budget, culling ? fence : null, lift);
             groups = made.groups; lastView = made.view;
@@ -255,7 +287,7 @@
             if (!buffer) { buffer = meshBuffers[g.name] = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, m, gl.STATIC_DRAW); }
             gl.bindBuffer(gl.ARRAY_BUFFER, rowBuffer);
             gl.vertexAttribPointer(loc.place, 3, gl.FLOAT, false, ROW * 4, g.first * ROW * 4);
-            gl.vertexAttribPointer(loc.turn, 3, gl.FLOAT, false, ROW * 4, g.first * ROW * 4 + 12);
+            gl.vertexAttribPointer(loc.turn, 4, gl.FLOAT, false, ROW * 4, g.first * ROW * 4 + 12);
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, VERTEX * 4, 0); gl.vertexAttribPointer(loc.nrm, 3, gl.FLOAT, false, VERTEX * 4, 12);
             gl.vertexAttribPointer(loc.col, 3, gl.FLOAT, false, VERTEX * 4, 24); gl.vertexAttribPointer(loc.role, 1, gl.FLOAT, false, VERTEX * 4, 36);
@@ -276,6 +308,7 @@
 
     return {
       models: MODELS, minZoom: MIN_ZOOM, layer: layer, decode: decode, meshOf: meshOf, rows: rows,
+      setHosts: setHosts,
       setShown: function (value) { shown = !!value; }, shown: function () { return shown; },
       // Tests: the model files as the numbered release embeds them ({ 'cafe.lod0.glb': base64, … }).
       useFiles: function (embedded) { files = embedded; meshes = {}; },

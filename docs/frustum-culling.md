@@ -18,10 +18,9 @@ Measured on 2026-11-27 (desktop Chrome on an Intel UHD GPU, 1280 × 800, fixture
 
 | Layer | Source | What is tested | When |
 | --- | --- | --- | --- |
-| Textured walls | `solid-facades.js` | each building's box | every frame, against a fence 15 % wider than the screen; worked out again when the screen leaves it or the buildings change |
-| House designs | `bulgarian-houses.js` | each house's box | as the walls |
-| Landmarks and monuments | `bulgarian-houses.js` (fixed models from `landmarks.js`) | each site's box (from its uploaded vertices) | as the walls; a lifted model (`landmark-lift.js`) is cut out of the ranges and drawn on its own as before |
-| Metro roofs | `bulgarian-houses.js` (`metro-canopies.js`) | the whole upload as one box | as the walls |
+| City shells and fittings | `city-renderer.js` | conservative box per compiled cell, extended for shadows | 4% wider fence each frame, coalescing adjacent runs. A separate 35% wider fence guides tile prefetch |
+| Landmarks and monuments | `fixed-models.js` (fixed models from `landmarks.js`) | each site's box (from its uploaded vertices) | using the shared pieces fence; a lifted model (`landmark-lift.js`) is cut out of the ranges and drawn on its own as before |
+| Metro roofs | `fixed-models.js` (`metro-canopies.js`) | the whole upload as one box | using the shared pieces fence |
 | Trees | `trees.js` | each tree (0.7 of its height to each side, 1.1 of it up), whole 450 m cells first | when the instance rows are built, against a fence 20 % wider than the screen; the rows are built again when the screen leaves the fence (as well as when the camera moves on, as before) |
 | Vehicle models | `vehicle-models.js` | a sphere round each vehicle: the farthest vertex of its mesh, plus both bellows of an articulated tram, plus the shadow | every frame, against the screen itself |
 | Roads and tracks | `road-layer.js` | each tile's corners | every frame (since 2026-11-12, unchanged) |
@@ -32,16 +31,17 @@ Measured on 2026-11-27 (desktop Chrome on an Intel UHD GPU, 1280 × 800, fixture
 
 ### Few, long draw ranges
 
-Every range is one draw for the driver. On Windows, ANGLE on Direct3D 11 replays a multi-draw one range at a time, and at the zoomed-out camera the walls first came to 2,866 ranges, which made the frame slower than drawing everything. Two rules keep the ranges few:
+The [prebuilt city](3d-building-textures.md) packs models in 8 × 8 cells within a tile. Adjacent visible cells share draw ranges, separately for shell indices and fitting instances. Cell bounds include the whole model even when it crosses a tile border.
 
-- `buildingBuffer` (`building-view.js`) writes buildings in Z order of their first corner on a 32 m grid (`zOrder()`, `nearbyFirst()`), so neighbours sit next to each other in the buffer and the buildings in view form a few long runs. Each building keeps its box for the culler, and the buffer has a `version()` that changes whenever a building is written, blanked or the buffer rewritten.
+For fixed models, the shared frustum helper limits the number of draws.
+
 - `pieces()` merges ranges across their smallest gaps down to 48 with multi-draw (`MAX_RANGES`) and 24 without (`MAX_DRAWS`). A few hidden buildings cost less than more draws. Two shown pieces with only blanked gaps between them always share a range.
 
 ### Switching it off
 
 `?cull=0` in the address switches culling off, to compare. In code, `frustum.setEnabled(false)` does the same at run time: the building layers draw their whole buffers again from the next frame and the trees rebuild their rows. Nothing is saved.
 
-## Measured
+## Historical measurements
 
 ![GPU time and vertices per frame, before and with frustum culling](frustum-culling.svg)
 

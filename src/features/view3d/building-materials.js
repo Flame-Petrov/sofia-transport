@@ -59,11 +59,8 @@
       return { data: original.d.slice(0) };
     }
 
-    // The wall and house layers mark the buildings they draw (feature-state, building-view.js buildingMarks): a
-    // building with textured walls keeps only its roof cap here (base raised to the roof), and a footprint a house
-    // model replaces has no extrusion at all. Unmarked buildings, and every building without textured walls, stay
-    // whole boxes, so a building the walls have not reached yet never shows hollow.
-    var MODELLED = ['boolean', ['feature-state', 'modelled'], false], WALLED = ['boolean', ['feature-state', 'walled'], false], ROOF_LIP_M = 0.6;
+    // Keep the prepared extrusion until the full city model owns the ID.
+    var MODELLED = ['boolean', ['feature-state', 'modelled'], false];
     function eachZoomOutput(expr, fn) {   // an expression's outputs, or each stop's when it is a zoom curve
       if (Array.isArray(expr) && /^interpolate/.test(expr[0]) && Array.isArray(expr[2]) && expr[2][0] === 'zoom') {
         var curve = expr.slice(0, 3);
@@ -83,13 +80,8 @@
       if (base === undefined) base = 0;
       // Legacy style functions cannot be wrapped: those buildings simply stay whole.
       if (typeof height === 'object' && !Array.isArray(height) || typeof base === 'object' && !Array.isArray(base)) return false;
-      var flatHeight = height;
       paint['fill-extrusion-height'] = eachZoomOutput(height, function (h) { return ['case', MODELLED, 0, h]; });
-      // The roof stays where it was. The walls of a walled building shrink to a band ROOF_LIP_M deep under it: the
-      // textured walls draw over that band (polygon offset), and it fills the hairline cracks where they meet the roof.
-      paint['fill-extrusion-base'] = Array.isArray(height) && /^(interpolate|step)/.test(height[0])
-        ? eachZoomOutput(base, function (b) { return ['case', MODELLED, 0, b]; })   // a zoom curve cannot nest in a case
-        : eachZoomOutput(base, function (b) { return ['case', MODELLED, 0, WALLED, ['max', b, ['-', flatHeight, ROOF_LIP_M]], b]; });
+      paint['fill-extrusion-base'] = eachZoomOutput(base, function (b) { return ['case', MODELLED, 0, b]; });
       return true;
     }
 
@@ -109,10 +101,10 @@
       copy.source = sourceId;
       copy.filter = landmarks.filter(copy.filter);   // landmark and mall models replace these buildings
       copy.paint = copy.paint || {};
-      markedExtrusion(copy.paint);
+      copy.metadata.v3City = markedExtrusion(copy.paint);
       map3.addLayer(copy, layer.id);
-      map3.addLayer(debug3d.tag(bulgarianHouseLayer(copy.id, sourceId, metroCanopies), debug3d.P.METRO), layer.id);
-      var models = debug3d.tag(bulgarianHouseLayer(copy.id, sourceId, landmarks), debug3d.P.LANDMARKS);
+      map3.addLayer(debug3d.tag(fixedModelLayer(copy.id, metroCanopies), debug3d.P.METRO), layer.id);
+      var models = debug3d.tag(fixedModelLayer(copy.id, landmarks), debug3d.P.LANDMARKS);
       map3.addLayer(models, layer.id);
       if (!landmarkLayers.has(map3)) landmarkLayers.set(map3, []);
       landmarkLayers.get(map3).push(models);
@@ -152,26 +144,20 @@
         map3.setLayoutProperty(material, 'visibility', visibility);
         var wanted = landmarks.filter(layer.filter);
         if (JSON.stringify(map3.getFilter(material)) !== JSON.stringify(wanted)) map3.setFilter(material, wanted);
-        var textured = enabled || houses;
+        // Older style functions cannot be wrapped in feature-state expressions.
+        // Leave those extrusions intact to avoid drawing two surfaces on the same wall.
+        var textured = (enabled || houses) && map3.getLayer(material).metadata.v3City;
         map3.setPaintProperty(material, 'fill-extrusion-opacity', !extrusionsShown ? 0 : textured ? 1 : VIEW3D_BUILDING_OPACITY);
         map3.setPaintProperty(material, 'fill-extrusion-color', enabled ? ROOF_COLOR : houses ? '#a89d8e' : layer.paint['fill-extrusion-color']);
         var facade = material + '-facades';
         if (textured && !map3.getLayer(facade)) {
-          var walls = debug3d.tag(solidFacadeLayer(material, 'v3-material-' + layer.source, enabled), debug3d.P.FACADES);
+          var walls = debug3d.tag(cityLayer(material, 'v3-material-' + layer.source), debug3d.P.FACADES);
           if (!facadeLayers.has(map3)) facadeLayers.set(map3, new Map());
           facadeLayers.get(map3).set(facade, walls);   // first: a layer whose onAdd throws is still in the style
-          try { map3.addLayer(walls, layer.id); } catch (e) { reportAppError('Adding the textured walls', e); }
-        } else if (textured) {
-          facadeLayers.get(map3).get(facade).setClassified(enabled);
-        } else if (map3.getLayer(facade)) {
+          try { map3.addLayer(walls, layer.id); } catch (e) { reportAppError('Adding the 3D city', e); }
+        } else if (!textured && map3.getLayer(facade)) {
           map3.removeLayer(facade);
           facadeLayers.get(map3).delete(facade);
-        }
-        if (houses && !map3.getLayer(material + '-houses')) {
-          try { map3.addLayer(debug3d.tag(bulgarianHouseLayer(material, 'v3-material-' + layer.source), debug3d.P.HOUSES), layer.id); }
-          catch (e) { reportAppError('Adding the house models', e); }
-        } else if (!houses && map3.getLayer(material + '-houses')) {
-          map3.removeLayer(material + '-houses');
         }
         map3.setPaintProperty(layer.id, 'fill-extrusion-opacity', 0);
       });
@@ -183,8 +169,7 @@
       facadeLayers.delete(map3);
       styleHidden.delete(map3);
     }
-    // The 3D debug HUD (debug-hud.js): hides the building extrusions (opacity 0 skips their draw) while the
-    // textured walls, house models and their feature queries keep working. Applied on the next apply().
+    // The 3D debug HUD (debug-hud.js): hides the building extrusions (opacity 0 skips their draw) while the city layer keeps drawing. Applied on the next apply().
     function setExtrusionsShown(on) { extrusionsShown = !!on; }
     function landmarkLayerCount(map3) { return (landmarkLayers.get(map3) || []).length; }
     return { apply: apply, release: release, setExtrusionsShown: setExtrusionsShown, landmarkLayerCount: landmarkLayerCount };

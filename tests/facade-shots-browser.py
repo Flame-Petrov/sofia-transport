@@ -10,8 +10,8 @@ from browser_support import launch, newest_release, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
-parser.add_argument('--houses', action='store_true', help='Also enable the house designs switch')
-parser.add_argument('--plain', action='store_true', help='Enable only the house designs switch')
+parser.add_argument('--houses', action='store_true', help='Capture detailed city (legacy flag)')
+parser.add_argument('--plain', action='store_true', help='Use simple extrusions')
 parser.add_argument('--standalone', action='store_true', help='Use the numbered release instead of index.html')
 parser.add_argument('--page', type=Path, help='Another built page, such as an older release, for before and after shots')
 args = parser.parse_args()
@@ -59,8 +59,7 @@ with sync_playwright() as pw:
     page.evaluate('document.querySelector(".leaflet-control-3d a").click()')
     page.wait_for_function('window.qaMap && qaMap.getLayer("v3-models")', timeout=60000)
     page.evaluate('''(o) => { document.querySelector("#v3Help button")?.click();
-        if (!o.plain) document.querySelector("#v3Textures").click();
-        if (o.houses || o.plain) document.querySelector("#v3HouseDesigns").click(); }''', {'houses': args.houses, 'plain': args.plain})
+        document.querySelector('#v3BuildLevel [data-level='+(o.plain?'simple':'detailed')+']').click(); }''', {'plain': args.plain})
     page.add_style_tag(content='#map ~ *, .leaflet-control-container, .maplibregl-control-container { visibility: hidden !important; }')
     for name, lng, lat, zoom, pitch, bearing in CAMERAS:
         page.evaluate('c => qaMap.jumpTo({center:[c[0],c[1]], zoom:c[2], pitch:c[3], bearing:c[4]})', [lng, lat, zoom, pitch, bearing])
@@ -74,7 +73,7 @@ with sync_playwright() as pw:
     left = page.evaluate('[...qaArrays.values()]')
     print('texture arrays after closing 3D:', left)
     if not args.plain:
-        assert len(arrays) >= 1, arrays
+        assert len(arrays) == 1 and arrays[0]['d'] == 240, arrays
     assert not left, left
     assert not errors, errors
     browser.close()

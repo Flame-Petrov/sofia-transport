@@ -30,7 +30,11 @@ test('every shop tile decodes inside its tile with a known model, a heading and 
       assert.ok(t.x[i] >= tx * s && t.x[i] < (tx + 1) * s && t.y[i] >= ty * s && t.y[i] < (ty + 1) * s, key);
       assert.ok(t.model[i] < shops.models.length, key);
       assert.ok(t.heading[i] >= 0 && t.heading[i] < 2 * Math.PI + 1e-6);
-      assert.ok(t.scale[i] >= 0.75 && t.scale[i] <= 1.01, 'scale ' + t.scale[i]);
+      assert.ok(t.scale[i] >= 0.75 && t.scale[i] <= 1.30, 'scale ' + t.scale[i]);
+      assert.ok(t.vertical[i]>.65 && t.vertical[i]<1.25);
+      assert.ok(Number.isSafeInteger(t.owner[i]));
+      const kind=manifest.find(m=>m.id===shops.models[t.model[i]]);
+      assert.equal(t.owner[i]===0,kind.placement==='standalone');
       per[t.model[i]]++;
     }
     total += t.x.length;
@@ -60,6 +64,53 @@ test('every model file decodes into finite triangles within its budget, standing
   }
 });
 
+test('every attached business fits a distinct recessed opening of its own building', () => {
+  const {decodeCityTile}=app(['features/view3d/city-tiles-store']);
+  const city=JSON.parse(readFileSync(path.join(site,'src/features/view3d/city-tiles.js'),'utf8')
+    .split('var sofiaCityTiles = ')[1].trim().slice(0,-1));
+  const hosts=new Map();
+  for(const [key,packed] of Object.entries(city)){
+    const b=gunzip(packed), t=decodeCityTile(b,key), verts=new Int16Array(t.vertices.buffer);
+    for(let i=0;i<t.hosts.length;i+=2){
+      const id=t.hosts[i], k=t.hosts[i+1], bays=[];
+      const start=t.spans.getUint32(k*20+12,true);
+      const end=k+1<t.count?t.spans.getUint32(k*20+32,true):verts.length/8;
+      for(let j=start;j<end;j++){
+        if(t.vertices[j*16+15]!==252) continue;
+        const o=j*8, dx=(verts[o+8]-verts[o])/16, dy=(verts[o+9]-verts[o+1])/16;
+        const w=Math.hypot(dx,dy), u=t.origin.unit;
+        const x=t.origin.x+((verts[o]+verts[o+8])/32+.5*dy/w)*u;
+        const y=t.origin.y+((verts[o+1]+verts[o+9])/32-.5*dx/w)*u;
+        bays.push({x,y,w,u,height:verts[o+18]/16});
+        j+=3;
+      }
+      assert.ok(bays.length>0);
+      hosts.set(id,bays);
+    }
+  }
+  const lyulin=[];
+  for(const key of Object.keys(table)){
+    const t=shops.decode(unpack(key), ...key.split('/').map(Number));
+    for(let i=0;i<t.model.length;i++){
+      const id=t.owner[i];
+      if(!id)continue;
+      const bays=hosts.get(id), model=shops.models[t.model[i]];
+      assert.ok(bays,'no host '+id);
+      const j=bays.findIndex(b=>Math.hypot(t.x[i]-b.x,t.y[i]-b.y)<.105*b.u);
+      assert.ok(j>=0,'unmatched '+id+' '+model);
+      const [b]=bays.splice(j,1), spec=manifest.find(m=>m.id===model);
+      assert.ok(spec.width*t.scale[i]<=b.w+.01,model+' width '+id);
+      assert.ok(spec.height*t.vertical[i]<=b.height,model+' head '+id);
+      if(id===4146155142)lyulin.push([model,b.height]);
+    }
+  }
+  assert.ok([...hosts.values()].every(b=>!b.length));
+  assert.deepEqual(lyulin.filter(([m])=>['bank','pharmacy','placeholder_1'].includes(m)).sort(),
+    [['bank',3.875],['pharmacy',3.875],['placeholder_1',3.875]]);
+
+  function gunzip(packed){return Uint8Array.from(zlib.gunzipSync(Buffer.from(packed,'base64'))).buffer;}
+});
+
 test('rows: nearest fronts first, near versions close, far ones beyond, the budget kept', () => {
   const embedded = {};
   for (const f of readdirSync(path.join(site, 'models/shops')).filter(f => f.endsWith('.glb'))) {
@@ -76,10 +127,24 @@ test('rows: nearest fronts first, near versions close, far ones beyond, the budg
   assert.ok(v.near > 0 && v.far > 0, JSON.stringify(v));
   assert.ok(v.triangles <= 60000, 'budget ' + v.triangles);
   const total = rows.groups.reduce((s, g) => s + g.count, 0);
-  assert.equal(rows.data.length, total * 6);
-  for (let i = 0; i < rows.data.length; i += 6) assert.ok(Math.abs(Math.hypot(rows.data[i + 3], rows.data[i + 4]) - 1) < 1e-5);
+  assert.equal(rows.data.length, total * 7);
+  for (let i = 0; i < rows.data.length; i += 7) assert.ok(Math.abs(Math.hypot(rows.data[i + 3], rows.data[i + 4]) - 1) < 1e-5);
   assert.ok(rows.groups.every(g => /\.(lod0|lod1|terrace)$/.test(g.name)));
   // a tighter budget draws fewer fronts and never more triangles than it allows
   const small = shops.rows([t], origin, eye, 1300, 5000, null, null).view;
   assert.ok(small.triangles <= 5000 && small.near + small.far < v.near + v.far);
+
+  const single={};
+  const j=t.owner.findIndex(id=>id>0);
+  for(const key of Object.keys(t))single[key]=t[key].slice(j,j+1);
+  const center={...origin,x:t.x[j],y:t.y[j]};
+  const draw=()=>shops.rows([single],center,{...center,height:30},1300,5000,null,()=>620).data;
+  assert.equal(draw()[2],620);
+  shops.setHosts([t.owner[j],0],[615*16],true);
+  const fitted=draw();
+  assert.equal(fitted[2],615);
+  assert.ok(Math.abs(Math.hypot(fitted[0],fitted[1])-.30)<1e-5);
+  assert.equal(fitted[6],t.vertical[j]);
+  shops.setHosts([t.owner[j],0],null,false);
+  assert.equal(draw()[2],620);
 });

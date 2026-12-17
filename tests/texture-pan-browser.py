@@ -5,7 +5,7 @@ Usage: python tests/texture-pan-browser.py [--baseline REV] [--shots DIR]
 import argparse, subprocess
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from browser_support import workspace_page, launch, route_fixture_tiles, serve
+from browser_support import newest_release, launch, route_fixture_tiles, serve
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--baseline', help='Git revision containing the previous index.html')
@@ -47,16 +47,13 @@ with sync_playwright() as pw:
         if mode == 'before':
             html = subprocess.check_output(['git', '-C', str(root), 'show', args.baseline + ':index.html']).decode()
         else:
-            html = ((root / 'index.html' if mode == 'after' else workspace_page('102_public-transport.html'))).read_text(encoding='utf-8')
+            html = ((root / 'index.html' if mode == 'after' else newest_release())).read_text(encoding='utf-8')
         html = html.replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
-        n = html.count('gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);')
-        sync = 'gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, data);'
-        html = html.replace('gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);',
-            'window.qa.bytes+=data.byteLength; window.qa.uploads++; gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);')
-        # Walls and houses now write only the changed buildings into a shared kind of buffer.
-        if sync in html:
-            n = 2
-            html = html.replace(sync, 'window.qa.bytes+=data.byteLength; window.qa.uploads++; ' + sync)
+        calls = (['gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);','gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, data);']
+                 if mode=='before' else ['gl.bufferData(target,data,gl.STATIC_DRAW);'])
+        for sync in calls:
+            if mode!='before': assert sync in html
+            html=html.replace(sync,'window.qa.bytes+=data.byteLength; window.qa.uploads++; '+sync)
         start = '  // ---------- Start ----------'
         html = html.replace(start, 'window.qa={calls:0,ms:0,bytes:0,uploads:0}; window.qaMode=()=>mapMode; window.qaFlat=map;\n' + start)
         page.route(base + '/', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
@@ -69,18 +66,20 @@ with sync_playwright() as pw:
         page.evaluate('document.querySelector(".leaflet-control-3d a").click()')
         page.wait_for_function('window.qaMap && qaMap.getLayer("v3-models")', timeout=30000)
         page.evaluate('''() => { document.querySelector("#v3Help button")?.click();
-            document.querySelector("#v3Textures").click(); document.querySelector("#v3HouseDesigns").click();
+            document.querySelector("#v3BuildLevel [data-level=detailed]").click();
             const real = qaMap.queryRenderedFeatures.bind(qaMap);
             qaMap.queryRenderedFeatures = (...a) => { const t = performance.now(); const r = real(...a);
               qa.ms += performance.now() - t; qa.calls++; return r; }; }''')
         page.wait_for_timeout(2500)
+        if mode!='before':
+            assert page.evaluate('qa.uploads>0'), 'expected city buffers on initial load'
         # A slow drift like vehicle follow, then a faster drag with a turn.
         follow = page.evaluate(PAN, {'frames': 240, 'dLng': 4e-7, 'dLat': 2e-7, 'dBearing': 0})
         drag = page.evaluate(PAN, {'frames': 240, 'dLng': 1.2e-5, 'dLat': 4e-6, 'dBearing': 0.1})
         page.wait_for_timeout(1500)
         page.evaluate('document.getElementById("reloadT").parentElement.parentElement.style.display="none"'); page.wait_for_timeout(300)
         if args.shots: page.screenshot(path=str(Path(args.shots) / ('textures-pan-' + mode + '.png')))
-        assert n == 2 and not errors, (n, errors)
+        assert not errors, errors
         if mode != 'before': assert follow['queries'] == 0 and follow['uploads'] == 0, follow
         print(mode, '\n  follow drift', follow, '\n  drag + turn ', drag, '\n  errors', errors, flush=True)
         ctx.close()

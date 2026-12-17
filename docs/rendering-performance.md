@@ -1,12 +1,33 @@
 # Rendering performance and failure tests
 
-For release 114, see [Single map and Follow](single-map.md) and the balcony comparison below. Historical measurements describe the renderer at the time of each check.
+## Prebuilt Sofia architecture (2026-12-17)
+
+Release 114 in the workspace uses [precompiled city meshes](3d-building-textures.md) alongside [Single map and Follow](single-map.md). The earlier measurements below the next heading describe the previous renderers. Their wall queries, separate house batches and balcony switches have been removed from the running app.
+
+With [mixed-use ground floors](3d-shops.md), the compiler emits 5,866 occupied cells, 5,778,706 packed vertices, 8,963,970 indices and 1,197,191 fitting placements. The 249 compressed city files total 20,692,305 bytes. A hosted session loads only nearby tiles. Base64 city data adds roughly 27.6 MB to the numbered page. For production diagnostics use [the debug HUD](3d-debug-hud.md) to separate resident buffers from current-frame geometry. The figures exclude the fixed landmarks, roads, trees, vehicles and [shop fronts](3d-shops.md).
+
+In `tests/rendering-browser.py`, 20 subpixel camera steps submitted zero additional city bytes on both builds. A move across town uploaded fresh tiles. The standalone run requested zero model or tile files. In `tests/texture-pan-browser.py`, both builds completed a 240-frame simulated follow with zero rendered-feature queries and zero building uploads. The longer drag and turn loaded one new tile in three buffer transfers totalling 2.1 MiB. The [browser replay](../tests/building-lod-browser.py) also checks the upload count while rotating and zooming, then checks mode switches and reopening.
+
+### Camera replay
+
+These replay timings predate the integrated shop openings. Local desktop Chrome, 1280 × 800, fixture basemap, fixed 13:00 lighting, 55° pitch, 400 m over three seconds. Compare the hosted build at `3659481` with this workspace. The GPU column is the median of three bursts of ten whole-map redraws at the starting camera. The interval column is the 95th percentile during the pan. GPU duration and display cadence are different measurements.
+
+| View | GPU ms before | GPU ms city | Pan p95 ms before | Pan p95 ms city |
+| --- | ---: | ---: | ---: | ---: |
+| Lyulin close | 4.17 | 4.71 | 16.8 | 16.9 |
+| Centre | 7.30 | 8.74 | 16.9 | 16.9 |
+| Lyulin estate | 7.16 | 8.17 | 16.9 | 16.9 |
+| Mladost wide | 6.76 | 7.51 | 16.9 | 16.9 |
+| Lozenets | 7.23 | 7.13 | 16.9 | 16.9 |
+| Iztok wide | 13.44 | 13.34 | 49.9 | 33.2 |
+
+The first five routes produced 181 frame intervals each in both builds. Iztok went from 148 to 166, with 769k tree triangles, 39k city shell triangles and 862k shadow triangles at the starting camera. Frame pacing varied across runs. Recheck on physical devices before treating any one result as an FPS gain. The reliable change is the removal of camera-driven geometry generation and texture reassignment.
 
 ## Instanced balconies (2026-12-17)
 
-[solid-facades.js](../src/features/view3d/solid-facades.js) keeps the existing band-0 block placement rules. Each balcony has a 48-byte row with a starting point, metre scale, span, projection, colours and facing angles. The previous five quads took 960 bytes of wall vertices. The 95% saving applies to raw placement data only. There is also one shared 480-byte model per layer, a level byte per placement, a packing buffer and GPU buffers. Detailed house models are unchanged.
+`solid-facades.js` keeps the existing band-0 block placement rules. Each balcony has a 48-byte row with a starting point, metre scale, span, projection, colours and facing angles. The previous five quads took 960 bytes of wall vertices. The 95% saving applies to raw placement data only. There is also one shared 480-byte model per layer, a level byte per placement, a packing buffer and GPU buffers. Detailed house models are unchanged.
 
-[building-view.js](../src/features/view3d/building-view.js) passes the building key in buffer order. The wall layer expands each affected box by the balcony depth. [balconies.js](../src/features/view3d/balconies.js) uses the selected wall ranges, including shadow casters, to group instances for at most three draws per pass. The shadows share the wall stencil. The existing building distance bands and budget estimates remain unchanged. The HUD counts ten triangles per placement in its full-detail totals.
+`building-view.js` passes the building key in buffer order. The wall layer expands each affected box by the balcony depth. `balconies.js` uses the selected wall ranges, including shadow casters, to group instances for at most three draws per pass. The shadows share the wall stencil. The building budget still reserves ten triangles per balcony so changing the view within a band cannot claim extra buildings just by simplifying balconies.
 
 The larger of projected width and depth at balcony height determines detail in CSS pixels. At 40 px the model has all ten triangles, at 15 px it has the floor and rail (four), at 5 px just the rail (two), and below that the existing wall texture remains. Thresholds have 10% hysteresis. During motion the renderer checks at 100 ms intervals and immediately on a new wall selection. It checks again after movement. A change to the set of wall slots, visible groups or levels can repack the visible rows. Stationary frames reuse the upload.
 
@@ -15,12 +36,24 @@ The larger of projected width and depth at balcony height determines detail in C
 Run the Node rendering tests, build, then from the workspace run the following with the project's Playwright environment.
 
 ```powershell
-old/osm-work/venv/Scripts/python.exe site/tests/building-lod-browser.py "debug images/balcony-compare" --balconies compare
+old/osm-work/venv/Scripts/python.exe site/tests/building-lod-browser.py "debug images/balcony-compare" --balconies compare --page 114_public-transport.html
 old/osm-work/venv/Scripts/python.exe site/tests/building-lod-browser.py "debug images/balcony-phone" --balconies compare --phone
 old/osm-work/venv/Scripts/python.exe site/tests/building-lod-browser.py "debug images/balcony-pan" --balconies adaptive
 ```
 
 Comparison mode opens 3D with the map button, holds the building governor at step zero in the test page, and switches the [debug HUD](3d-debug-hud.md) between baked, full instancing and adaptive instancing at three Lyulin views with daytime shadows. It closes and reopens 3D. The pan run retains the normal governor. The phone flag changes the viewport only.
+
+Release 114 in headless Chrome at 1280 × 800 with fixture tiles and 55° pitch gave the following results. Timings are whole-map GPU milliseconds per redraw, median of three 12-redraw bursts per mode. Triangle counts cover selected balcony geometry once, excluding the shadow redraw.
+
+| Zoom | Full triangles | Adaptive triangles | Baked ms | Instanced full ms | Adaptive ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 16.2 | 115,390 | 2,644 | 10.00 | 9.28 | 8.97 |
+| 18 | 34,810 | 8,036 | 7.23 | 6.66 | 7.02 |
+| 19.8 | 3,630 | 2,974 | 4.18 | 4.07 | 4.13 |
+
+The wide view saved the most GPU time in this run. At the two closer views adaptive drawing used three extra façade draws and three extra shadow draws compared with baked geometry. The small timing differences there are within run-to-run variation. These bursts do not measure motion stalls or physical phone performance.
+
+Comparing baked and full-instancing desktop screenshots, 118, 100 and 51 pixels respectively differed by more than 8/255 in any RGB channel out of 1,024,000 pixels per view. This includes the entire page. The Node test separately compares every face's four corners, colours and facing values on a rotated panel block with terrain elevation.
 
 ## Measured results
 
@@ -151,33 +184,32 @@ MSAA does not smooth shading inside a triangle, such as the per-window brightnes
 
 ## Building levels of detail (2026-12-14)
 
-`building-view.js` gives every queried building a band by its ground distance from the camera's foot:
+`building-view.js` gives every queried building a band in two passes. Release 114 measured a circle around the camera's foot on the ground, which lies about 1 km behind the screen centre at 55°. Its 1,500 m wall radius ended in the upper third of the screen, bowed down at the side edges of a wide screen, and shrank further under the governor. One 300,000-triangle pool let near detail starve the walls. At Iztok (zoom 15.6, 55°) 93 buildings had walls and 1,735 were grey boxes. The two passes below replaced it the same day.
 
-| Band | Distance | Drawn | Where |
+| Band | Given when | Drawn | Where |
 | --- | --- | --- | --- |
-| 0, near | under 550 m, from MapLibre zoom 15.5 | House models. Blocks get textured walls plus a plinth, a cornice, a parapet on blocks of 9 m or more, and balconies under alternate windows of the plaster, panel, modern and brick styles (at most 160 a building). | `bulgarian-houses.js`, `wallMesh(…, detailed)` in `solid-facades.js` |
-| 1, middle | 550–1,500 m | Textured walls on the extrusion's flat roof. Houses get walls. | `solid-facades.js` |
-| 2, far | 1,500–2,400 m | MapLibre's untextured extrusion. Nothing is built. | |
-| 3, past the radius | over 2,400 m | Not queried: the query's top edge stops at the screen row 2,400 m away, and above 45° pitch nothing above the screen is queried. | `query()` in `building-view.js` |
+| 1, walls | Pass 1. Up to 4,000 m ahead of the camera's foot, measured along its forward direction on the ground. A screen row has one such distance, so the horizon is a straight row and never dips at the side edges. Past it, a building of 18 m or more keeps walls while it stands at least 5 px high on screen. On-screen footprints come first, then the nearest ahead, up to 160,000 wall triangles. | Textured walls on the extrusion's flat roof. | `solid-facades.js` |
+| 0, near | Pass 2, from band 1. Within 600 m of the ground under the screen's middle, 65 % of the way down. House models from MapLibre zoom 15 (`HOUSE_MIN_ZOOM`), block detail from 15.5. On-screen footprints come first, then the nearest, up to 240,000 added triangles. A building the budget leaves out keeps its walls. | House models. Blocks get textured walls plus a plinth, a cornice, a parapet on blocks of 9 m or more, and balconies under alternate windows of the plaster, panel, modern and brick styles (at most 160 a building). | `bulgarian-houses.js`, `wallMesh(…, detailed)` in `solid-facades.js` |
+| 2, over the wall budget | Inside the horizon when pass 1 has spent its 160,000 triangles. | MapLibre's untextured extrusion. Nothing is built. | |
+| 3, past the horizon | Ahead of the horizon, and not tall enough to keep walls. | The same. The query's top edge stops at the screen row 4,000 m ahead. Tilted past 45°, the query also takes a margin of 8 % of the longer screen edge above the screen while the horizon leaves room. | `query()` in `building-view.js` |
 
-- A building keeps its band until it is 75 m past the boundary.
-- Bands are worked out again after the camera moves 60 m.
-- Walking outward from the camera, a building whose estimated triangles would pass 300,000 drops a band.
-- A frame-time governor shrinks the near and middle radii to 85, 70, 55 and 45 %. It steps down after two seconds whose frame p95 is over 20 ms, and back after three seconds under 18 ms.
-- The 3D debug HUD shows the band counts, the radii, the governor step and the triangles built per band. Its **Block detail (near)** switch leaves the band-0 detail out.
+- The budgets count real triangles. The wall layer offers its exact block-detail count (`detailTriangles` in `solid-facades.js`), with balconies only for the styles that build them. The house layer offers its model's count less the four walls it replaces (`houseTriangles` in `bulgarian-houses.js`). Tests hold both to the generated meshes: exact for the detail, within 10 % for every house design.
+- A building keeps walls until it is 75 m past the horizon, and near detail until it is 75 m past the near radius.
+- Bands are worked out again after the camera's foot moves 60 m, a turn of more than 8°, a tilt of more than 3°, a zoom change of more than 0.15, a governor step, or a zoom crossing an upgrade's start.
+- A frame-time governor shrinks only the near radius and the detail budget, to 85, 70, 55 and 45 %. The walls' horizon and budget stay. It steps down after two seconds whose frame p95 is over 20 ms, and back after three seconds under 18 ms. The wall and house layers both refresh the view every frame, so only one of them samples the frame time: the first to ask, until it stops for 250 ms. Release 114 sampled twice a frame, and the near-zero gap between the layers hid slow frames.
+- The 3D debug HUD shows the bands, the near radius, the horizon and the governor step, the triangles built for band 0 (with the houses) and band 1, and both budgets against their estimates. Its **Block detail (near)** switch leaves the band-0 detail out.
 
-Small far footprints are not hidden. Band 2 is MapLibre's extrusion, which also draws every building past the query, so hiding small footprints by feature-state between 1.5 and 2.4 km would leave a ring of missing houses at the radius.
+**Measured** with `tests/building-lod-browser.py`: five districts at 55°, a 6 s pan of 700 m each, 1280 × 800, DPR 1, MSAA on, Detailed buildings and house designs on, fixture tiles, headless Chrome on the Intel UHD GPU. One run each on a PC short of memory, so treat single numbers as rough. Screenshots are in the workspace's `debug images/2026-12-14-facade-bands/` (`before/` is release 114 as pushed, `after/` this change).
 
-**Measured** with `tests/building-lod-browser.py`: four districts at 55°, a 6 s pan of 700 m each, 1280 × 800, DPR 1, MSAA on, Detailed buildings and house designs on, fixture tiles, headless Chrome on the Intel UHD GPU. One run each. The PC was short of memory, so treat single numbers as rough:
-
-| District | Release 114: p50 / p95 / max frame, frames over 50 ms | Now | Now: near / middle / far buildings, step |
+| District | 114 as pushed: p95 / max frame, frames over 50 ms, GPU a frame | Two passes | Two passes: band 0 / walls / over budget / past horizon, step |
 | --- | --- | --- | --- |
-| Center | 35.7 / 248 / 499 ms, 34 | 16.7 / 49.9 / 66.8 ms, 10 | 478 / 2,010 / 689, step 0 |
-| Lozenets | 35.5 / 215 / 481 ms, 18 | 16.7 / 33.3 / 66.6 ms, 1 | 49 / 280 / 1,416, step 3 |
-| Lyulin | 16.7 / 16.8 / 283 ms, 4 | 16.7 / 33.3 / 66.2 ms, 1 | 4 / 152 / 2,010, step 4 |
-| Mladost | not measured (run stopped) | 16.7 / 16.9 / 33.3 ms, 0 | 3 / 144 / 710, step 4 |
+| Center (16.4) | 66.5 / 166 ms, 22, 5.6 ms | 33.5 / 183 ms, 11, 6.3 ms | 1,004 / 3,768 / 0 / 0, step 0 |
+| Lozenets (16.4) | 33.4 / 66.7 ms, 5, 3.7 ms | 17.2 / 100 ms, 6, 4.9 ms | 326 / 3,312 / 0 / 0, step 2 |
+| Lyulin (16.2) | 33.3 / 50.1 ms, 1, 3.9 ms | 16.9 / 117 ms, 4, 4.7 ms | 100 / 3,283 / 0 / 0, step 4 |
+| Mladost (16.2) | 16.8 / 33.3 ms, 0, 3.4 ms | 16.8 / 33.3 ms, 0, 3.9 ms | 81 / 1,175 / 0 / 0, step 4 |
+| Iztok (15.6) | 49.9 / 200 ms, 5, 6.0 ms | 33.3 / 183 ms, 7, 6.8 ms | 85 / 2,141 / 0 / 0, step 4 |
 
-GPU time a frame at the start of each pan: 4.2–6.8 ms. The governor stepped down during the Center pan and had not fully recovered in the following districts, so their near bands were smaller. Before the change from 25 m to 60 m re-banding, a slower governor and a scratch buffer for the detail, Lyulin had 30 frames over 50 ms. Before the governor could recover at 60 Hz (its first threshold was 14 ms, which a 60 Hz display never reaches), it stayed at step 4. The road governor in `road-store.js` still uses 14 ms.
+In 114 as pushed, the walls at Iztok covered 93 buildings, 1,543 stayed grey inside the 2.4 km radius and 192 lay past it. With the two passes the walls cost 0.5–1.2 ms more GPU time a frame. The p95 frame fell or held in every district. The worst single frame grew in Center, Lozenets and Lyulin, where a query now brings in more buildings to build walls for.
 
 ## Remaining costs
 

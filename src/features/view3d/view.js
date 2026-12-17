@@ -91,7 +91,8 @@
       box.onchange = function () { store(key, this.checked ? '1' : '0'); onChange(this.checked); };
     }
     // What the view draws: vehicle models, the city's buildings, roads, trees, and the landmark and monument models.
-    bindSwitch(textureBox, 'sofia_3d_building_textures', false, function () { refresh(); applyBuildingTextures(); });
+    var newCity = !!window.DecompressionStream && store('sofia_3d_house_designs') == null;
+    bindSwitch(textureBox, 'sofia_3d_building_textures', newCity, function () { refresh(); applyBuildingTextures(); });
     var vehicleModelBox = document.getElementById('v3VehicleModels'), buildingBox = document.getElementById('v3Buildings'), landmarkBox = document.getElementById('v3Landmarks');
     bindSwitch(vehicleModelBox, 'sofia_3d_vehicle_models', true, function () { view3d.vehicleSceneChanged(); if (m3) m3.triggerRepaint(); });
     bindSwitch(buildingBox, 'sofia_3d_buildings', true, function () { refresh(); applyBuildingTextures(); applyShops(); });
@@ -158,8 +159,6 @@
     function refresh() {
       var issue = !view3d.on && canDraw() && !!memo();
       var show = view3d.on || canDraw(), a = box3d.querySelector('a'), relayout = false;
-      // Detailed buildings on: paint the façade sheets in idle moments now, so opening 3D does not wait for them.
-      if (show && !view3d.on && textureBox.checked && buildingBox && buildingBox.checked) facadeStyles.warm();
       if (box3d.hidden === show) { box3d.hidden = !show; relayout = true; }
       if (northBox.inert === view3d.on) { northBox.inert = !view3d.on; relayout = true; }
       box3d.classList.toggle('on', view3d.on);
@@ -1784,12 +1783,12 @@
     view3d.roads = function () { return roads; };
 
     // Buildings: Off / Simple / Detailed (release 109). Off = sofia_3d_buildings '0'; Simple = plain blocks; Detailed =
-    // façade textures and the Bulgarian house and apartment designs. Older saved mixes (one of the two on) read as Detailed.
+    // the fitted city models. Older saved mixes (one of the two on) read as Detailed.
     var levelBox = document.getElementById('v3BuildLevel');
     function levelHint(level) {   // a function, not a table: refresh() can run before this part of the script
       return level === 'off' ? t('Only landmarks, monuments and vehicles stand up.')
         : level === 'simple' ? t('Plain blocks in their mapped shape. Lightest on the battery.')
-        : t('Façades with windows and roofs, and Bulgarian house and apartment designs from close zoom. Uses more battery.');
+        : t('Sofia architecture with fitted roofs, balconies, shops and public buildings. Uses more memory.');
     }
     function buildLevel() {
       if (!buildingBox.checked) return 'off';

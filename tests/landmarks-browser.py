@@ -58,7 +58,7 @@ with sync_playwright() as pw:
     page.evaluate('document.querySelector(".leaflet-control-3d a").click()')
     page.wait_for_function('window.qaMap && qaMap.getLayer("v3-models")', timeout=30000)
     page.evaluate('''() => { document.querySelector("#v3Help button")?.click();
-        document.querySelector("#v3Textures").click(); document.querySelector("#v3HouseDesigns").click(); }''')
+        document.querySelector("#v3BuildLevel [data-level=detailed]").click(); }''')
     page.add_style_tag(content='#map ~ *, .leaflet-control-container, .maplibregl-control-container { visibility: hidden !important; }')
     assert page.evaluate('document.querySelector("#v3Daylight") !== null && !document.querySelector("#v3Daylight").checked')
     def shoot(label):

@@ -230,55 +230,21 @@ const vm = require('node:vm');
 const zlib = require('node:zlib');
 const noop = () => {};
 
-test('the house layer draws only the houses in view, and all of them with culling off', () => {
-  // A flat stand-in for the map, as in rendering.test.cjs: one metre is 1e-7 Mercator units from a fixed origin.
-  const o = { x: 0.012345, y: 0.023456, unit: 1e-7 };
-  const library = { MercatorCoordinate: { fromLngLat: ([x, y]) => ({ x: o.x + x * o.unit, y: o.y + y * o.unit, meterInMercatorCoordinateUnits: () => o.unit }) } };
-  const a = app(['features/view3d/building-view', 'features/view3d/bulgarian-houses'], { maplibregl: library });
-  const features = [];
-  for (let j = 0; j < 9; j++) for (let i = 0; i < 9; i++) {
-    const x = -480 + 120 * i, y = -480 + 120 * j;
-    features.push({ id: features.length + 1, properties: { render_height: 16, render_min_height: 0, material: 'green' },
-      geometry: { type: 'Polygon', coordinates: [[[x, y], [x + 32, y], [x + 32, y + 16], [x, y + 16], [x, y]]] } });
-  }
-  const map = { getCenter: () => Object.assign([0, 0], { lng: 0, lat: 0 }), getZoom: () => 16.35, getPitch: () => 0, getBearing: () => 0,
-    getCanvas: () => ({ clientWidth: 1280, clientHeight: 800 }), project: () => ({ x: 0, y: 0 }), getLayoutProperty: () => 'visible',
-    getLayer: () => ({ minzoom: 14 }), on: noop, getTerrain: () => null, queryTerrainElevation: () => 0,
-    queryRenderedFeatures: () => features, triggerRepaint: noop, getSource: () => ({}), setFeatureState: noop };
-  // The fake context keeps a copy of the vertex buffer, so a drawn range tells which houses it holds.
-  const draws = [];
-  let mirror = new Float32Array(0);
-  const gl = new Proxy({ getShaderParameter: () => true, getProgramParameter: () => true, TRIANGLES: 4,
-    bufferData: (_, data) => { mirror = typeof data === 'number' ? new Float32Array(data / 4) : Float32Array.from(data); },
-    bufferSubData: (_, at, data) => mirror.set(data, at / 4),
-    drawArrays: (mode, first, count) => draws.push([first, count]) }, { get: (t, k) => k in t ? t[k] : noop });
-  let ms = 1000;
-  a.performance = { now: () => ms };
-  a.buildingView(map, 'material').bandOf = () => 0;   // all near (the bands have their own test in rendering.test.cjs)
-  const layer = a.bulgarianHouseLayer('material', 'tiles', false);
-  layer.onAdd(map, gl);
-  // Looking straight down at the origin from MapLibre zoom 16.35: about 300 m by 190 m of the 1 km grid.
-  const m = camera({ center: [o.x, o.y], zoom: 16.35, pitch: 0 });
-  for (let i = 0; i < 3; i++) { layer.render(gl, m); ms += 250; }
-  const houses = list => {   // the grid cells (i, j) whose vertices the ranges draw: ten floats a corner
-    const s = new Set();
-    list.forEach(([f, n]) => { for (let v = f; v < f + n; v++) s.add(Math.round((mirror[v * 10] - 16 + 480) / 120) + ',' + Math.round((mirror[v * 10 + 1] - 8 + 480) / 120)); });
-    return s;
-  };
-  draws.length = 0; layer.render(gl, m);
-  const shown = houses(draws);
-  features.forEach((f, k) => {
-    const [x, y] = f.geometry.coordinates[0][0];
-    let on = false;
-    for (let c = 0; c < 8; c++) on = on || insideClip(clip(m, o.x + (x + (c & 1 ? 32 : 0)) * o.unit, o.y + (y + (c & 2 ? 16 : 0)) * o.unit, (c & 4 ? 16 : 0) * o.unit));
-    if (on) assert.ok(shown.has((k % 9) + ',' + Math.floor(k / 9)), 'house on screen drawn: ' + k);
-  });
-  assert.ok(shown.size >= 3 && shown.size <= 9, 'houses drawn ' + shown.size);
-  assert.equal(layer.culling.pieces, 81);
-  assert.ok(layer.culling.drawn < layer.culling.total / 8, JSON.stringify(layer.culling));
-  a.frustum.setEnabled(false);
-  try { draws.length = 0; layer.render(gl, m); assert.equal(houses(draws).size, 81); }
-  finally { a.frustum.setEnabled(true); }
+test('city cells share contiguous draws, include shadow casters and keep distant shells', () => {
+  const { cityRanges } = app(['features/view3d/city-renderer']);
+  const planes = frustum.planes(ident(),1,new Float64Array(24));
+  const tile = { offsets:ident(), anchor:[0,0,0,1],
+    cells:[0,0.5,2,0].map((x,i)=>({box:[x,0,x+.1,.1,1],first:i*6,count:6,start:i*2,size:2})) };
+  const draws = () => [tile.mainCount, tile.main[0].n, tile.extraCount, tile.extraCount && tile.extras[0].n];
+  assert.equal(cityRanges(tile,planes,null,false,10,true),3);
+  assert.deepEqual(draws(),[2,12,2,4]);
+  assert.equal(tile.main[1].at,18);
+  assert.equal(cityRanges(tile,planes,[1.5,0],false,10,true),4);
+  assert.deepEqual(draws(),[1,24,1,8]);
+  cityRanges(tile,null,null,false,1,true);
+  assert.deepEqual(draws(),[1,24,0,0]);
+  cityRanges(tile,planes,null,false,10,false);
+  assert.deepEqual(draws(),[2,12,0,0]);
 });
 
 test('trees outside the fence are left out before the budget is shared, and none on screen is lost', () => {

@@ -1,15 +1,5 @@
-"""Pan the 3D view across five Sofia districts at 55° and report frame times, GPU time and the building levels of detail.
-
-Usage: python tests/building-lod-browser.py OUTPUT_DIR [--page FILE] [--old]
-  --page FILE  the built page to load (default: index.html of this repository)
-  --old        a page without the 3D debug HUD (frame times and GPU time only)
-  --balconies baked|full|adaptive  choose a renderer during the five pans
-  --balconies compare  use three stationary Lyulin views with shadows and all three renderers instead
-  --phone      use a 390 by 844 CSS pixel viewport
-For each district: a GPU burst at the start (40 back-to-back redraws timed with EXT_disjoint_timer_query_webgl2), then a
-6 s pan of about 700 m, recording every frame's interval (p50, p95, max and frames over 50 ms). With the HUD, it prints
-the LOD lines. Comparison mode checks both the original and the instanced balconies.
-Needs the Python 3.12 venv in old/osm-work (Playwright) and Chrome. Writes a screenshot per district.
+"""Replay 3D city camera paths with local Sofia tiles and a fixed sun.
+Use --baseline for a pre-city HTML file and --phone for a narrow viewport.
 """
 import argparse
 import re
@@ -20,13 +10,14 @@ from browser_support import launch, route_fixture_tiles, serve
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('shots', type=Path)
 parser.add_argument('--page', type=Path)
-parser.add_argument('--old', action='store_true')
-parser.add_argument('--balconies', choices=['baked', 'full', 'adaptive', 'compare'], help='compare balcony rendering paths in the HUD')
+parser.add_argument('--baseline', action='store_true')
+parser.add_argument('--night', action='store_true')
+parser.add_argument('--quick', action='store_true')
+parser.add_argument('--gallery',action='store_true',help='inspect fitted building types at street scale')
+parser.add_argument('--retail',action='store_true',help='inspect the mixed-use Lyulin block and central retail streets')
+parser.add_argument('--view',help='run a single named camera')
 parser.add_argument('--phone', action='store_true', help='use a 390 by 844 CSS pixel viewport')
 args = parser.parse_args()
-compare = args.balconies == 'compare'
-if args.old and args.balconies:
-    parser.error('balcony checks require the HUD')
 args.shots.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[1]
 server, base = serve(root)
@@ -47,34 +38,25 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={'width': 390, 'height': 844} if args.phone else {'width': 1280, 'height': 800})
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.on('console', lambda m: errors.append(m.text) if 'Using baked balconies' in m.text or 'GL_INVALID' in m.text else None)
+    page.on('console', lambda m: errors.append(m.text) if re.search('City tile unavailable|GL_INVALID|INVALID_OPERATION|WebGL: INVALID|GL_OUT_OF_MEMORY',m.text) else None)
     page.on('requestfailed', lambda r: print(r.url, r.failure, flush=True) if r.resource_type == 'script' else None)
     html = (args.page or root / 'index.html').read_text(encoding='utf-8').replace('m3=vectorMap;', 'm3=window.qaMap=vectorMap;')
     start = '  // ---------- Start ----------'
     html = html.replace(start, HOOKS + start)
-    if compare:
-        # Keep identical building budgets across all three passes, even during GPU timing bursts.
-        html = html.replace('step: function () { return step; }', 'step: function () { return 0; }')
-        page.add_init_script("localStorage.setItem('sofia_3d_daylight','1')")
+    page.add_init_script("localStorage.setItem('sofia_3d_daylight','1')")
+    page.on('console', lambda m: print(m.type,m.text[:300],flush=True) if m.type in ('warning','error') and '503' not in m.text else None)
     page.route(lambda url: url.split('?')[0] == base + '/', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
     page.route('https://tiles.openfreemap.org/styles/liberty', lambda r: r.fulfill(json=style))
     route_fixture_tiles(page)
-    page.add_init_script("""for (const [k, v] of Object.entries({sofia_3d_help_seen: '1', sofia_3d_building_textures: '1',
-        sofia_3d_house_designs: '1'})) localStorage.setItem(k, v);""")
+    page.add_init_script("""for (const [k, v] of Object.entries({sofia_3d_help_seen: '1'})) localStorage.setItem(k, v);""")
+    if args.baseline:
+        page.add_init_script("localStorage.setItem('sofia_3d_building_textures','1');localStorage.setItem('sofia_3d_house_designs','1')")
     page.set_default_timeout(60000)
-    page.goto(base + '/' + ('' if args.old else '?debug3d=1') + ('&daytime=13:00' if compare else ''), wait_until='domcontentloaded', timeout=65000)
+    page.goto(base + '/?debug3d=1&daytime=' + ('22:00' if args.night else '13:00'), wait_until='domcontentloaded', timeout=65000)
     page.wait_for_function('window.qaMode && qaMode() === "vector map"', timeout=90000)
     page.evaluate('d => qaFlat.setView([d[2], d[1]], 17, {animate:false})', DISTRICTS[0])
-    if compare:
-        page.locator('.leaflet-control-3d a').click()
-    else:
-        page.evaluate('() => { try { qaView.open(); } catch (e) { console.warn("open threw", e.message); } }')
+    page.locator('.leaflet-control-3d a').click()
     page.wait_for_function('window.qaMap && qaMap.getLayer("v3-models")')
-    def set_mode(mode):
-        page.get_by_label('Instanced balconies', exact=True).set_checked(mode != 'baked', force=True)
-        page.get_by_label('Adaptive balconies', exact=True).set_checked(mode == 'adaptive', force=True)
-    if args.balconies and not compare:
-        set_mode(args.balconies)
     page.evaluate('''() => {
       const gl = qaMap.painter.context.gl, ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), px = new Uint8Array(4);
       window.qaBurst = n => new Promise(done => {
@@ -97,72 +79,68 @@ with sync_playwright() as pw:
         })(t0);
       });
     }''')
-    results = []
-    balcony_count = 0
-    if compare:
-        DISTRICTS = [DISTRICTS[2], ('medium', 23.2600, 42.7150, 18, -30), ('close', 23.26078, 42.71514, 19.8, -30)]
-    for name, lng, lat, zoom, bearing in DISTRICTS:
-        page.evaluate('c => qaMap.jumpTo({center:[c[0],c[1]], zoom:c[2], pitch:55, bearing:c[3]})', [lng, lat, zoom, bearing])
-        page.wait_for_timeout(6000)
-        if compare:
-            for mode in ('baked', 'full', 'adaptive'):
-                set_mode(mode)
-                page.wait_for_timeout(1400)
-                page.evaluate('qaBurst(5)')
-                times = [page.evaluate('qaBurst(12)') for _ in range(3)]
-                hud = page.locator('.d3hud pre').text_content()
-                lines = [l for l in hud.splitlines() if l.startswith(('facades ', 'shadows ', 'Balconies ', 'LOD triangles'))]
-                print(name, mode, 'GPU ms', times, *lines, sep='\n  ', flush=True)
-                assert ('Balconies baked' in hud) == (mode == 'baked'), hud
-                if mode != 'baked':
-                    full, slab, rail, texture = map(int, re.search(r'texture (\d+)/(\d+)/(\d+)/(\d+)', hud).groups())
-                    if mode == 'full':
-                        assert full > 0 and slab + rail + texture == 0
-                    else:
-                        balcony_count += full
-                        assert slab + rail + texture > 0 or name == 'close'
-                page.screenshot(path=str(args.shots / f'{name}-{mode}.png'), style='.d3hud { visibility: hidden }')
-            results.append((name,))
-            continue
-        page.evaluate('qaBurst(10)')
-        gpu = [page.evaluate('qaBurst(40)') for _ in range(3)]
-        gpu = sorted(g for g in gpu if g is not None)
-        page.screenshot(path=str(args.shots / f'{name}.png'))
-        hud = '' if args.old else page.evaluate('document.querySelector(".d3hud pre").textContent')
-        lod = [l for l in hud.split('\n') if l.startswith('LOD')]
-        if args.balconies:
-            for line in hud.splitlines():
-                if line.startswith(('Balcon', 'facades ')):
-                    print('   ', line, flush=True)
-                if line.startswith('Balconies full'):
-                    full, slab, rail, texture = map(int, re.search(r'(\d+)/(\d+)/(\d+)/(\d+)', line).groups())
-                    if args.balconies == 'full':
-                        assert slab + rail + texture == 0, line
-                    balcony_count += full + slab + rail + texture
-                if line.startswith('Balconies baked'):
-                    assert args.balconies == 'baked', line
-        frames = sorted(page.evaluate('qaPan(700, 6000)'))
-        n = len(frames)
-        p50, p95, worst, long = frames[n // 2], frames[min(n - 1, int(n * 0.95))], frames[-1], sum(1 for f in frames if f > 50)
-        g = f'{gpu[len(gpu) // 2]:.2f} ms' if gpu else 'n/a'
-        print(f'{name}: GPU {g} a frame · pan {n} frames, p50 {p50:.1f} ms, p95 {p95:.1f} ms, max {worst:.1f} ms, over 50 ms {long}', flush=True)
-        for l in lod: print('   ', l)
-        results.append((name, p95, worst))
-    if compare:
-        toggle = page.locator('.leaflet-control-3d a')
-        if args.phone:
-            # The diagnostic panel covers the 2D button on narrow screens.
-            toggle.press('Shift+d')
-            page.locator('.d3hud').wait_for(state='hidden')
+    views = [('lyulin',23.26078,42.71514,19.5,-30), ('centre',23.3219,42.696,17.2,20),
+             ('estate',23.2600,42.7150,17.2,-30), ('wide',23.3765,42.6500,16.2,40),
+             ('lozenets',23.3200,42.6790,17.9,10), ('iztok',23.3530,42.6680,15.6,0)]
+    if args.gallery:
+        views=[('contemporary',23.342536,42.646641,19.5,145), ('villa',23.28193,42.647436,20,236),
+               ('office',23.311848,42.698616,18.75,122), ('market',23.41783,42.661964,19.4,34),
+               ('corner-shop',23.333318,42.67393,19.65,235), ('school',23.347092,42.693346,19.3,219)]
+    if args.retail:
+        views=[('lyulin',23.26078,42.71514,19.5,-30),('storefront',23.260928,42.715286,20.95,-32),
+               ('oblique',23.260928,42.715286,20.5,-10), ('vitosha',23.31905,42.6897,19.8,228),
+               ('graf',23.32432,42.69249,19.8,286)]
+    if args.view:
+        views=[v for v in views if v[0]==args.view]
+        assert views, 'unknown camera'
+    for name,lng,lat,zoom,bearing in (views[:2] if args.quick else views):
+        close=args.retail and name!='lyulin'
+        if close and args.phone:
+            zoom-=1.4
+        camera = {'center':[lng,lat], 'zoom':zoom, 'pitch':64 if close else 55, 'bearing':bearing}
+        page.evaluate('c=>qaMap.jumpTo(c)',camera)
+        page.wait_for_timeout(3300)
+        hud=page.locator('.d3hud pre').text_content()
+        print(name, [x for x in hud.splitlines() if x.startswith(('City','architecture ', 'fittings ', 'facades ', 'houses ', 'trees ', 'shadows ', 'city '))],flush=True)
+        page.screenshot(path=str(args.shots / f'{name}.png'), style='.d3hud, .leaflet-control-container, #map ~ * { visibility: hidden !important }' if args.gallery or close else '.d3hud { visibility: hidden }')
+        if not args.baseline:
+            assert re.search(r'City [1-9]\d* buildings',hud) and 'failed 0' in hud, hud
+            if name=='lyulin':
+                assert 'pending 0' in hud
+                page.evaluate("""async c => {
+                  for (let i=0;i<20;i++) {
+                    qaMap.jumpTo({...c, zoom:c.zoom-(i%5)*.05,bearing:c.bearing+i%3});
+                    await new Promise(requestAnimationFrame);
+                  }
+                  qaMap.jumpTo(c);
+                }""",camera)
+                page.wait_for_timeout(800)
+                def resident(text):
+                    return re.search(r'City (\d+) buildings',text)[1],re.search(r'uploads (\d+)',text)[1]
+                assert resident(page.locator('.d3hud pre').text_content())==resident(hud), 'camera rebuilt resident city tiles'
+        if args.retail and name=='storefront':
+            page.evaluate("document.querySelector('#v3Shops').click()")
+            page.wait_for_timeout(500)
+            page.screenshot(path=str(args.shots / 'shops-off.png'),style='.d3hud, .leaflet-control-container, #map ~ * { visibility: hidden !important }')
+            page.evaluate("document.querySelector('#v3Shops').click()")
+        if args.gallery or args.retail: continue
+        times=[page.evaluate('qaBurst(10)') for _ in range(3)]
+        frames=sorted(page.evaluate('qaPan(400,3000)'))
+        print(name,'GPU',times,'frames',len(frames),'p50/p95/max', [round(frames[i],2) for i in [len(frames)//2,int(.95*len(frames)),-1]],flush=True)
+    if not args.baseline:
+        toggle=page.locator('.leaflet-control-3d a')
+        toggle.press('Shift+d')
+        page.locator('.d3hud').wait_for(state='hidden')
+        for level in ('simple','off','detailed'):
+            page.evaluate("level=>document.querySelector('[data-level='+level+']').click()",level)
+            page.wait_for_timeout(450)
+            assert page.evaluate('!!qaMap.getLayer("blocks-material-facades")') == (level=='detailed')
         toggle.click()
         page.wait_for_function('!qaView.on')
         toggle.click()
         page.wait_for_function('qaView.on && qaMap.getLayer("v3-models")')
-        if args.phone:
-            toggle.press('Shift+d')
-        page.wait_for_function('document.querySelector(".d3hud pre").textContent.includes("Balconies full")')
+        toggle.press('Shift+d')
+        page.wait_for_function('document.querySelector(".d3hud pre").textContent.match(/City [1-9]/)')
     assert not errors, errors
-    if args.balconies in ('full', 'adaptive', 'compare'):
-        assert balcony_count, 'No instanced balconies in the HUD'
-    print('OK: compared' if compare else 'OK: panned', ', '.join(r[0] for r in results))
+    print('OK')
     browser.close()

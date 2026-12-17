@@ -16,7 +16,7 @@
     'Detailed': 'Подробни',
     'Only landmarks, monuments and vehicles stand up.': 'Изправени са само забележителностите, паметниците и превозните средства.',
     'Plain blocks in their mapped shape. Lightest on the battery.': 'Обикновени блокове по формата им на картата. Най-пестеливо за батерията.',
-    'Façades with windows and roofs, and Bulgarian house and apartment designs from close zoom. Uses more battery.': 'Фасади с прозорци и покриви, а отблизо — модели на български къщи и жилищни блокове. Харчи повече батерия.',
+    'Sofia architecture with fitted roofs, balconies, shops and public buildings. Uses more memory.': 'Софийска архитектура с покриви, балкони, магазини и обществени сгради. Използва повече памет.',
     'Landmarks and monuments': 'Забележителности и паметници',
     'Shop fronts': 'Витрини на магазини',
     'Vehicles': 'Превозни средства',

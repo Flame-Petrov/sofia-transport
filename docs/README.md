@@ -53,7 +53,7 @@ When cutting a release, advance `LOCAL_RELEASE`, build and verify it before movi
 
 ### City rendering and performance
 
-- [Custom building textures for Sofia’s 3D map](3d-building-textures.md)
+- [Sofia’s prebuilt 3D city and materials](3d-building-textures.md)
 - [Landmark, monument and mall models (3D view)](3d-landmarks.md)
 - [3D roads and tracks in the tilted view](3d-roads.md)
 - [Trees (3D view)](3d-trees.md)

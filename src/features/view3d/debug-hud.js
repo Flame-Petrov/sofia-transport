@@ -6,16 +6,15 @@
   // the HUD is on. Measuring never allocates per frame: counters are typed arrays, swapped at each map frame.
   // Guide: docs/3d-debug-hud.md.
   var debug3d = (function () {
-    var P = { FACADES: 0, HOUSES: 1, LANDMARKS: 2, METRO: 3, ROADS: 4, TREES: 5, VEHICLES: 6, SHADOWS: 7, SHOPS: 8, MAPLIBRE: 9 };
-    var PASS_NAMES = ['facades', 'houses', 'landmarks', 'metro-roofs', 'roads', 'trees', 'vehicles', 'shadows', 'shops', 'maplibre'];
+    var P = { FACADES: 0, FITTINGS: 1, LANDMARKS: 2, METRO: 3, ROADS: 4, TREES: 5, VEHICLES: 6, SHADOWS: 7, SHOPS: 8, MAPLIBRE: 9 };
+    var PASS_NAMES = ['architecture', 'fittings', 'landmarks', 'metro-roofs', 'roads', 'trees', 'vehicles', 'shadows', 'shops', 'maplibre'];
     var C = { ADVANCE: 0, VEHICLES: 1, OVERLAY: 2, QUERY: 3, REBUILD: 4 };
-    var CPU_NAMES = ['advanceVehicles', 'buildVeh + setData', 'number overlay', 'building query', 'building rebuild'];
+    var CPU_NAMES = ['advanceVehicles', 'buildVeh + setData', 'number overlay', 'city decode', 'city upload'];
     var NP = PASS_NAMES.length, NC = CPU_NAMES.length, RING = 120, TEXT_MS = 250, ANISOTROPY_DEFAULT = '0';   // 0: the façade layer's own default
     // The isolation switches: [key, label, on by default]
     var SWITCHES = [
       ['extrusions', 'Base building extrusions', true],
-      ['facades', 'Textured walls', true],
-      ['houses', 'House models', true],
+      ['facades', 'City models', true],
       ['landmarks', 'Landmarks & metro roofs', true],
       ['roads', 'Custom roads', true],
       ['trees', 'Trees', true],
@@ -23,15 +22,13 @@
       ['vehicles', '3D vehicle models', true],
       ['vehData', '15 Hz vehicle setData', true],
       ['overlay', 'Line-number overlay', true],
-      ['detail', 'Block detail (near)', true],
-      ['balconyInstances', 'Instanced balconies', true],
-      ['balconyLod', 'Adaptive balconies', true],
+      ['detail', 'Architectural details', true],
       ['lockDpr', 'Lock DPR at max', false]
     ];
 
     // Read by the hooks in the layers and view.js. `anisotropy` 0 keeps the façade default.
     var api = { P: P, C: C, active: false, vehData: true, overlay: true, roads: true, detail: true,
-      balconyInstances:true, balconyLod:true, anisotropy: 0 };
+      anisotropy: 0 };
     var shown = new Uint8Array(NP).fill(1);   // custom layers drawn (P index)
     var current = P.MAPLIBRE;                 // the pass the next draw call belongs to
     var accDraws = new Int32Array(NP), accTris = new Float64Array(NP), accInst = new Float64Array(NP);
@@ -162,44 +159,33 @@
         draws += lastDraws[i]; tris += lastTris[i];
       }
       lines.push(pad('total', 20) + num(draws, 8) + num(short(tris), 11));
-      var slots = 0, walled = 0, modelled = 0;
+      var slots = 0, modelled = 0;
       live.forEach(function (e) {
         if (e.layer.slots) slots += e.layer.slots();
-        if (e.layer.walled) walled += e.layer.walled();
         if (e.layer.modelled) modelled += e.layer.modelled();
       });
       var treeStats = trees.stats();
       lines.push('', 'building slots ' + slots + ' · landmark layers ' + buildingMaterials.landmarkLayerCount(map3) + ' · custom layers ' + live.length,
         'tree tiles ' + treeStats.tiles + ' · road tiles ' + (roadStore.available() ? roadStore.ready.length : '-'),
-        'extrusion left out: walled ' + walled + ' · modelled ' + modelled);
+        'extrusion left out: modelled ' + modelled);
       facades.forEach(function(e) {
-        var b=e.layer.balconyStats();
-        if (!b || !api.balconyInstances) { lines.push('Balconies baked'); return; }
-        lines.push('Balconies full/slab/rail/texture '+b.counts[4]+'/'+b.counts[3]+'/'+b.counts[2]+'/'+b.counts[1]+' · '+b.triangles+' tris',
-          'Balcony rows '+b.cached+' · '+short(b.cached*BALCONY_STRIDE*4)+' B cached · '+short(b.uploaded)+' B sent · last selection '+b.ms.toFixed(2)+' ms');
+        var b=e.layer.cityStats();
+        if (!b) { lines.push('City fallback'); return; }
+        lines.push('City '+b.buildings+' buildings · '+b.cells+' cells · '+b.parts+' fittings · '+b.triangles+' shell tris',
+          'City buffers '+(b.bytes/1048576).toFixed(1)+' MiB · uploads '+b.uploads+' · pending '+b.loading+' · failed '+b.failures);
       });
-      var lod = buildingLod(map3);
-      if (lod) {
-        var t = lod.triangles;
-        lines.push('LOD near ' + lod.counts[0] + ' · middle ' + lod.counts[1] + ' · far ' + lod.counts[2] + ' · past ' + lod.counts[3] +
-            ' · radii ' + lod.near + '/' + lod.mid + ' m · step ' + lod.step,
-          'LOD triangles near ' + short(t.walls[0] + t.houses) + ' · middle ' + short(t.walls[1]) +
-            ' · estimate ' + short(lod.estimate[0] + lod.estimate[1]) + ' / ' + short(BUILDING_TRIANGLE_BUDGET));
-      }
       mapFrames = 0;
       pre.textContent = lines.join('\n');
     }
 
     // ---- switches ----
-    // Walls and houses mark the buildings they draw so the extrusion leaves them out (building-view.js). While a
-    // switch stops one of them drawing, its marks are cleared, so those buildings show their plain extrusion.
+    // Pausing the city restores the base extrusions without releasing its geometry.
     function pauseMarks(pass, off) {
       for (var i = 0; i < live.length; i++) if (live[i].pass === pass && live[i].layer.pauseMarks) live[i].layer.pauseMarks(off);
     }
     function applySwitch(key, on) {
       if (key === 'extrusions') { buildingMaterials.setExtrusionsShown(on); if (view) view.applyBuildings(); }
       else if (key === 'facades') { shown[P.FACADES] = on ? 1 : 0; pauseMarks(P.FACADES, !on); }
-      else if (key === 'houses') { shown[P.HOUSES] = on ? 1 : 0; pauseMarks(P.HOUSES, !on); }
       else if (key === 'landmarks') shown[P.LANDMARKS] = shown[P.METRO] = on ? 1 : 0;
       // Roads switch through the layer itself: it shows the flat street lines again while it is off.
       else if (key === 'roads') { api.roads = on; if (view) view.roadsChanged(); }
@@ -208,13 +194,7 @@
       else if (key === 'vehicles') shown[P.VEHICLES] = on ? 1 : 0;
       else if (key === 'vehData') { api.vehData = on; if (on && view) view.vehiclesChanged(); }
       else if (key === 'overlay') api.overlay = on;
-      else if (key === 'detail' || key === 'balconyInstances') {
-        if (api[key] !== on) {
-          api[key] = on;
-          for (var i = 0; i < live.length; i++) if (live[i].layer.redraw) live[i].layer.redraw();
-        }
-      }
-      else if (key === 'balconyLod') api.balconyLod=on;
+      else if (key === 'detail') api.detail=on;
       else if (key === 'lockDpr') renderBudget.lock(on);
       if (view) view.map.triggerRepaint();
     }

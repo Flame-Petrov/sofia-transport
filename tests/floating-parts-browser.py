@@ -47,7 +47,7 @@ with sync_playwright() as pw:
     page.evaluate('''() => { document.querySelector("#v3Help button")?.click();
         document.querySelector('#v3BuildLevel [data-level="detailed"]').click(); }''')
     page.add_style_tag(content='#map ~ *, .leaflet-control-container, .maplibregl-control-container { visibility: hidden !important; }')
-    assert page.evaluate('''() => v3Textures.checked && v3HouseDesigns.checked && !!qaMap.getLayer('blocks-material-houses')''')
+    assert page.evaluate('''() => (v3Textures.checked || v3HouseDesigns.checked) && !!qaMap.getLayer('blocks-material-facades')''')
     failures = []
     for name, fid, height, lng, lat, z, pitch, bearing in CAMS:
         page.evaluate('c => qaMap.jumpTo({center:[c[0],c[1]], zoom:c[2], pitch:c[3], bearing:c[4]})', [lng, lat, z, pitch, bearing])

@@ -168,7 +168,7 @@ FLATS = {"apartments", "residential", "dormitory"}
 
 
 def facade(kind, cladding, monument, roof, span, area, seed):
-    """One of the styles in src/features/view3d/facade-styles.js.
+    """Base style used for prepared extrusions and as a hint in prepare_city.py.
 
     The mapped use decides first. Untyped buildings are judged by their height,
     longest side and area, with the seed choosing between equally plausible looks.
