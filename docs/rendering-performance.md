@@ -1,6 +1,26 @@
 # Rendering performance and failure tests
 
-For release 114, see [Single map and Follow](single-map.md). The earlier measurements below refer to the former rendering stack.
+For release 114, see [Single map and Follow](single-map.md) and the balcony comparison below. Historical measurements describe the renderer at the time of each check.
+
+## Instanced balconies (2026-12-17)
+
+[solid-facades.js](../src/features/view3d/solid-facades.js) keeps the existing band-0 block placement rules. Each balcony has a 48-byte row with a starting point, metre scale, span, projection, colours and facing angles. The previous five quads took 960 bytes of wall vertices. The 95% saving applies to raw placement data only. There is also one shared 480-byte model per layer, a level byte per placement, a packing buffer and GPU buffers. Detailed house models are unchanged.
+
+[building-view.js](../src/features/view3d/building-view.js) passes the building key in buffer order. The wall layer expands each affected box by the balcony depth. [balconies.js](../src/features/view3d/balconies.js) uses the selected wall ranges, including shadow casters, to group instances for at most three draws per pass. The shadows share the wall stencil. The existing building distance bands and budget estimates remain unchanged. The HUD counts ten triangles per placement in its full-detail totals.
+
+The larger of projected width and depth at balcony height determines detail in CSS pixels. At 40 px the model has all ten triangles, at 15 px it has the floor and rail (four), at 5 px just the rail (two), and below that the existing wall texture remains. Thresholds have 10% hysteresis. During motion the renderer checks at 100 ms intervals and immediately on a new wall selection. It checks again after movement. A change to the set of wall slots, visible groups or levels can repack the visible rows. Stationary frames reuse the upload.
+
+### Verification
+
+Run the Node rendering tests, build, then from the workspace run the following with the project's Playwright environment.
+
+```powershell
+old/osm-work/venv/Scripts/python.exe site/tests/building-lod-browser.py "debug images/balcony-compare" --balconies compare
+old/osm-work/venv/Scripts/python.exe site/tests/building-lod-browser.py "debug images/balcony-phone" --balconies compare --phone
+old/osm-work/venv/Scripts/python.exe site/tests/building-lod-browser.py "debug images/balcony-pan" --balconies adaptive
+```
+
+Comparison mode opens 3D with the map button, holds the building governor at step zero in the test page, and switches the [debug HUD](3d-debug-hud.md) between baked, full instancing and adaptive instancing at three Lyulin views with daytime shadows. It closes and reopens 3D. The pan run retains the normal governor. The phone flag changes the viewport only.
 
 ## Measured results
 

@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { app, noop } = require('./app.cjs');
+const facadeFiles = ['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
+  'features/view3d/balconies','features/view3d/solid-facades'];
 
 test('300 settled vehicles leave the frame loop, then a new fix wakes one vehicle', () => {
   let now = 100000, visits = 0, poses = 0, writes = 0;
@@ -133,8 +135,7 @@ test('house batches survive camera movement and refresh after geometry, source o
 });
 
 test('wall and house batches share one building query, and only a pan beyond the margin repeats it', () => {
-  const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
-    'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
+  const a = app(facadeFiles, { maplibregl: buildingLibrary, ImageData: FakeImageData });
   const features = footprints(20), wallBytes = [], houseBytes = [], map = buildingMap(features);
   let ms = 1000;
   a.performance = { now: () => ms };
@@ -167,8 +168,7 @@ test('wall and house batches share one building query, and only a pan beyond the
 });
 
 test('a footprint the house layer models gets no textured walls while the houses are drawn', () => {
-  const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
-    'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
+  const a = app(facadeFiles, { maplibregl: buildingLibrary, ImageData: FakeImageData });
   // Twenty rectangles that take a house design, and one triangle that cannot.
   const features = footprints(20);
   features.push({ id:99, properties:{render_height:9,render_min_height:0,material:'green'},
@@ -195,8 +195,7 @@ test('a footprint the house layer models gets no textured walls while the houses
 });
 
 test('walls and houses mark the buildings they draw, so the extrusion keeps only roofs and leaves house footprints out', () => {
-  const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
-    'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
+  const a = app(facadeFiles, { maplibregl: buildingLibrary, ImageData: FakeImageData });
   const features = footprints(4);
   features.push({ id:99, properties:{render_height:9,render_min_height:0,material:'blue'},
     geometry:{type:'Polygon',coordinates:[[[40,0],[60,0],[60,10],[40,0]]]} });
@@ -250,8 +249,7 @@ test('buildings take a band by ground distance, hold it near a boundary, and dro
 });
 
 test('near blocks get plinth, cornice, parapet and balconies; middle ones plain walls; far ones none', () => {
-  const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
-    'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
+  const a = app(facadeFiles, { maplibregl: buildingLibrary, ImageData: FakeImageData });
   const block = id => ({ id, properties:{render_height:18,render_min_height:0,material:'blue',style:'panel'},
     geometry:{type:'Polygon',coordinates:[[[0,0],[32,0],[32,16],[0,16],[0,0]]]} });
   const features = [block(1), block(2), block(3)], map = buildingMap(features), gl = buildingGl([]);
@@ -272,9 +270,86 @@ test('near blocks get plinth, cornice, parapet and balconies; middle ones plain 
   a.debug3d.detail = true;
 });
 
+test('full balcony instances reproduce the baked face corners, tints and orientation on terrain', () => {
+  const lib={MercatorCoordinate:{fromLngLat:()=>({x:.5,y:.5,meterInMercatorCoordinateUnits:()=>1/40030174})}};
+  const a = app(facadeFiles, { maplibregl: lib, ImageData: FakeImageData });
+  const m=1/111195, ring=[[0,0],[24*m,18*m],[15*m,30*m],[-9*m,12*m],[0,0]];
+  const map=buildingMap([{id:12, properties:{render_height:18,style:'panel'},
+    geometry:{type:'Polygon',coordinates:[ring]}}]);
+  map.state.dem={source:'terrain'};
+  let ms=1000, mesh, rows;
+  const gl=buildingGl([]), calls=[];
+  gl.bufferSubData=(_,at,data)=>{if(data.length)mesh=data;};
+  gl.bufferData=(_,data)=>{if(typeof data!=='number' && data.length!==120)rows=data;};
+  gl.drawArraysInstanced=(_,first,n,count)=>calls.push([n,count]);
+  a.performance={now:()=>ms};
+  a.buildingView(map,'material').bandOf=()=>0;
+  const walls=a.solidFacadeLayer('material','tiles',true);
+  walls.onAdd(map,gl);
+  function render(instance) {
+    a.debug3d.balconyInstances=instance; a.debug3d.balconyLod=false; walls.redraw();
+    for(let i=0;i<3;i++){walls.render(gl,new Float32Array(16));ms+=300;}
+    return mesh;
+  }
+  const baked=render(false), basic=render(true), model=a.balconyModel();
+  const n=walls.balconyStats().cached;
+  assert.ok(n>0);
+  assert.equal(baked.byteLength-basic.byteLength,n*960);
+  assert.equal(rows.byteLength,n*48);
+  assert.ok(calls.some(([vertices,count])=>vertices===30 && count===n));
+  // Compare each quad's four corners, independent of winding and diagonal.
+  let at=4*6*8, row=0;
+  for(let edge=0;edge<4;edge++){
+    at+=8*6*8; // trim
+    const bays=Math.round((edge%2 ? 15 : 30)/a.facadeStyles.styles.find(s=>s.name==='panel').bay);
+    for(let b=0;b<2*bays;b++,row+=12){
+      for(const face of [1,2,3,0,4]){
+        for(const v of [0,1,2,5]){
+          const i=face*24+v*4, x=model[i], y=model[i+1], z=model[i+2], paint=model[i+3];
+          const pos=[rows[row]+rows[row+4]*x+rows[row+6]*y,rows[row+1]+rows[row+5]*x+rows[row+7]*y,rows[row+2]+rows[row+3]*z];
+          assert.ok([0,1,2,5].some(j=>pos.every((p,k)=>Math.abs(p-baked[at+j*8+k])<1e-4)));
+          assert.equal(baked[at+6],rows[row+(paint ? 9 : 8)]);
+          assert.equal(baked[at+7],rows[row+(paint===2 ? 11 : 10)]);
+        }
+        at+=48;
+      }
+    }
+  }
+  assert.equal(row,rows.length);
+  assert.equal(at,baked.length);
+  assert.equal(walls.balconyStats().uploaded,rows.byteLength);
+  render(false);
+  assert.equal(walls.balconyStats().triangles,0);
+});
+
+test('balcony projections use CSS pixels, hysteresis, visible wall ranges and stable uploads', () => {
+  const a=app(['features/view3d/balconies']);
+  const gl=buildingGl([]), batch=a.balconyRenderer(gl), map=buildingMap([]);
+  const m=new Float32Array(16), anchor=[0,0,0,1];
+  m[0]=2/390; m[5]=2/844;
+  const rows=new Float32Array([3,8,18,42].flatMap(width=>[0,0,0,1,width,0,0,1,0,0,0,0]));
+  batch.add(30,{rows,levels:new Uint8Array(4)});
+  function check(first,serial) {
+    batch.move();
+    batch.prepare(map,{n:1,firsts:[first],counts:[30]},serial,1000,anchor,m);
+  }
+  check(30,1);
+  assert.deepEqual([...batch.stats.counts],[0,1,1,1,1]);
+  assert.equal(batch.stats.triangles,16);
+  m[0]*=.9; check(30,1);
+  assert.equal(batch.stats.uploaded,3*48);
+  m[0]*=.8; check(30,1);
+  assert.equal(batch.stats.triangles,8);
+  check(0,2);
+  assert.equal(batch.stats.triangles,0);
+  a.debug3d.balconyLod=false; check(30,3);
+  assert.equal(batch.stats.triangles,40);
+  batch.reset(); check(30,4);
+  assert.equal(batch.stats.triangles,0);
+});
+
 test('every wall carries whole window bays and floors in one colour per building', () => {
-  const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
-    'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
+  const a = app(facadeFiles, { maplibregl: buildingLibrary, ImageData: FakeImageData });
   // A 35 m by 9 m block with a one-metre notch, in degrees near the equator.
   const m = 1/111195, ring = [[0,0],[35*m,0],[35*m,9*m],[18*m,9*m],[18*m,8*m],[0,8*m],[0,0]];
   const features = [{ id:120, properties:{render_height:17,render_min_height:0,material:'green',style:'panel'},
@@ -434,8 +509,7 @@ test('an offline area retries a retained tile when its transaction fails', async
 // Refactor step C3: a wall layer whose shaders fail stays in MapLibre's style (onAdd throws inside addLayer), so it
 // must not draw half-made, crash every frame, or fail to be removed.
 test('walls whose shaders fail to compile neither draw nor crash afterwards', () => {
-  const a = app(['features/view3d/building-view','features/view3d/bulgarian-houses','features/view3d/facade-styles',
-    'features/view3d/solid-facades'], { maplibregl: buildingLibrary, ImageData: FakeImageData });
+  const a = app(facadeFiles, { maplibregl: buildingLibrary, ImageData: FakeImageData });
   const map = Object.assign(buildingMap(footprints(3)), { off: noop }), uploads = [];
   const gl = new Proxy({ getShaderParameter: () => false, getShaderInfoLog: () => 'ERROR: 0:1 syntax error', getProgramParameter: () => true,
     bufferData: (_, data) => uploads.push(data) }, { get: (o,k) => k in o ? o[k] : noop });

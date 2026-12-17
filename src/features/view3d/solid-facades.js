@@ -48,7 +48,7 @@
     var STRIDE = 8;   // floats per corner: position, then u, v, bands, colour and seed with shade
     var batch = buildingBuffer(STRIDE);
     var inView = frustum.pieces(1.15);   // the buildings on screen, for a fence 15 % wider than the screen
-    var meshCache = new Map(), previousKeys = null;
+    var meshCache = new Map(), previousKeys = null, balconyBatch=null;
     // Footprints the house layer models get no walls here while it draws: the model's walls stand a few
     // centimetres outside the footprint, and two wall sets that close z-fight as the camera zooms.
     var houses = false, modelled = new Map();
@@ -59,12 +59,27 @@
     // This frame's wall draw, kept as functions so a frame makes no closures (render() sets what they draw).
     var wallGl=null, wallRanges=null, wallCount=0, listAdd=null;
     function drawWalls() { if (wallRanges) frustum.draw(wallGl,wallRanges); else if (wallCount) wallGl.drawArrays(wallGl.TRIANGLES,0,wallCount); }
-    function listWall(first,n,b) { listAdd(first,n,b[0],b[1],b[2],b[3],b[4],b[5]); }
-    function listWalls(add) { listAdd=add; batch.each(listWall); listAdd=null; }
+    function listWall(first,n,b,key) {
+      var group=meshCache.get(key).balconies;
+      // Include the one-metre projection even though the wall buffer no longer contains it.
+      var pad=group ? group.rows[3] : 0;
+      if (group) balconyBatch.add(first,group);
+      listAdd(first,n,b[0]-pad,b[1]-pad,b[2],b[3]+pad,b[4]+pad,b[5]);
+    }
+    function listWalls(add) {
+      if (balconyBatch) balconyBatch.reset();
+      listAdd=add; batch.each(listWall); listAdd=null;
+    }
+    function drawShadow() {
+      drawWalls();
+      // Same stencil as the wall shadows, so the overhang never darkens the ground twice.
+      if (balconyBatch) balconyBatch.draw(anchorBuf,offsetsBuf,null,shadows.strength(map));
+    }
     function forget() { previousKeys=null; meshCache.clear(); modelled.clear(); batch.reset(); }
     function terrainChanged() { forget(); dirty = true; }
-    function moved() { view.cameraMoved(); }
-    function resized() { view.invalidate(); }
+    function cameraChanged() { if (balconyBatch) balconyBatch.move(); }
+    function moved() { cameraChanged(); view.cameraMoved(); }
+    function resized() { cameraChanged(); view.invalidate(); }
     function sourceChanged(event) {
       if (event.sourceId === sourceId) view.invalidate();
       else if (map.getTerrain() && event.sourceId === map.getTerrain().source) terrainChanged();
@@ -75,12 +90,13 @@
     // taller blocks and balconies under the windows of the styles that have them. Detail faces are plain walls in the
     // building's tint (lighter or darker), lit by the wall's direction.
     var BALCONY_STYLES = { plaster: true, panel: true, modern: true, brick: true }, BALCONIES_MAX = 160, detailScratch = new Float32Array(0);
-    function wallMesh(rings, base, top, terrain, look, detailed) {
+    var rowScratch=new Float32Array(BALCONIES_MAX*BALCONY_STRIDE);
+    function wallMesh(rings, base, top, terrain, look, detailed, instance) {
       var edges = 0, edge = 0, style = facadeStyles.styles[look.style];
       rings.forEach(function (ring) { edges += Math.max(0, ring.length-1); });
       var mesh = new Float32Array(edges*6*STRIDE), n = 0, balconies = 0;
       // detail goes into one scratch array kept between buildings (at most 8 faces a wall and 5 a balcony)
-      var extraNeed = detailed ? (edges*8 + (BALCONY_STYLES[style.name] ? BALCONIES_MAX*5 : 0))*6*STRIDE : 0, e = 0;
+      var extraNeed = detailed ? (edges*8 + (!instance && BALCONY_STYLES[style.name] ? BALCONIES_MAX*5 : 0))*6*STRIDE : 0, e = 0;
       if (detailScratch.length < extraNeed) detailScratch = new Float32Array(extraNeed * 1.5);
       var extra = detailed ? detailScratch : null;
       var floors = Math.max(1, Math.min(99, Math.round((top-base)/style.floor)));
@@ -117,10 +133,12 @@
         }
       });
       var walls = n < mesh.length ? mesh.subarray(0,n) : mesh;
-      if (!e) return walls;
+      if (!e) return {mesh:walls};
       var all = new Float32Array(walls.length + e);
       all.set(walls); all.set(extra.subarray(0, e), walls.length);
-      return all;
+      return {mesh:all, balconies:instance && balconies ? {
+        rows:rowScratch.slice(0,balconies*BALCONY_STRIDE), levels:new Uint8Array(balconies)
+      } : null};
 
       // One wall's detail. (ox, oy) is the outward normal; m is a metre in local units.
       function detail(x,y,nx,ny,ox,oy,bays,facing) {
@@ -157,6 +175,13 @@
             if ((b + f + look.seed) % 2 || balconies >= BALCONIES_MAX) continue;
             balconies++;
             var t0 = (b + 0.15) / bays, t1 = (b + 0.85) / bays, z = bottom + (f + 0.2) * floorHeight, slab = z + 0.15*m, rail = slab + 1*m;
+            if (instance) {
+              var at=(balconies-1)*BALCONY_STRIDE;
+              rowScratch[at++]=x+ex*t0; rowScratch[at++]=y+ey*t0; rowScratch[at++]=z; rowScratch[at++]=m;
+              rowScratch[at++]=ex*(t1-t0); rowScratch[at++]=ey*(t1-t0); rowScratch[at++]=ox*m; rowScratch[at++]=oy*m;
+              rowScratch[at++]=light; rowScratch[at++]=dark; rowScratch[at++]=facing; rowScratch[at]=inward;
+              continue;
+            }
             shelf(t0,t1,1,slab,light);                      // floor
             front(t0,t1,1,z,slab,light);                   // slab edge
             quad(t0,0,z, t0,1,z, t1,1,z, t1,0,z, dark, facing);   // underside
@@ -189,15 +214,16 @@
           // Retain separate parts of the same ID at a tile boundary.
           var look = facadeStyles.look(props, f.id, classified, props.style == null && rings[0][0]);
           var detailed = band === 0 && debug3d.detail;   // the HUD's Block detail switch can leave it out
-          var key = look.style + '/' + look.color + '/' + f.id + '/' + base + '/' + top + '/' + footprintKey(rings) + (detailed ? '/d' : '');
+          var instance=detailed && balconyBatch && debug3d.balconyInstances;
+          var key = look.style + '/' + look.color + '/' + f.id + '/' + base + '/' + top + '/' + footprintKey(rings) + (instance ? '/i' : detailed ? '/d' : '');
           if (seen.has(key)) return;
           if (houses && band === 0) {   // the house layer models these near footprints only
             if (!modelled.has(key)) modelled.set(key, takesHouseModel(f));
             if (modelled.get(key)) return;
           }
           seen.add(key);
-          if (!meshCache.has(key)) meshCache.set(key, wallMesh(rings, base, top, terrain, look, detailed));
-          if (f.id != null && meshCache.get(key).length) ids.add(f.id);
+          if (!meshCache.has(key)) meshCache.set(key, wallMesh(rings, base, top, terrain, look, detailed, instance));
+          if (f.id != null && meshCache.get(key).mesh.length) ids.add(f.id);
           bandOf[key] = band;
         });
       });
@@ -206,9 +232,13 @@
       meshCache.forEach(function(_,key){ if (!seen.has(key)) meshCache.delete(key); });
       var tally = view.lod.triangles.walls;
       tally[0] = tally[1] = 0;
-      seen.forEach(function (key) { tally[bandOf[key]] += meshCache.get(key).length / STRIDE / 3; });
+      seen.forEach(function (key) {
+        var entry=meshCache.get(key);
+        // Keep the full-detail reservation independent of the current projection.
+        tally[bandOf[key]] += entry.mesh.length / STRIDE / 3 + (entry.balconies ? entry.balconies.levels.length*10 : 0);
+      });
       modelled.forEach(function(skip,key){ if (!skip && !seen.has(key)) modelled.delete(key); });
-      var bytes = batch.sync(gl,seen,function(key){ return meshCache.get(key); });
+      var bytes = batch.sync(gl,seen,function(key){ return meshCache.get(key).mesh; });
       if (!marksPaused) walls.sync(map, ids);   // after the upload: these walls draw from this frame on
       return bytes;
     }
@@ -220,6 +250,7 @@
       redraw:function() { dirty=true; if (map) map.triggerRepaint(); },   // build again (the HUD's Block detail switch)
       // For the 3D debug HUD: buildings held in the buffer, and the façade filtering in use and its device limit.
       slots:function() { return batch.slots(); },
+      balconyStats:function() { return balconyBatch && balconyBatch.stats; },
       walled:function() { return walls.size(); },
       // The 3D debug HUD stops drawing the walls: their buildings get the full extrusion back until it resumes.
       pauseMarks:function(off) { marksPaused=off; if (off) walls.clear(map); else { previousKeys=null; dirty=true; if (map) map.triggerRepaint(); } },
@@ -233,6 +264,7 @@
         attrs=['pos','surface','paint'].map(function(k){return gl.getAttribLocation(program,k);});
         uniforms=['anchor','offsets','sheets','sunDir','sunColor','ambient','lit'].map(function(k){return gl.getUniformLocation(program,k);});
         buffer=gl.createBuffer();
+        try { balconyBatch=balconyRenderer(gl); } catch (e) { console.warn('Using baked balconies',e); }
         try { shadowProgram=shadows.create(gl); } catch (e) { console.warn('3D shadows failed:', e); }
         sharp=gl.getExtension('EXT_texture_filter_anisotropic');
         anisotropyMax=sharp ? gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 0;
@@ -255,6 +287,7 @@
         gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,null);
         map.on('move',moved); map.on('resize',resized); map.on('terrain',terrainChanged);
+        map.on('moveend',cameraChanged);
         map.on('sourcedata',sourceChanged);
         ready=true;   // only now: a shader that fails above throws, and MapLibre keeps calling render() on the layer
       },
@@ -300,12 +333,19 @@
         drawWalls();
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,null);
         for (i=0;i<attrs.length;i++) gl.disableVertexAttribArray(attrs[i]);
+        if (balconyBatch) {
+          balconyBatch.prepare(map,wallRanges,inView.stats.selections,now,anchor,offsets);
+          balconyBatch.draw(anchor,offsets,light,0);
+          gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+        }
         gl.disable(gl.POLYGON_OFFSET_FILL);
-        shadows.pass(gl,shadowProgram,map,anchor,offsets,STRIDE*4,drawWalls);
+        shadows.pass(gl,shadowProgram,map,anchor,offsets,STRIDE*4,drawShadow);
       },
       onRemove:function(owner,gl) {
         owner.off('move',moved); owner.off('resize',resized); owner.off('terrain',terrainChanged);
         owner.off('sourcedata',sourceChanged);
+        owner.off('moveend',cameraChanged);
+        if (balconyBatch) balconyBatch.destroy();
         walls.clear(owner);
         // whatever onAdd made, also before a failure
         if (sheets) gl.deleteTexture(sheets);

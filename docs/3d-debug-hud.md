@@ -1,6 +1,6 @@
 # 3D debug HUD and 3D lifecycle
 
-The 3D debug HUD measures a baseline for the tilted view before any rendering change. It reports frame times, resolution, the WebGL context, CPU time for vehicle and building work, draw calls per custom layer, and cache sizes. Its switches turn off one part of the scene at a time. It changes no rendering algorithm, shader, resolution rule or antialiasing setting.
+The 3D debug HUD reports frame times, resolution, the WebGL context, CPU time for vehicle and building work, draw calls per custom layer and cache sizes. Its switches isolate layers and compare balcony rendering modes.
 
 ## Open it
 
@@ -24,6 +24,10 @@ The text is written into one `<pre>` element every 250 ms. Measuring never alloc
 | Caches | Building slots held by the wall and house buffers, `landmarkLayers` for this map, custom layers in the style, tree tiles and road tiles. Across 2D↔3D round trips with the same settings, landmark layers stay at 1 and the custom layer count stays constant (8 with Detailed buildings). |
 | Marks and bands | `extrusion left out`: buildings marked `walled` and `modelled`, whose extrusion keeps only a roof band or nothing. `LOD`: buildings per distance band (near, middle, far, past the radius), the near and middle radii, the governor step, the triangles built per band and the estimate against the 300,000 budget ([levels of detail](rendering-performance.md#building-levels-of-detail-2026-12-14)). |
 
+The **Balconies** line splits the selected instances into full, slab and railing, railing alone and wall texture alone. Its triangle count covers the colour pass. The GPU table includes the extra draws under facades and shadows. The LOD band totals continue to count balconies at full detail to keep building selection stable.
+
+**Balcony rows** shows cached placements, their raw bytes (48 each), cumulative instance bytes uploaded since layer creation and CPU time for the last visibility and detail update while measuring. This excludes the shared model, staging memory and driver overhead. See [the comparison procedure](rendering-performance.md#instanced-balconies-2026-12-17).
+
 ## Isolation switches
 
 | Switch | How it works |
@@ -34,6 +38,8 @@ The text is written into one `<pre>` element every 250 ms. Measuring never alloc
 | 15 Hz vehicle setData | `buildVeh` still builds the features but skips `setData` on `v3-veh` and `v3-veh-far`. Vehicles drawn as 3D models never use `v3-veh`. Turn the menu's vehicle models off to measure the label path. |
 | Line-number overlay | The canvas is cleared once and not drawn. |
 | Block detail (near) | Band-0 blocks are built again without plinth, cornice, parapet and balconies. |
+| Instanced balconies | Clear to rebuild the original five faces in the wall buffer. The layer also uses this fallback if the balcony program fails to compile. |
+| Adaptive balconies | Clear with instancing enabled to draw every selected balcony at full detail. Both switches default to on. |
 | Lock DPR at max | `renderBudget.lock(true)` keeps the level-0 pixel ratio. `renderBudget.slow` still reports the real level, so the 10 Hz vehicle rate under pressure is unchanged. |
 | Façade anisotropy | `Default`, `1x`, `4x` or `Max` sets `debug3d.anisotropy` (`Default` sets 0, which leaves the layer's own value). Each façade layer applies it with `texParameterf` on its `TEXTURE_2D_ARRAY` the next time it draws. The layer's default is `Math.min(16, max)` on a desktop and 4 on a phone (since Phase 3). |
 

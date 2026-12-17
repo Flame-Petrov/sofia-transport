@@ -29,6 +29,11 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 ## Current roadmap and handoff
 
+**2026-12-17 — [Instanced balconies](docs/rendering-performance.md#instanced-balconies-2026-12-17).** GitHub Pages release based on 591ea80. The existing distance bands remain in place. The separate local façade band changes are outside this release.
+
+- Open 3D with Detailed buildings and zoom into a panel block. The [debug HUD](docs/3d-debug-hud.md) compares baked faces, full instances and adaptive instances. The new `balconies.js` shares a model, wall visibility ranges and the shadow stencil. `solid-facades.js` supplies 48-byte instance rows. `building-view.js` exposes slot keys.
+- Verify with the Node rendering tests and `tests/building-lod-browser.py OUTPUT --balconies compare`. Next check transitions on physical phones.
+
 **2026-12-14 — [Flat Follow in one frame](docs/single-map.md#flat-follow-in-one-frame-2026-12-14).** Rebuilt 114. Fixes whole-map jitter and periodic frame drops in 2D vehicle Follow.
 
 - `viewport.js`: vehicle Follow pans live. `drawNow()` runs `jumpTo` plus a synchronous `redraw()` in the `motionFrame` callback, so the canvas, its CSS offset and the overlays change in one frame. `sync(true)` uses the same path. `map.handsOn()` pauses the cameras while the map is touched or wheel-zoomed, because `jumpTo` stops MapLibre's gestures.

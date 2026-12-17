@@ -24,11 +24,14 @@
       ['vehData', '15 Hz vehicle setData', true],
       ['overlay', 'Line-number overlay', true],
       ['detail', 'Block detail (near)', true],
+      ['balconyInstances', 'Instanced balconies', true],
+      ['balconyLod', 'Adaptive balconies', true],
       ['lockDpr', 'Lock DPR at max', false]
     ];
 
     // Read by the hooks in the layers and view.js. `anisotropy` 0 keeps the façade default.
-    var api = { P: P, C: C, active: false, vehData: true, overlay: true, roads: true, detail: true, anisotropy: 0 };
+    var api = { P: P, C: C, active: false, vehData: true, overlay: true, roads: true, detail: true,
+      balconyInstances:true, balconyLod:true, anisotropy: 0 };
     var shown = new Uint8Array(NP).fill(1);   // custom layers drawn (P index)
     var current = P.MAPLIBRE;                 // the pass the next draw call belongs to
     var accDraws = new Int32Array(NP), accTris = new Float64Array(NP), accInst = new Float64Array(NP);
@@ -169,6 +172,12 @@
       lines.push('', 'building slots ' + slots + ' · landmark layers ' + buildingMaterials.landmarkLayerCount(map3) + ' · custom layers ' + live.length,
         'tree tiles ' + treeStats.tiles + ' · road tiles ' + (roadStore.available() ? roadStore.ready.length : '-'),
         'extrusion left out: walled ' + walled + ' · modelled ' + modelled);
+      facades.forEach(function(e) {
+        var b=e.layer.balconyStats();
+        if (!b || !api.balconyInstances) { lines.push('Balconies baked'); return; }
+        lines.push('Balconies full/slab/rail/texture '+b.counts[4]+'/'+b.counts[3]+'/'+b.counts[2]+'/'+b.counts[1]+' · '+b.triangles+' tris',
+          'Balcony rows '+b.cached+' · '+short(b.cached*BALCONY_STRIDE*4)+' B cached · '+short(b.uploaded)+' B sent · last selection '+b.ms.toFixed(2)+' ms');
+      });
       var lod = buildingLod(map3);
       if (lod) {
         var t = lod.triangles;
@@ -199,7 +208,13 @@
       else if (key === 'vehicles') shown[P.VEHICLES] = on ? 1 : 0;
       else if (key === 'vehData') { api.vehData = on; if (on && view) view.vehiclesChanged(); }
       else if (key === 'overlay') api.overlay = on;
-      else if (key === 'detail') { if (api.detail !== on) { api.detail = on; for (var i = 0; i < live.length; i++) if (live[i].layer.redraw) live[i].layer.redraw(); } }
+      else if (key === 'detail' || key === 'balconyInstances') {
+        if (api[key] !== on) {
+          api[key] = on;
+          for (var i = 0; i < live.length; i++) if (live[i].layer.redraw) live[i].layer.redraw();
+        }
+      }
+      else if (key === 'balconyLod') api.balconyLod=on;
       else if (key === 'lockDpr') renderBudget.lock(on);
       if (view) view.map.triggerRepaint();
     }

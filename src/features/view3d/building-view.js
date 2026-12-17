@@ -97,8 +97,8 @@
       slots: function () { return slots.size; },
       // Changes whenever a building is written, blanked or the buffer rewritten.
       version: function () { return version; },
-      // fn(first vertex, vertex count, box [x0, y0, z0, x1, y1, z1]) for each building, in buffer order.
-      each: function (fn) { slots.forEach(function (slot) { fn(slot.at / stride, slot.size / stride, slot.box); }); },
+      // fn(first vertex, vertex count, box [x0, y0, z0, x1, y1, z1], key) in buffer order.
+      each: function (fn) { slots.forEach(function (slot,key) { fn(slot.at / stride, slot.size / stride, slot.box,key); }); },
       // The meshes behind the keys have changed: the next sync writes everything again.
       reset: function () { stale = true; },
       // `keys` is the set of buildings to draw and `meshOf` returns a key's vertices. The buffer
