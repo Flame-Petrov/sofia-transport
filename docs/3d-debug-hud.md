@@ -20,7 +20,7 @@ The text is written into one `<pre>` element every 250 ms. Measuring never alloc
 | canvas | Drawing buffer size in device pixels and in CSS pixels. |
 | WebGL | Version, `getContextAttributes().antialias`, `WEBGL_multi_draw`, and the façade anisotropy in use against the device maximum. |
 | CPU | Average ms per call, calls per second and ms per second over the last window for `advanceVehicles`, `buildVeh` with its GeoJSON `setData`, the line-number canvas, the building feature query (`building-view.js`) and the wall and house rebuilds. |
-| GPU (last frame) | Draw calls, triangles and instances for facades, houses, landmarks, metro roofs, roads, trees, vehicles, shadows and everything else MapLibre draws. A `WEBGL_multi_draw` call counts as one draw with the triangles of all its ranges. Shadow draws count under shadows rather than under the layer that casts them. |
+| GPU (last frame) | Draw calls, triangles and instances for facades, houses, landmarks, metro roofs, roads, trees, shop fronts, vehicles, shadows and everything else MapLibre draws. A `WEBGL_multi_draw` call counts as one draw with the triangles of all its ranges. Shadow draws count under shadows rather than under the layer that casts them. |
 | Caches | Building slots held by the wall and house buffers, `landmarkLayers` for this map, custom layers in the style, tree tiles and road tiles. Across 2D↔3D round trips with the same settings, landmark layers stay at 1 and the custom layer count stays constant (8 with Detailed buildings). |
 | Marks and bands | `extrusion left out`: buildings marked `walled` and `modelled`, whose extrusion keeps only a roof band or nothing. `LOD`: buildings per distance band (near, middle, far, past the radius), the near and middle radii, the governor step, the triangles built per band and the estimate against the 300,000 budget ([levels of detail](rendering-performance.md#building-levels-of-detail-2026-12-14)). |
 
@@ -29,7 +29,7 @@ The text is written into one `<pre>` element every 250 ms. Measuring never alloc
 | Switch | How it works |
 | --- | --- |
 | Base building extrusions | `buildingMaterials.setExtrusionsShown(false)` sets `fill-extrusion-opacity` 0 on the style's extrusion and its `-material` copy. MapLibre skips the draw, but the walls, houses and their feature queries keep working. Roofs disappear with it. |
-| Textured walls, House models, Landmarks & metro roofs, Trees, 3D vehicle models | The tagged layer's `render` returns at once. Hiding houses leaves the gaps in the walls where house models stand. |
+| Textured walls, House models, Landmarks & metro roofs, Trees, Shop fronts, 3D vehicle models | The tagged layer's `render` returns at once. Hiding houses leaves the gaps in the walls where house models stand. |
 | Custom roads | `roads.setShown(false)`. The layer sleeps and shows the flat street lines again. |
 | 15 Hz vehicle setData | `buildVeh` still builds the features but skips `setData` on `v3-veh` and `v3-veh-far`. Vehicles drawn as 3D models never use `v3-veh`. Turn the menu's vehicle models off to measure the label path. |
 | Line-number overlay | The canvas is cleared once and not drawn. |

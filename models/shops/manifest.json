@@ -1,0 +1,1119 @@
+[
+  {
+    "id": "clothing",
+    "label": "Clothing",
+    "osm": [
+      "shop=clothes"
+    ],
+    "placement": "frontage",
+    "width": 7,
+    "depth": 1.18,
+    "height": 3.75,
+    "files": {
+      "lod0": "clothing.lod0.glb",
+      "lod1": "clothing.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 432,
+      "lod1": 41
+    },
+    "materials": [
+      "brand",
+      "fabric",
+      "frame",
+      "glass",
+      "metal",
+      "oak",
+      "reflection",
+      "sign_light",
+      "trim",
+      "wall"
+    ],
+    "brand_default": "#955768"
+  },
+  {
+    "id": "restaurant",
+    "label": "Restaurant",
+    "osm": [
+      "amenity=restaurant"
+    ],
+    "placement": "frontage",
+    "width": 8,
+    "depth": 1.18,
+    "height": 3.85,
+    "files": {
+      "lod0": "restaurant.lod0.glb",
+      "lod1": "restaurant.lod1.glb",
+      "terrace": "restaurant.terrace.glb"
+    },
+    "triangles": {
+      "lod0": 455,
+      "lod1": 50,
+      "terrace": 216
+    },
+    "materials": [
+      "brand",
+      "fabric",
+      "frame",
+      "glass",
+      "metal",
+      "oak",
+      "plant",
+      "reflection",
+      "sign_light",
+      "stone",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#853e34"
+  },
+  {
+    "id": "beauty_salon",
+    "label": "Beauty salon",
+    "osm": [
+      "shop=beauty"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.18,
+    "height": 3.65,
+    "files": {
+      "lod0": "beauty_salon.lod0.glb",
+      "lod1": "beauty_salon.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 300,
+      "lod1": 50
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "frost",
+      "glass",
+      "metal",
+      "plant",
+      "reflection",
+      "sign_light",
+      "stone",
+      "wall"
+    ],
+    "brand_default": "#cc929a"
+  },
+  {
+    "id": "fast_food",
+    "label": "Fast food",
+    "osm": [
+      "amenity=fast_food"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.18,
+    "height": 3.6,
+    "files": {
+      "lod0": "fast_food.lod0.glb",
+      "lod1": "fast_food.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 236,
+      "lod1": 56
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "reflection",
+      "shadow",
+      "sign_light",
+      "wall"
+    ],
+    "brand_default": "#bd552b"
+  },
+  {
+    "id": "convenience",
+    "label": "Convenience store",
+    "osm": [
+      "shop=convenience"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.18,
+    "height": 3.95,
+    "files": {
+      "lod0": "convenience.lod0.glb",
+      "lod1": "convenience.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 331,
+      "lod1": 58
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "frost",
+      "glass",
+      "green",
+      "metal",
+      "reflection",
+      "shadow",
+      "sign_light",
+      "stone",
+      "trim",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#508050"
+  },
+  {
+    "id": "company_office",
+    "label": "Company office",
+    "osm": [
+      "office=company"
+    ],
+    "placement": "frontage",
+    "width": 6,
+    "depth": 1.18,
+    "height": 3.8,
+    "files": {
+      "lod0": "company_office.lod0.glb",
+      "lod1": "company_office.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 276,
+      "lod1": 60
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "frost",
+      "glass",
+      "metal",
+      "reflection",
+      "shadow",
+      "sign_light",
+      "trim",
+      "wall"
+    ],
+    "brand_default": "#46687c"
+  },
+  {
+    "id": "cafe",
+    "label": "Café",
+    "osm": [
+      "amenity=cafe"
+    ],
+    "placement": "frontage",
+    "width": 6,
+    "depth": 1.18,
+    "height": 3.6,
+    "files": {
+      "lod0": "cafe.lod0.glb",
+      "lod1": "cafe.lod1.glb",
+      "terrace": "cafe.terrace.glb"
+    },
+    "triangles": {
+      "lod0": 402,
+      "lod1": 56,
+      "terrace": 232
+    },
+    "materials": [
+      "brand",
+      "fabric",
+      "frame",
+      "glass",
+      "metal",
+      "oak",
+      "reflection",
+      "sign_light",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#99613c"
+  },
+  {
+    "id": "hairdresser",
+    "label": "Hairdresser",
+    "osm": [
+      "shop=hairdresser"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.18,
+    "height": 3.55,
+    "files": {
+      "lod0": "hairdresser.lod0.glb",
+      "lod1": "hairdresser.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 476,
+      "lod1": 52
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "frost",
+      "glass",
+      "metal",
+      "reflection",
+      "shadow",
+      "sign_light",
+      "wall",
+      "white"
+    ],
+    "brand_default": "#567e7c"
+  },
+  {
+    "id": "pharmacy",
+    "label": "Pharmacy",
+    "osm": [
+      "amenity=pharmacy",
+      "healthcare=pharmacy"
+    ],
+    "placement": "frontage",
+    "width": 6,
+    "depth": 1.3,
+    "height": 3.9,
+    "files": {
+      "lod0": "pharmacy.lod0.glb",
+      "lod1": "pharmacy.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 220,
+      "lod1": 52
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "reflection",
+      "sign_light",
+      "wall",
+      "white"
+    ],
+    "brand_default": "#118454"
+  },
+  {
+    "id": "dentist",
+    "label": "Dentist",
+    "osm": [
+      "amenity=dentist",
+      "healthcare=dentist"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.18,
+    "height": 3.75,
+    "files": {
+      "lod0": "dentist.lod0.glb",
+      "lod1": "dentist.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 262,
+      "lod1": 45
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "frost",
+      "glass",
+      "metal",
+      "reflection",
+      "shadow",
+      "sign_light",
+      "wall"
+    ],
+    "brand_default": "#49a5af"
+  },
+  {
+    "id": "supermarket",
+    "label": "Supermarket",
+    "osm": [
+      "shop=supermarket"
+    ],
+    "placement": "frontage",
+    "width": 12,
+    "depth": 1.18,
+    "height": 4.25,
+    "files": {
+      "lod0": "supermarket.lod0.glb",
+      "lod1": "supermarket.lod1.glb",
+      "terrace": "supermarket.terrace.glb"
+    },
+    "triangles": {
+      "lod0": 390,
+      "lod1": 50,
+      "terrace": 300
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "frost",
+      "glass",
+      "metal",
+      "reflection",
+      "rubber",
+      "sign_light",
+      "wall"
+    ],
+    "brand_default": "#9e4836"
+  },
+  {
+    "id": "car_repair",
+    "label": "Car repair",
+    "osm": [
+      "shop=car_repair"
+    ],
+    "placement": "frontage",
+    "width": 7,
+    "depth": 1.25,
+    "height": 4.2,
+    "files": {
+      "lod0": "car_repair.lod0.glb",
+      "lod1": "car_repair.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 453,
+      "lod1": 52
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "reflection",
+      "rubber",
+      "shadow",
+      "sign_light",
+      "stone",
+      "wall"
+    ],
+    "brand_default": "#ae572a"
+  },
+  {
+    "id": "post_office",
+    "label": "Post office",
+    "osm": [
+      "amenity=post_office"
+    ],
+    "placement": "frontage",
+    "width": 6,
+    "depth": 1.18,
+    "height": 3.8,
+    "files": {
+      "lod0": "post_office.lod0.glb",
+      "lod1": "post_office.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 247,
+      "lod1": 47
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "reflection",
+      "sign_light",
+      "trim",
+      "wall"
+    ],
+    "brand_default": "#daaa3f"
+  },
+  {
+    "id": "bank",
+    "label": "Bank",
+    "osm": [
+      "amenity=bank"
+    ],
+    "placement": "frontage",
+    "width": 8,
+    "depth": 1.18,
+    "height": 4.1,
+    "files": {
+      "lod0": "bank.lod0.glb",
+      "lod1": "bank.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 409,
+      "lod1": 53
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "frost",
+      "glass",
+      "metal",
+      "reflection",
+      "shadow",
+      "sign_light",
+      "stone",
+      "wall"
+    ],
+    "brand_default": "#405b72"
+  },
+  {
+    "id": "greengrocer",
+    "label": "Greengrocer",
+    "osm": [
+      "shop=greengrocer"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.28,
+    "height": 3.8,
+    "files": {
+      "lod0": "greengrocer.lod0.glb",
+      "lod1": "greengrocer.lod1.glb",
+      "terrace": "greengrocer.terrace.glb"
+    },
+    "triangles": {
+      "lod0": 272,
+      "lod1": 57,
+      "terrace": 294
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "fruit",
+      "glass",
+      "leaf",
+      "metal",
+      "oak",
+      "produce",
+      "reflection",
+      "shadow",
+      "sign_light",
+      "trim",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#60823a"
+  },
+  {
+    "id": "kindergarten",
+    "label": "Kindergarten",
+    "osm": [
+      "amenity=kindergarten"
+    ],
+    "placement": "frontage",
+    "width": 8,
+    "depth": 1.18,
+    "height": 3.65,
+    "files": {
+      "lod0": "kindergarten.lod0.glb",
+      "lod1": "kindergarten.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 430,
+      "lod1": 54
+    },
+    "materials": [
+      "blue",
+      "brand",
+      "flower",
+      "frame",
+      "glass",
+      "gold",
+      "green",
+      "metal",
+      "red",
+      "reflection",
+      "sign_light",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#d59238"
+  },
+  {
+    "id": "florist",
+    "label": "Florist",
+    "osm": [
+      "shop=florist"
+    ],
+    "placement": "frontage",
+    "width": 4,
+    "depth": 1.18,
+    "height": 3.65,
+    "files": {
+      "lod0": "florist.lod0.glb",
+      "lod1": "florist.lod1.glb",
+      "terrace": "florist.terrace.glb"
+    },
+    "triangles": {
+      "lod0": 281,
+      "lod1": 47,
+      "terrace": 290
+    },
+    "materials": [
+      "brand",
+      "flower",
+      "frame",
+      "glass",
+      "gold",
+      "metal",
+      "plant",
+      "red",
+      "reflection",
+      "sign_light",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#427355"
+  },
+  {
+    "id": "school",
+    "label": "School",
+    "osm": [
+      "amenity=school"
+    ],
+    "placement": "frontage",
+    "width": 10,
+    "depth": 1.18,
+    "height": 4.45,
+    "files": {
+      "lod0": "school.lod0.glb",
+      "lod1": "school.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 368,
+      "lod1": 56
+    },
+    "materials": [
+      "blue",
+      "brand",
+      "frame",
+      "glass",
+      "gold",
+      "green",
+      "metal",
+      "red",
+      "reflection",
+      "sign_light",
+      "stone",
+      "wall",
+      "white"
+    ],
+    "brand_default": "#823e32"
+  },
+  {
+    "id": "bakery",
+    "label": "Bakery",
+    "osm": [
+      "shop=bakery"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.18,
+    "height": 3.65,
+    "files": {
+      "lod0": "bakery.lod0.glb",
+      "lod1": "bakery.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 490,
+      "lod1": 50
+    },
+    "materials": [
+      "brand",
+      "fabric",
+      "frame",
+      "glass",
+      "metal",
+      "oak",
+      "reflection",
+      "sign_light",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#aa6532"
+  },
+  {
+    "id": "insurance",
+    "label": "Insurance office",
+    "osm": [
+      "office=insurance",
+      "shop=insurance"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.18,
+    "height": 3.7,
+    "files": {
+      "lod0": "insurance.lod0.glb",
+      "lod1": "insurance.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 285,
+      "lod1": 41
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "frost",
+      "glass",
+      "metal",
+      "reflection",
+      "sign_light",
+      "wall"
+    ],
+    "brand_default": "#50779b"
+  },
+  {
+    "id": "kiosk",
+    "label": "Kiosk",
+    "osm": [
+      "shop=kiosk"
+    ],
+    "placement": "standalone",
+    "width": 2.4,
+    "depth": 1.8,
+    "height": 2.6,
+    "files": {
+      "lod0": "kiosk.lod0.glb",
+      "lod1": "kiosk.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 294,
+      "lod1": 34
+    },
+    "materials": [
+      "blue",
+      "brand",
+      "fabric",
+      "frame",
+      "glass",
+      "gold",
+      "metal",
+      "red",
+      "shadow",
+      "sign_light",
+      "trim"
+    ],
+    "brand_default": "#567879"
+  },
+  {
+    "id": "car_parts",
+    "label": "Car parts",
+    "osm": [
+      "shop=car_parts"
+    ],
+    "placement": "frontage",
+    "width": 6,
+    "depth": 1.18,
+    "height": 3.85,
+    "files": {
+      "lod0": "car_parts.lod0.glb",
+      "lod1": "car_parts.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 444,
+      "lod1": 52
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "rubber",
+      "shadow",
+      "sign_light",
+      "wall"
+    ],
+    "brand_default": "#825043"
+  },
+  {
+    "id": "liquor_store",
+    "label": "Liquor store",
+    "osm": [
+      "shop=alcohol"
+    ],
+    "placement": "frontage",
+    "width": 4,
+    "depth": 1.18,
+    "height": 3.65,
+    "files": {
+      "lod0": "liquor_store.lod0.glb",
+      "lod1": "liquor_store.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 482,
+      "lod1": 56
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "green",
+      "metal",
+      "oak",
+      "sign_light",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#693748"
+  },
+  {
+    "id": "bar",
+    "label": "Bar",
+    "osm": [
+      "amenity=bar"
+    ],
+    "placement": "frontage",
+    "width": 6,
+    "depth": 1.18,
+    "height": 3.65,
+    "files": {
+      "lod0": "bar.lod0.glb",
+      "lod1": "bar.lod1.glb",
+      "terrace": "bar.terrace.glb"
+    },
+    "triangles": {
+      "lod0": 258,
+      "lod1": 47,
+      "terrace": 196
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "oak",
+      "sign_light",
+      "wall"
+    ],
+    "brand_default": "#493956"
+  },
+  {
+    "id": "clinic",
+    "label": "Medical centre",
+    "osm": [
+      "amenity=clinic",
+      "healthcare=clinic"
+    ],
+    "placement": "frontage",
+    "width": 8,
+    "depth": 1.18,
+    "height": 4.1,
+    "files": {
+      "lod0": "clinic.lod0.glb",
+      "lod1": "clinic.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 332,
+      "lod1": 56
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "frost",
+      "glass",
+      "metal",
+      "reflection",
+      "sign_light",
+      "stone",
+      "wall"
+    ],
+    "brand_default": "#689dbf"
+  },
+  {
+    "id": "fuel_station",
+    "label": "Fuel station",
+    "osm": [
+      "amenity=fuel"
+    ],
+    "placement": "standalone",
+    "width": 22,
+    "depth": 16,
+    "height": 5,
+    "files": {
+      "lod0": "fuel_station.lod0.glb",
+      "lod1": "fuel_station.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 690,
+      "lod1": 144
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "rubber",
+      "sign_light",
+      "stone",
+      "trim",
+      "wall"
+    ],
+    "brand_default": "#357d79"
+  },
+  {
+    "id": "place_of_worship",
+    "label": "Chapel",
+    "osm": [
+      "amenity=place_of_worship"
+    ],
+    "placement": "standalone",
+    "width": 7,
+    "depth": 5,
+    "height": 6.8,
+    "files": {
+      "lod0": "place_of_worship.lod0.glb",
+      "lod1": "place_of_worship.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 610,
+      "lod1": 76
+    },
+    "materials": [
+      "brand",
+      "glass",
+      "gold",
+      "roof",
+      "shadow",
+      "stone",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#924a34"
+  },
+  {
+    "id": "place_of_worship_front",
+    "label": "Chapel portal",
+    "osm": [
+      "amenity=place_of_worship"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.18,
+    "height": 4.45,
+    "files": {
+      "lod0": "place_of_worship_front.lod0.glb",
+      "lod1": "place_of_worship_front.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 424,
+      "lod1": 40
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "gold",
+      "metal",
+      "roof",
+      "shadow",
+      "sign_light",
+      "stone",
+      "trim",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#924a34"
+  },
+  {
+    "id": "jewellery",
+    "label": "Jewellery",
+    "osm": [
+      "shop=jewelry"
+    ],
+    "placement": "frontage",
+    "width": 4,
+    "depth": 1.18,
+    "height": 3.8,
+    "files": {
+      "lod0": "jewellery.lod0.glb",
+      "lod1": "jewellery.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 362,
+      "lod1": 50
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "sign_light",
+      "trim",
+      "wall"
+    ],
+    "brand_default": "#3d565b"
+  },
+  {
+    "id": "hotel",
+    "label": "Hotel",
+    "osm": [
+      "tourism=hotel"
+    ],
+    "placement": "frontage",
+    "width": 8,
+    "depth": 1.3,
+    "height": 4.6,
+    "files": {
+      "lod0": "hotel.lod0.glb",
+      "lod1": "hotel.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 480,
+      "lod1": 54
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "plant",
+      "reflection",
+      "sign_light",
+      "stone",
+      "wall"
+    ],
+    "brand_default": "#684456"
+  },
+  {
+    "id": "placeholder_1",
+    "label": "Single bay",
+    "osm": [
+      "shop=yes"
+    ],
+    "placement": "frontage",
+    "width": 4,
+    "depth": 1.18,
+    "height": 3.5,
+    "files": {
+      "lod0": "placeholder_1.lod0.glb",
+      "lod1": "placeholder_1.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 98,
+      "lod1": 32
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "reflection",
+      "wall"
+    ],
+    "brand_default": "#737f80"
+  },
+  {
+    "id": "placeholder_2",
+    "label": "Two bays",
+    "osm": [
+      "shop=yes"
+    ],
+    "placement": "frontage",
+    "width": 8,
+    "depth": 1.18,
+    "height": 3.65,
+    "files": {
+      "lod0": "placeholder_2.lod0.glb",
+      "lod1": "placeholder_2.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 110,
+      "lod1": 34
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "reflection",
+      "shadow",
+      "wall"
+    ],
+    "brand_default": "#737f80"
+  },
+  {
+    "id": "placeholder_3",
+    "label": "Basement shop",
+    "osm": [
+      "shop=yes"
+    ],
+    "placement": "frontage",
+    "width": 4,
+    "depth": 1.18,
+    "height": 1.95,
+    "files": {
+      "lod0": "placeholder_3.lod0.glb",
+      "lod1": "placeholder_3.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 104,
+      "lod1": 36
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "sign_light",
+      "wall"
+    ],
+    "brand_default": "#737f80"
+  },
+  {
+    "id": "placeholder_4",
+    "label": "Raised shop",
+    "osm": [
+      "shop=yes"
+    ],
+    "placement": "frontage",
+    "width": 5,
+    "depth": 1.18,
+    "height": 3.95,
+    "files": {
+      "lod0": "placeholder_4.lod0.glb",
+      "lod1": "placeholder_4.lod1.glb"
+    },
+    "triangles": {
+      "lod0": 212,
+      "lod1": 44
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "reflection",
+      "sign_light",
+      "stone",
+      "wall"
+    ],
+    "brand_default": "#737f80"
+  },
+  {
+    "id": "placeholder_5",
+    "label": "Shop with awning",
+    "osm": [
+      "shop=yes"
+    ],
+    "placement": "frontage",
+    "width": 6,
+    "depth": 1.28,
+    "height": 3.65,
+    "files": {
+      "lod0": "placeholder_5.lod0.glb",
+      "lod1": "placeholder_5.lod1.glb",
+      "terrace": "placeholder_5.terrace.glb"
+    },
+    "triangles": {
+      "lod0": 106,
+      "lod1": 36,
+      "terrace": 108
+    },
+    "materials": [
+      "brand",
+      "frame",
+      "glass",
+      "metal",
+      "reflection",
+      "wall",
+      "wood"
+    ],
+    "brand_default": "#737f80"
+  }
+]

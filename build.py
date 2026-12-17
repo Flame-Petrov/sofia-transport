@@ -61,6 +61,11 @@ def render(standalone):
                 manifest = {key: hosted_tile(f"tiles/roads/15/{key}.bin.gz", base64.b64decode(value.removeprefix("-")))
                             for key, value in entries.items()}
             return tile_table_js(head, "sofiaRoadTiles", manifest, compact=True)
+        if path.name == "shop-tiles.js" and not standalone:
+            head, entries = split_tile_table(content, "sofiaShopTiles")
+            manifest = {key: hosted_tile(f"tiles/shops/14/{key}.bin.gz", base64.b64decode(value))
+                        for key, value in entries.items()}
+            return tile_table_js(head, "sofiaShopTiles", manifest, compact=True)
         if path.name == "tree-tiles.js" and not standalone:
             # The standalone page embeds every tree tile (the file as it is).
             head, entries = split_tile_table(content, "sofiaTreeTiles")
@@ -75,6 +80,12 @@ def render(standalone):
         if standalone:
             payload = base64.b64encode((SITE / payload).read_bytes()).decode("ascii")
         page = page.replace("{{vehicle-model " + model + "}}", payload)
+    # Shop fronts: the hosted page fetches each model when first needed, the numbered release embeds them all.
+    shop_models = {}
+    for glb in sorted((SITE / "models/shops").glob("*.glb")):
+        relative = f"models/shops/{glb.name}"
+        shop_models[glb.name] = base64.b64encode(glb.read_bytes()).decode("ascii") if standalone else relative
+    page = page.replace("/*{{shop-models}}*/ {}", json.dumps(shop_models, separators=(",", ":")))
     if "{{include " in page:
         raise ValueError("Malformed or nested include in source")
     unused = sorted(p for p in SOURCE.rglob("*") if p.suffix in {".js", ".css", ".html"} and p not in used)

@@ -94,11 +94,16 @@
     bindSwitch(textureBox, 'sofia_3d_building_textures', false, function () { refresh(); applyBuildingTextures(); });
     var vehicleModelBox = document.getElementById('v3VehicleModels'), buildingBox = document.getElementById('v3Buildings'), landmarkBox = document.getElementById('v3Landmarks');
     bindSwitch(vehicleModelBox, 'sofia_3d_vehicle_models', true, function () { view3d.vehicleSceneChanged(); if (m3) m3.triggerRepaint(); });
-    bindSwitch(buildingBox, 'sofia_3d_buildings', true, function () { refresh(); applyBuildingTextures(); });
+    bindSwitch(buildingBox, 'sofia_3d_buildings', true, function () { refresh(); applyBuildingTextures(); applyShops(); });
     bindSwitch(landmarkBox, 'sofia_3d_landmarks', true, function () { applyBuildingTextures(); });
     var treeBox = document.getElementById('v3Trees');
     bindSwitch(treeBox, 'sofia_3d_trees', true, function (on) { trees.setShown(on); if (m3) m3.triggerRepaint(); });
     trees.setShown(treeBox.checked);
+    // Shop fronts stand on the buildings' walls, so they show only while the buildings do.
+    var shopBox = document.getElementById('v3Shops');
+    function applyShops() { shops.setShown(shopBox.checked && buildingBox.checked); if (m3) m3.triggerRepaint(); }
+    bindSwitch(shopBox, 'sofia_3d_shops', true, applyShops);
+    applyShops();
     var roadBox = document.getElementById('v3Roads'), roads = null;   // the 3D road layer while the 3D map is open
     bindSwitch(roadBox, 'sofia_3d_roads', true, function (on) { if (roads) roads.setShown(on && debug3d.roads); });
     bindSwitch(houseBox, 'sofia_3d_house_designs', false, function () { refresh(); applyBuildingTextures(); });
@@ -171,6 +176,7 @@
       document.getElementById('v3VehGroup').hidden = !show;
       document.getElementById('v3LandmarkRow').hidden = !window.DecompressionStream;
       document.getElementById('v3TreeRow').hidden = !show || !window.DecompressionStream;
+      document.getElementById('v3ShopRow').hidden = !window.DecompressionStream;
       document.getElementById('v3RoadRow').hidden = !show || !roadStore.available();
       document.getElementById('v3DayRow').hidden = !show;
       document.getElementById('v3HelpBtn').hidden = !show;
@@ -465,6 +471,9 @@
       listen('moveend', function () { if (!selfMove) railsDirty = true; });
       // Trees: under the vehicles, depth-tested against the buildings.
       try { m3.addLayer(debug3d.tag(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 }), debug3d.P.TREES)); } catch (e) { console.warn('3D trees failed:', e); }
+      // Shop fronts on the ground floors: depth-tested against the walls they stand on, and drawn before the map's
+      // labels, so each shop's own icon and name stay on top of its front as they stay on top of the buildings.
+      try { m3.addLayer(debug3d.tag(shops.layer({ id: 'v3-shops', budget: IS_IOS ? 90000 : 180000 }), debug3d.P.SHOPS), sym); } catch (e) { console.warn('3D shop fronts failed:', e); }
       // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
       try { m3.addLayer(debug3d.tag(vehicleModelLayer(function () { return drawn; }), debug3d.P.VEHICLES)); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
       // v103: all stops (from street level, as in 2D; a searched line's stops at any zoom, in its colour).

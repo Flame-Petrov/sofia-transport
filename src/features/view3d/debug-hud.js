@@ -6,8 +6,8 @@
   // the HUD is on. Measuring never allocates per frame: counters are typed arrays, swapped at each map frame.
   // Guide: docs/3d-debug-hud.md.
   var debug3d = (function () {
-    var P = { FACADES: 0, HOUSES: 1, LANDMARKS: 2, METRO: 3, ROADS: 4, TREES: 5, VEHICLES: 6, SHADOWS: 7, MAPLIBRE: 8 };
-    var PASS_NAMES = ['facades', 'houses', 'landmarks', 'metro-roofs', 'roads', 'trees', 'vehicles', 'shadows', 'maplibre'];
+    var P = { FACADES: 0, HOUSES: 1, LANDMARKS: 2, METRO: 3, ROADS: 4, TREES: 5, VEHICLES: 6, SHADOWS: 7, SHOPS: 8, MAPLIBRE: 9 };
+    var PASS_NAMES = ['facades', 'houses', 'landmarks', 'metro-roofs', 'roads', 'trees', 'vehicles', 'shadows', 'shops', 'maplibre'];
     var C = { ADVANCE: 0, VEHICLES: 1, OVERLAY: 2, QUERY: 3, REBUILD: 4 };
     var CPU_NAMES = ['advanceVehicles', 'buildVeh + setData', 'number overlay', 'building query', 'building rebuild'];
     var NP = PASS_NAMES.length, NC = CPU_NAMES.length, RING = 120, TEXT_MS = 250, ANISOTROPY_DEFAULT = '0';   // 0: the façade layer's own default
@@ -19,6 +19,7 @@
       ['landmarks', 'Landmarks & metro roofs', true],
       ['roads', 'Custom roads', true],
       ['trees', 'Trees', true],
+      ['shops', 'Shop fronts', true],
       ['vehicles', '3D vehicle models', true],
       ['vehData', '15 Hz vehicle setData', true],
       ['overlay', 'Line-number overlay', true],
@@ -194,6 +195,7 @@
       // Roads switch through the layer itself: it shows the flat street lines again while it is off.
       else if (key === 'roads') { api.roads = on; if (view) view.roadsChanged(); }
       else if (key === 'trees') shown[P.TREES] = on ? 1 : 0;
+      else if (key === 'shops') shown[P.SHOPS] = on ? 1 : 0;
       else if (key === 'vehicles') shown[P.VEHICLES] = on ? 1 : 0;
       else if (key === 'vehData') { api.vehData = on; if (on && view) view.vehiclesChanged(); }
       else if (key === 'overlay') api.overlay = on;

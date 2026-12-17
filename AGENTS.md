@@ -40,6 +40,13 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 <!-- AGENT-HANDOFF:START -->
 
+**2026-12-15 — [Shop fronts in 3D](docs/3d-shops.md).** Rebuilt 114, pushed to main. 20,659 shop, café, office and service fronts on the ground-floor walls, from the 35 Astra models (77 GLBs in `models/shops/`, four coplanar defects fixed in the workspace's `reference/poi-catalog/build_shop_models.py` first).
+
+- New `tools/shop_data.py` → `shop-tiles.js` (168 tiles, 225 KB), `shops.js` (instanced layer, near/far versions, terraces, 180k/90k triangle budget, frustum fence), switch **Shop fronts** (`sofia_3d_shops`, shown only with buildings on). The layer goes before the first label layer, so POI icons and names stay on top. `build.py` embeds models and tiles in the numbered release (+1 MB) and writes `tiles/shops/14/` for the hosted page. HUD pass `shops` (index 8; `MAPLIBRE` is now 9).
+- Both builds and 154 Node tests passed (`tests/shops.test.cjs` new). `tests/shops-browser.py` on the hosted page: day views of Vitosha Blvd, Graf Ignatiev, Pirotska, a kiosk and the centre render fronts on the right walls, no z-fighting, no page errors; the switch saves, survives a reload and follows buildings off. Screenshots: `debug images/2026-12-15-shop-fronts/`.
+- Not finished: the second run's on/off frame A/B and night shots were stopped by low system memory. The first run's single pair showed no median change (50 ms both, headless) but a worse p95 (117 vs 83 ms) and worst frame (233 vs 117 ms). The numbered release, `--phone` and a physical phone are untested.
+- Next: rerun `tests/shops-browser.py` (night, A/B frames), then `--standalone --phone`, then a real phone.
+
 **2026-12-14 — [3D performance Phases 2–4](docs/rendering-performance.md#less-overdraw-and-per-frame-work-2026-12-14).** Rebuilt 114.
 
 - Phase 2: feature-state `walled`/`modelled` marks trim the extrusion under walls (a 0.6 m roof band stays) and houses. New `rail-snap.js`. The vehicle, overlay, tree (48-tile cap), landmark and house frame paths no longer allocate per frame (app allocations about 35 → 14 KB a frame). The marks save 6.8 % GPU time at Nevsky.

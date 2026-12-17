@@ -45,7 +45,7 @@ When cutting a release, advance `LOCAL_RELEASE`, build and verify it before movi
 ### 3D interactions
 
 - [3D map controls](3d-controls.md)
-- [What the 3D view draws: vehicles, buildings, landmarks, trees](3d-show-switches.md)
+- [What the 3D view draws: vehicles, buildings, landmarks, trees, shop fronts](3d-show-switches.md)
 - [When the 3D button is shown](3d-button-availability.md)
 - [3D map popups](3d-popups.md)
 - [Hover in 3D: vehicles and stops grow under the mouse](3d-hover.md)
@@ -57,6 +57,7 @@ When cutting a release, advance `LOCAL_RELEASE`, build and verify it before movi
 - [Landmark, monument and mall models (3D view)](3d-landmarks.md)
 - [3D roads and tracks in the tilted view](3d-roads.md)
 - [Trees (3D view)](3d-trees.md)
+- [Shop fronts (3D view)](3d-shops.md)
 - [Day and night cycle (3D view)](3d-daylight.md)
 - [Frustum culling in the 3D view](frustum-culling.md)
 - [Rendering performance and failure tests](rendering-performance.md)

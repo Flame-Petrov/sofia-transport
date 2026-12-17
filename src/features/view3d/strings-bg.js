@@ -18,6 +18,7 @@
     'Plain blocks in their mapped shape. Lightest on the battery.': 'Обикновени блокове по формата им на картата. Най-пестеливо за батерията.',
     'Façades with windows and roofs, and Bulgarian house and apartment designs from close zoom. Uses more battery.': 'Фасади с прозорци и покриви, а отблизо — модели на български къщи и жилищни блокове. Харчи повече батерия.',
     'Landmarks and monuments': 'Забележителности и паметници',
+    'Shop fronts': 'Витрини на магазини',
     'Vehicles': 'Превозни средства',
     '3D vehicle models': '3D модели на превозните средства',
     'How to move around in 3D': 'Как да се движите в 3D',
