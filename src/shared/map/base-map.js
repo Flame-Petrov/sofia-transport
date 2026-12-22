@@ -228,8 +228,10 @@
 
   // Map tiles and fonts go through "ofm://": served from the phone's storage when saved,
   // otherwise downloaded and saved. Tile addresses carry a version, so saved tiles never go stale.
-  // The map and the preload (below) share one download per tile.
-  var tileInflight = {};
+  // The map, the preload (below), the offline areas and the walking paths share one download per tile. It stops when
+  // everyone who asked for it has given up: the map drops a tile that leaves the view while an offline area still
+  // needs it, and that used to fail the area's tile too.
+  var tileInflight = {};   // url -> { done, waiting, ac }
   // v85: one map version for a month. The tile list (TileJSON) names OpenFreeMap's current build
   // (".../planet/20261101_080013_pt/{z}/{x}/{y}.pbf") and a new build changes every tile address, so
   // re-reading it every 2 days (v84) threw the saved map away each time OpenFreeMap published. It is now
@@ -241,15 +243,26 @@
   var keepUrls = {};
   function keepTileT(url) { return keepUrls[url] || /\/fonts\//.test(url) ? KEEP_T + Date.now() : Date.now(); }
   function fetchTile(url, signal, requireSaved) {
-    if (!tileInflight[url]) {
-      tileInflight[url] = fetchWithin(url, TILE_TIMEOUT_MS, 'arrayBuffer', signal)
+    var job = tileInflight[url];
+    function finished() { if (tileInflight[url] === job) delete tileInflight[url]; }
+    if (!job) {
+      job = tileInflight[url] = { waiting: 0, ac: new AbortController() };
+      job.done = fetchWithin(url, TILE_TIMEOUT_MS, 'arrayBuffer', job.ac.signal)
         .then(function (buf) {
-          var saved = idb.put('tiles', null, { url: url, d: buf, t: keepTileT(url) });
-          return { buf: buf, saved: saved };
-        })
-        .then(function (buf) { delete tileInflight[url]; return buf; }, function (e) { delete tileInflight[url]; throw e; });
+          finished();
+          return { buf: buf, saved: idb.put('tiles', null, { url: url, d: buf, t: keepTileT(url) }) };
+        }, function (e) { finished(); throw e; });
     }
-    return tileInflight[url].then(function (tile) {
+    job.waiting++;
+    return new Promise(function (resolve, reject) {
+      function giveUp() {
+        reject(new DOMException('The tile is no longer needed', 'AbortError'));
+        if (--job.waiting === 0) { finished(); job.ac.abort(); }   // (a later request starts a fresh download)
+      }
+      job.done.then(resolve, reject).then(function () { if (signal) signal.removeEventListener('abort', giveUp); });
+      if (signal && signal.aborted) giveUp();
+      else if (signal) signal.addEventListener('abort', giveUp, { once: true });
+    }).then(function (tile) {
       if (!requireSaved) return tile.buf;
       return tile.saved.then(function (key) {
         if (key !== url) throw new Error('Offline tile was not saved');
@@ -474,7 +487,7 @@
       });
       // Give a suspended tab time to restore its context before dropping to tiles.
       var lostTimer;
-      glMap.on('webglcontextlost', function () {
+      function giveUpLater() {
         clearTimeout(lostTimer);
         function check() {
           if (glMap!==vectorMap) return;
@@ -482,8 +495,21 @@
           fallback('graphics context lost',glMap);
         }
         lostTimer=setTimeout(check,10000);
+      }
+      glMap.on('webglcontextlost', giveUpLater);
+      // MapLibre 4.7 draws again after the context is restored, but with the tiles, icons and glyphs that died with the
+      // old one: the map stayed blank until a reload. Loading the style again makes them anew. Until it has loaded the
+      // image map stays the way out.
+      glMap.on('webglcontextrestored', function () {
+        if (glMap!==vectorMap) return;
+        giveUpLater();
+        glMap.once('style.load', function () { clearTimeout(lostTimer); });
+        // A resize while the context was gone (3D closing, the phone turned) measured a canvas of 1 x 0 pixels, and
+        // MapLibre keeps that as its limit. Back to its default: resize() measures again.
+        glMap._maxCanvasSize=[4096,4096];
+        glMap.resize();
+        if (view3d.on) view3d.restart(); else glMap.setStyle(builtStyle,{diff:false});
       });
-      glMap.on('webglcontextrestored', function () { clearTimeout(lostTimer); });
       map.attach(glMap);
       renderBudget.attach(glMap);
       flatInteractions(glMap);

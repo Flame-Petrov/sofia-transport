@@ -70,6 +70,12 @@ test('adding a place persists its coordinates and active destination through rel
   assert.equal(cleared.find(id).name, pin.name);
 });
 
+test('a stored place whose id is an object\'s own property name is skipped and the others still load', () => {
+  const a = places(new Map([['sofia_places', '[{"id":"__proto__","name":"Bad","lat":42.7,"lon":23.3},{"id":"ok","name":"Work","lat":42.68,"lon":23.31}]']]));
+  assert.equal(a.document.getElementById('plCount').textContent, '1');
+  assert.equal(a.savedPlaces.find('ok').name, 'Work');
+});
+
 test('legacy pins keep their default flag and a missing destination is cleared', () => {
   const a = places(new Map([
     ['sofia_places', JSON.stringify([{ id: 'old', name: 'Work', lat: 42.68, lon: 23.31 }, null])],

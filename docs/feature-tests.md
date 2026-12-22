@@ -18,6 +18,7 @@ node --test --test-reporter=tap --test-reporter-destination=tests/YYYY-MM-DD.tap
 | `tests/rider-actions.test.cjs` | Searches by line, fleet number and plate, toggles a transport type, restores saved places and destinations after reload, accepts and releases a GPS watch, and completes walking guidance. |
 | `tests/map.test.cjs` | Moves a vehicle through a bend and into its terminus, switches the 3D follow camera, decodes the shipped vehicle meshes, retries an offline download, and checks the phone performance overlay. |
 | `tests/live-feed.test.cjs` | Checks positions every second while trip updates follow every 15 s without overlapping, learns the glide length from each vehicle's own reports, and slows checks for Data Saver, a failing feed and a hidden page. See [live feed checks](live-feed-polling.md). |
+| `tests/hardening.test.cjs` | Drops feed IDs that match built-in object names, refuses an empty feed answer, starts without protobuf.js, checks the schedule worker's library, shares tile downloads, releases a late screen lock, keeps location off and checks the page's security policy. See [security](security.md). |
 | `tests/scope.test.cjs` | Guards the page's single shared scope: no top-level name is declared in two source files, and every worker job ships the app helpers it uses. See [the November 2026 refactor](refactor-2026-11.md). |
 | `tests/geo.test.cjs` | Pins the exact outputs of the shared distance, bearing and angle helpers. |
 | `tests/format.test.cjs` | Pins the device-time clock, the "now" / "{n} min" text and distance formatting. |

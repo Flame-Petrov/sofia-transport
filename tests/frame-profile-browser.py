@@ -52,7 +52,7 @@ window.qa = {
 """
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel='chrome',args=['--disable-webgl']) if cpu else launch(pw)
-    page = browser.new_page(viewport={'width':1280,'height':800},ignore_https_errors=True)
+    page = browser.new_page(viewport={'width':1280,'height':800},ignore_https_errors=True,bypass_csp=True)   # it adds hooks to the app's script
     errors=[]
     page.on('pageerror', lambda e: (errors.append(str(e)),print('ERROR',str(e),flush=True)))
     page.on('console',lambda msg: print(msg.text[:160]) if msg.type=='error' and 'Failed to load' not in msg.text else None)

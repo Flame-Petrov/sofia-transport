@@ -113,7 +113,7 @@
     var timer = ac ? setTimeout(function () { ac.abort(); }, ms) : 0;
     return fetch(src(u), { cache: 'no-store', signal: ac ? ac.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
-      .then(function (buf) { clearTimeout(timer); return buf; }, function (e) {
+      .then(function (buf) { clearTimeout(timer); return protobufReady().then(function () { return buf; }); }, function (e) {
         clearTimeout(timer);
         throw (e && e.name === 'AbortError') ? new Error('no answer in ' + ms / 1000 + ' s') : e;
       });

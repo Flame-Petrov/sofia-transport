@@ -148,6 +148,7 @@
         return { m: m, pts: pts };
       });
     });
+    if (Object.keys(walkCache).length >= 200) delete walkCache[Object.keys(walkCache)[0]];   // the oldest: a guided route asks from every new position
     walkCache[key] = p;
     p.catch(function () { delete walkCache[key]; });
     return p;

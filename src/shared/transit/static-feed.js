@@ -107,16 +107,27 @@
   var staticArchive = null;
   async function archiveJobMessage(event) {
     try {
-      importScripts(event.data.library);
       var zip = await JSZip.loadAsync(event.data.archive);
       var result = await work(zip, event.data.input);
       var buffers = Object.values(result).filter(ArrayBuffer.isView).map(function (v) { return v.buffer; });
       self.postMessage(result, buffers);
     } catch (error) { self.postMessage({ error: String(error) }); }
   }
-  function runArchiveJob(helpers, job, input) {
+  // The worker gets JSZip's text, checked against the hash on the page's own script tag. importScripts() cannot check
+  // one, so a changed file on the CDN would have run there with the page's rights.
+  var zipLibraryText = null;
+  function zipLibrary() {
+    if (!zipLibraryText) {
+      var tag = document.getElementById('zipLibrary');
+      zipLibraryText = fetch(tag.src, { integrity: tag.integrity, cache: 'force-cache' }).then(function (r) { return r.text(); });
+      zipLibraryText.catch(function () { zipLibraryText = null; });   // the next job asks again
+    }
+    return zipLibraryText;
+  }
+  async function runArchiveJob(helpers, job, input) {
+    var library = await zipLibrary();
     return new Promise(function (resolve, reject) {
-      var source = helpers.map(function (fn) { return fn.toString(); }).join('\n') +
+      var source = library + '\n' + helpers.map(function (fn) { return fn.toString(); }).join('\n') +
         '\nvar work = ' + job.toString() + ';\nself.onmessage = ' + archiveJobMessage.toString();
       var url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), worker;
       function close() { if (worker) worker.terminate(); URL.revokeObjectURL(url); }
@@ -128,7 +139,7 @@
           if (e.data.error) reject(new Error(e.data.error));
           else resolve(e.data);
         };
-        worker.postMessage({ archive: staticArchive, input: input, library: document.getElementById('zipLibrary').src });
+        worker.postMessage({ archive: staticArchive, input: input });
       } catch (error) { close(); reject(error); }
     });
   }

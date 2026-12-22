@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- What the page may load and run (docs/security.md). Only the app's own script (its hash is filled in by build.py) and
+     these exact library files run; an injected script or an onerror="…" does not. 'unsafe-eval' is for protobuf.js,
+     which writes its decoders as code. connect-src allows any https address because the rider can set a CORS proxy. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-OAaXXL5oDQzQYDklyHDQSYo8FocZxedJ9GPF46w0t/M=' 'unsafe-eval' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sofia Live Transport</title>
 <!-- release 109: the app icon. Source: shared/ui/app-icon.svg (the PNG for iPhone home screens is rendered from it by
@@ -1795,7 +1799,7 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js" integrity="sha384-N6/IbrGcVGxeDavKs7t3aMNadp5sUPWtGF2BMZf9/554yatfJRVfjlwmJER0Vmww" crossorigin="anonymous"></script>
+<script id="protobufLibrary" src="https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js" integrity="sha384-N6/IbrGcVGxeDavKs7t3aMNadp5sUPWtGF2BMZf9/554yatfJRVfjlwmJER0Vmww" crossorigin="anonymous"></script>
 <script id="zipLibrary" src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
 <script>
 (function () {
@@ -2502,6 +2506,10 @@
   }
   // ---------- Storage (best effort) ----------
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+
+  // Names every plain object already has ("constructor", "__proto__"): as a record's id they would read as a record
+  // that is not there. Ids from the feed and from device storage are checked before they become keys.
+  function reservedKey(id) { return id in Object.prototype; }
   // The CORS proxy prefix from the Reload dialog ("Still not loading?") goes in front of every feed address, so only an
   // https prefix, or this computer's own http server, is used; anything else saved earlier is ignored.
   function proxyOk(p) { return !p || /^https:\/\/[^\s/]+\/?\S*$/i.test(p) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/\S*$/i.test(p); }
@@ -3511,8 +3519,10 @@
 
   // Map tiles and fonts go through "ofm://": served from the phone's storage when saved,
   // otherwise downloaded and saved. Tile addresses carry a version, so saved tiles never go stale.
-  // The map and the preload (below) share one download per tile.
-  var tileInflight = {};
+  // The map, the preload (below), the offline areas and the walking paths share one download per tile. It stops when
+  // everyone who asked for it has given up: the map drops a tile that leaves the view while an offline area still
+  // needs it, and that used to fail the area's tile too.
+  var tileInflight = {};   // url -> { done, waiting, ac }
   // v85: one map version for a month. The tile list (TileJSON) names OpenFreeMap's current build
   // (".../planet/20261101_080013_pt/{z}/{x}/{y}.pbf") and a new build changes every tile address, so
   // re-reading it every 2 days (v84) threw the saved map away each time OpenFreeMap published. It is now
@@ -3524,15 +3534,26 @@
   var keepUrls = {};
   function keepTileT(url) { return keepUrls[url] || /\/fonts\//.test(url) ? KEEP_T + Date.now() : Date.now(); }
   function fetchTile(url, signal, requireSaved) {
-    if (!tileInflight[url]) {
-      tileInflight[url] = fetchWithin(url, TILE_TIMEOUT_MS, 'arrayBuffer', signal)
+    var job = tileInflight[url];
+    function finished() { if (tileInflight[url] === job) delete tileInflight[url]; }
+    if (!job) {
+      job = tileInflight[url] = { waiting: 0, ac: new AbortController() };
+      job.done = fetchWithin(url, TILE_TIMEOUT_MS, 'arrayBuffer', job.ac.signal)
         .then(function (buf) {
-          var saved = idb.put('tiles', null, { url: url, d: buf, t: keepTileT(url) });
-          return { buf: buf, saved: saved };
-        })
-        .then(function (buf) { delete tileInflight[url]; return buf; }, function (e) { delete tileInflight[url]; throw e; });
+          finished();
+          return { buf: buf, saved: idb.put('tiles', null, { url: url, d: buf, t: keepTileT(url) }) };
+        }, function (e) { finished(); throw e; });
     }
-    return tileInflight[url].then(function (tile) {
+    job.waiting++;
+    return new Promise(function (resolve, reject) {
+      function giveUp() {
+        reject(new DOMException('The tile is no longer needed', 'AbortError'));
+        if (--job.waiting === 0) { finished(); job.ac.abort(); }   // (a later request starts a fresh download)
+      }
+      job.done.then(resolve, reject).then(function () { if (signal) signal.removeEventListener('abort', giveUp); });
+      if (signal && signal.aborted) giveUp();
+      else if (signal) signal.addEventListener('abort', giveUp, { once: true });
+    }).then(function (tile) {
       if (!requireSaved) return tile.buf;
       return tile.saved.then(function (key) {
         if (key !== url) throw new Error('Offline tile was not saved');
@@ -3757,7 +3778,7 @@
       });
       // Give a suspended tab time to restore its context before dropping to tiles.
       var lostTimer;
-      glMap.on('webglcontextlost', function () {
+      function giveUpLater() {
         clearTimeout(lostTimer);
         function check() {
           if (glMap!==vectorMap) return;
@@ -3765,8 +3786,21 @@
           fallback('graphics context lost',glMap);
         }
         lostTimer=setTimeout(check,10000);
+      }
+      glMap.on('webglcontextlost', giveUpLater);
+      // MapLibre 4.7 draws again after the context is restored, but with the tiles, icons and glyphs that died with the
+      // old one: the map stayed blank until a reload. Loading the style again makes them anew. Until it has loaded the
+      // image map stays the way out.
+      glMap.on('webglcontextrestored', function () {
+        if (glMap!==vectorMap) return;
+        giveUpLater();
+        glMap.once('style.load', function () { clearTimeout(lostTimer); });
+        // A resize while the context was gone (3D closing, the phone turned) measured a canvas of 1 x 0 pixels, and
+        // MapLibre keeps that as its limit. Back to its default: resize() measures again.
+        glMap._maxCanvasSize=[4096,4096];
+        glMap.resize();
+        if (view3d.on) view3d.restart(); else glMap.setStyle(builtStyle,{diff:false});
       });
-      glMap.on('webglcontextrestored', function () { clearTimeout(lostTimer); });
       map.attach(glMap);
       renderBudget.attach(glMap);
       flatInteractions(glMap);
@@ -4317,8 +4351,48 @@
     'message Position { optional float latitude = 1; optional float longitude = 2; optional float bearing = 3;',
     '  optional double odometer = 4; optional float speed = 5; }'
   ].join('\n');
-  var FeedMessage = protobuf.parse(PROTO, { keepCase: true }).root.lookupType('transit_realtime.FeedMessage');
-  function decode(buf) { return FeedMessage.toObject(FeedMessage.decode(new Uint8Array(buf)), { longs: Number }); }
+  // protobuf.js comes from a CDN. When the page's copy did not load, the same file (same hash) is asked for from the
+  // CDN MapLibre comes from, at each feed check until it is there. Before, one missing file stopped the whole page on
+  // its loading screen.
+  var PROTOBUF_BACKUP = 'https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js';
+  var FeedMessage = null, protobufLoading = null;
+  function protobufReady() {
+    if (typeof protobuf !== 'undefined') return Promise.resolve();
+    if (!protobufLoading) {
+      protobufLoading = new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.crossOrigin = 'anonymous';
+        s.integrity = document.getElementById('protobufLibrary').integrity;
+        s.onload = function () { resolve(); };
+        s.onerror = function () { protobufLoading = null; s.remove(); reject(new Error('the live data reader did not load')); };
+        s.src = PROTOBUF_BACKUP;
+        document.head.appendChild(s);
+      });
+    }
+    return protobufLoading;
+  }
+  function decode(buf) {
+    if (!FeedMessage) FeedMessage = protobuf.parse(PROTO, { keepCase: true }).root.lookupType('transit_realtime.FeedMessage');
+    var msg = FeedMessage.toObject(FeedMessage.decode(new Uint8Array(buf)), { longs: Number });
+    // every feed file has a header: an empty answer is a failed check, not a city without vehicles
+    if (!msg.header) throw new Error('the feed file is empty');
+    return dropReservedIds(msg);
+  }
+  // Feed ids become keys of plain objects, where a name every object already has reads as an existing record
+  // (reservedKey, shared/storage/preferences.js): one such vehicle kept all the later ones from moving.
+  function dropReservedIds(msg) {
+    function bad(trip, vehicle) {
+      return !!trip && (reservedKey(trip.trip_id) || reservedKey(trip.route_id)) ||
+        !!vehicle && (reservedKey(vehicle.id) || reservedKey(vehicle.label) || reservedKey(vehicle.license_plate));
+    }
+    msg.entity = (msg.entity || []).filter(function (e) {
+      var v = e.vehicle, tu = e.trip_update;
+      if (reservedKey(e.id) || v && bad(v.trip, v.vehicle) || tu && bad(tu.trip, tu.vehicle)) return false;
+      if (tu && tu.stop_time_update) tu.stop_time_update = tu.stop_time_update.filter(function (u) { return !reservedKey(u.stop_id); });
+      return true;
+    });
+    return msg;
+  }
 
   // ---------- Static GTFS (line names, types, headsigns) ----------
   var routes = {};   // route_id -> { short, type, color }
@@ -4429,16 +4503,27 @@
   var staticArchive = null;
   async function archiveJobMessage(event) {
     try {
-      importScripts(event.data.library);
       var zip = await JSZip.loadAsync(event.data.archive);
       var result = await work(zip, event.data.input);
       var buffers = Object.values(result).filter(ArrayBuffer.isView).map(function (v) { return v.buffer; });
       self.postMessage(result, buffers);
     } catch (error) { self.postMessage({ error: String(error) }); }
   }
-  function runArchiveJob(helpers, job, input) {
+  // The worker gets JSZip's text, checked against the hash on the page's own script tag. importScripts() cannot check
+  // one, so a changed file on the CDN would have run there with the page's rights.
+  var zipLibraryText = null;
+  function zipLibrary() {
+    if (!zipLibraryText) {
+      var tag = document.getElementById('zipLibrary');
+      zipLibraryText = fetch(tag.src, { integrity: tag.integrity, cache: 'force-cache' }).then(function (r) { return r.text(); });
+      zipLibraryText.catch(function () { zipLibraryText = null; });   // the next job asks again
+    }
+    return zipLibraryText;
+  }
+  async function runArchiveJob(helpers, job, input) {
+    var library = await zipLibrary();
     return new Promise(function (resolve, reject) {
-      var source = helpers.map(function (fn) { return fn.toString(); }).join('\n') +
+      var source = library + '\n' + helpers.map(function (fn) { return fn.toString(); }).join('\n') +
         '\nvar work = ' + job.toString() + ';\nself.onmessage = ' + archiveJobMessage.toString();
       var url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), worker;
       function close() { if (worker) worker.terminate(); URL.revokeObjectURL(url); }
@@ -4450,7 +4535,7 @@
           if (e.data.error) reject(new Error(e.data.error));
           else resolve(e.data);
         };
-        worker.postMessage({ archive: staticArchive, input: input, library: document.getElementById('zipLibrary').src });
+        worker.postMessage({ archive: staticArchive, input: input });
       } catch (error) { close(); reject(error); }
     });
   }
@@ -7655,6 +7740,7 @@
     }, 12000);
     clearInterval(loc.tick);
     loc.tick = setInterval(queueMeDraw, 1000);   // greys the dot / drops the beam when readings stop coming
+    if (route && route.go) keepScreenOn(true);   // guidance carries on (stopLocation let the screen go)
     updLocUI();
   }
   // v87: opened from a file while the local server runs → use the server (quietly; nothing shown if it isn't)
@@ -7674,7 +7760,7 @@
     loc.state = 'off'; loc.follow = false; loc.fix = null; loc.show = null; loc.hist = null; loc.camHold = false; loc.heading = null; loc.headingSrc = ''; loc.drawnFixT = 0;
     updLocUI();
     if (savedPlaces) savedPlaces.refreshDestination();
-    if (route) { route.state = 'wait'; route.ways = []; routeLayer.clearLayers(); renderRoute(); }   // v93: a route needs your location
+    if (route) { keepScreenOn(false); route.state = 'wait'; route.ways = []; routeLayer.clearLayers(); renderRoute(); }   // v93: a route needs your location
   }
   function locError(msg) {
     stopLocation();
@@ -7947,7 +8033,7 @@
     var places = [], destId = store('sofia_dest') || '', pinMarkers = {}, destLine = null, placing = null, plHtml = '';
     try {
       places = (JSON.parse(store('sofia_places') || '[]') || []).filter(function (p) {
-        return p && p.id && p.name && isFinite(p.lat) && isFinite(p.lon);
+        return p && p.id && !reservedKey(p.id) && p.name && isFinite(p.lat) && isFinite(p.lon);
       });
     } catch (e) { places = []; }
     if (destId && !placeById(destId)) destId = '';
@@ -8757,6 +8843,7 @@
         return { m: m, pts: pts };
       });
     });
+    if (Object.keys(walkCache).length >= 200) delete walkCache[Object.keys(walkCache)[0]];   // the oldest: a guided route asks from every new position
     walkCache[key] = p;
     p.catch(function () { delete walkCache[key]; });
     return p;
@@ -9393,15 +9480,19 @@
   // v96: the screen stays on while a route is guided (Screen Wake Lock: Android Chrome, iPhone Safari 16.4+; the
   // browser drops it when the app goes to the background, so it is asked for again when it comes back), and on
   // Android the phone vibrates at the moments that matter (iPhone browsers have no vibration: nothing happens)
-  var wakeLock = null, wakeInfo = '';
+  var wakeLock = null, wakeWanted = false, wakeAsking = false, wakeInfo = '';
   function keepScreenOn(on) {
+    wakeWanted = on;
     if (!on) { if (wakeLock) { try { wakeLock.release(); } catch (e) {} } wakeLock = null; wakeInfo = 'off'; return; }
     if (!navigator.wakeLock) { wakeInfo = 'not available in this browser'; return; }
-    if (wakeLock || document.hidden) return;
+    if (wakeLock || wakeAsking || document.hidden) return;
+    wakeAsking = true;
     navigator.wakeLock.request('screen').then(function (l) {
+      wakeAsking = false;
+      if (!wakeWanted) { l.release(); return; }   // the route ended before the browser answered
       wakeLock = l; wakeInfo = 'on';
-      l.addEventListener('release', function () { wakeLock = null; if (wakeInfo === 'on') wakeInfo = 'released'; });
-    }, function (e) { wakeInfo = 'refused (' + (e && e.name || e) + ')'; });
+      l.addEventListener('release', function () { if (wakeLock === l) wakeLock = null; if (wakeInfo === 'on') wakeInfo = 'released'; });
+    }, function (e) { wakeAsking = false; wakeInfo = 'refused (' + (e && e.name || e) + ')'; });
   }
   function buzz(pattern) { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {} }
   function legPhase(lg) { return lg ? (lg.kind === 'walk' ? 'walk' : 'wait') : 'done'; }
@@ -9589,8 +9680,9 @@
     if (!route || !route.go) return;
     if (document.hidden) { route.hiddenAt = Date.now(); return; }
     var away = route.hiddenAt ? Date.now() - route.hiddenAt : 0, woke = false;
-    keepScreenOn(true);   // v96: the browser released it when the app went to the background
     route.hiddenAt = 0;
+    if (loc.watchId === null) return;   // location was switched off: it stays off, and the route waits for it
+    keepScreenOn(true);   // v96: the browser released it when the app went to the background
     // (the feed is fetched again by the general handler at the end of the script)
     function wake() {
       if (woke || !route || !route.go) return;
@@ -9606,7 +9698,7 @@
     // wait more than 2.5 s for it (the last known position then; the fresh fix moves things on when it comes)
     setTimeout(wake, away < 30000 ? 0 : 2500);
     try {
-      navigator.geolocation.getCurrentPosition(function (p) { onFix(p); wake(); }, function () { wake(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+      navigator.geolocation.getCurrentPosition(function (p) { if (loc.watchId !== null) onFix(p); wake(); }, function () { wake(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
     } catch (e) { wake(); }
   });
   // a route under way survives a reload (the v91 Reload popup, a phone reloading a page kept in the background)
@@ -10206,7 +10298,7 @@
     var timer = ac ? setTimeout(function () { ac.abort(); }, ms) : 0;
     return fetch(src(u), { cache: 'no-store', signal: ac ? ac.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
-      .then(function (buf) { clearTimeout(timer); return buf; }, function (e) {
+      .then(function (buf) { clearTimeout(timer); return protobufReady().then(function () { return buf; }); }, function (e) {
         clearTimeout(timer);
         throw (e && e.name === 'AbortError') ? new Error('no answer in ' + ms / 1000 + ' s') : e;
       });
@@ -19885,6 +19977,8 @@
 
     view3d.open = open;
     view3d.close = close;
+    // the graphics context came back while 3D was open (it had reopened before that): its layers belong to the dead one
+    view3d.restart = function () { close('graphics restored', true); open(true); };
     view3d.toggle = function () { if (view3d.on) close('2D button'); else if (canDraw() && memo()) showIssue(); else open(); };
     view3d.refresh = refresh;
     refresh();

@@ -97,6 +97,12 @@ def render(standalone):
     page = page.replace("/*{{shop-models}}*/ {}", json.dumps(shop_models, separators=(",", ":")))
     if "{{include " in page:
         raise ValueError("Malformed or nested include in source")
+    # The page's Content-Security-Policy runs the app's inline script by its hash.
+    scripts = re.findall(r"<script>(.*?)</script>", page, re.DOTALL)
+    if len(scripts) != 1:
+        raise ValueError(f"Expected one inline script, found {len(scripts)}")
+    digest = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
+    page = page.replace("{{app-script-hash}}", digest)
     unused = sorted(p for p in SOURCE.rglob("*") if p.suffix in {".js", ".css", ".html"} and p not in used)
     if unused:
         raise ValueError("Source missing from page.html: " + ", ".join(str(p.relative_to(SOURCE)) for p in unused))

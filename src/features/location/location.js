@@ -125,6 +125,7 @@
     }, 12000);
     clearInterval(loc.tick);
     loc.tick = setInterval(queueMeDraw, 1000);   // greys the dot / drops the beam when readings stop coming
+    if (route && route.go) keepScreenOn(true);   // guidance carries on (stopLocation let the screen go)
     updLocUI();
   }
   // v87: opened from a file while the local server runs → use the server (quietly; nothing shown if it isn't)
@@ -144,7 +145,7 @@
     loc.state = 'off'; loc.follow = false; loc.fix = null; loc.show = null; loc.hist = null; loc.camHold = false; loc.heading = null; loc.headingSrc = ''; loc.drawnFixT = 0;
     updLocUI();
     if (savedPlaces) savedPlaces.refreshDestination();
-    if (route) { route.state = 'wait'; route.ways = []; routeLayer.clearLayers(); renderRoute(); }   // v93: a route needs your location
+    if (route) { keepScreenOn(false); route.state = 'wait'; route.ways = []; routeLayer.clearLayers(); renderRoute(); }   // v93: a route needs your location
   }
   function locError(msg) {
     stopLocation();

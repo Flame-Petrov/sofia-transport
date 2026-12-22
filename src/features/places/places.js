@@ -9,7 +9,7 @@
     var places = [], destId = store('sofia_dest') || '', pinMarkers = {}, destLine = null, placing = null, plHtml = '';
     try {
       places = (JSON.parse(store('sofia_places') || '[]') || []).filter(function (p) {
-        return p && p.id && p.name && isFinite(p.lat) && isFinite(p.lon);
+        return p && p.id && !reservedKey(p.id) && p.name && isFinite(p.lat) && isFinite(p.lon);
       });
     } catch (e) { places = []; }
     if (destId && !placeById(destId)) destId = '';

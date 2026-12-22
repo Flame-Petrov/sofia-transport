@@ -30,6 +30,7 @@ When cutting a release, advance `LOCAL_RELEASE`, build and verify it before movi
 - [Feature tests](feature-tests.md)
 - [Startup transit data and frame timing](startup-transit-data.md)
 - [Live feed checks](live-feed-polling.md)
+- [Security and failure handling](security.md)
 - [Language: Bulgarian and English](language.md)
 - [UX review changes (release 109)](ux-review-109.md)
 

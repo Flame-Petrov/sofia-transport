@@ -29,6 +29,11 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 ## Current roadmap and handoff
 
+**2026-12-22 — [Security and failure handling](docs/security.md).** Published from `release-hardening-114` to `main`. Local release 114 is rebuilt and `workspace-114` keeps its uncommitted changes. Open the page, reset the graphics context in 2D or 3D and the map is drawn again. See `debug images/2026-12-22-hardening/` in the workspace.
+
+- `base-map.js` and `view.js` restore the map after a graphics reset. `realtime-decoder.js` starts without protobuf.js, uses a second CDN, and drops reserved IDs and empty answers. `static-feed.js` checks the worker's JSZip. `fetchTile` shares downloads safely. `guidance.js` and `location.js` keep location off and release the screen lock. `page.html` and `build.py` add the Content-Security-Policy. The workspace `serve.py` serves only the app, so phones need the new copy beside the page.
+- Both builds, 170 Node tests, the new `tests/resilience-browser.py` and nine existing browser checks passed. The page also ran against the real services in Chrome and Playwright's WebKit with nothing refused. Still open: other sites can embed the page, and other Pages sites under the same account share its storage. Physical phones remain unverified.
+
 **2026-12-17 — [Detailed city release](docs/3d-building-textures.md#parking-and-metro-stations).** The release branch `release-transport-114` combines the two local changes below on top of `5796157` for publication to main. Verify the [public map](https://flame-petrov.github.io/sofia-transport/) in Detailed 3D at Sofia Airport and the Lidl coordinates below. The local workspace retains the editable files.
 
 **2026-12-17 — [Parking and metro stations](docs/3d-building-textures.md#parking-and-metro-stations).** Rebuilt 114 locally on `workspace-114`, uncommitted. Open Detailed 3D at Sofia Airport (23.4161749, 42.6879804) to see a station and parking deck together. See `debug images/static-city/transport/index.html` in the workspace.

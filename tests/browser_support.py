@@ -4,6 +4,7 @@ They run with Playwright from the Python 3.12 venv in the workspace's old/osm-wo
 the installed Chrome, so nothing is downloaded. Import with `from browser_support import ...`: a script run as
 `python tests/NAME-browser.py` has this folder on its import path.
 """
+import functools
 import os
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -50,8 +51,15 @@ def serve(directory=SITE):
 
 
 def launch(pw):
-    """Headless Chrome (the installed channel) with software WebGL permitted."""
-    return pw.chromium.launch(channel='chrome', headless=True, args=CHROME_ARGS)
+    """Headless Chrome (the installed channel) with software WebGL permitted.
+
+    Its pages ignore the app's Content-Security-Policy: most checks add test hooks to the app's script, and the policy
+    runs that script only while its hash is unchanged. tests/resilience-browser.py checks the page with the policy on
+    (new_page(bypass_csp=False))."""
+    browser = pw.chromium.launch(channel='chrome', headless=True, args=CHROME_ARGS)
+    for name in ('new_page', 'new_context'):
+        setattr(browser, name, functools.partial(getattr(browser, name), bypass_csp=True))
+    return browser
 
 
 def route_fixture_tiles(target):

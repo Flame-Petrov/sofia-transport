@@ -1855,6 +1855,8 @@
 
     view3d.open = open;
     view3d.close = close;
+    // the graphics context came back while 3D was open (it had reopened before that): its layers belong to the dead one
+    view3d.restart = function () { close('graphics restored', true); open(true); };
     view3d.toggle = function () { if (view3d.on) close('2D button'); else if (canDraw() && memo()) showIssue(); else open(); };
     view3d.refresh = refresh;
     refresh();

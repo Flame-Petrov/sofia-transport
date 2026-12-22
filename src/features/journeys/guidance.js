@@ -9,15 +9,19 @@
   // v96: the screen stays on while a route is guided (Screen Wake Lock: Android Chrome, iPhone Safari 16.4+; the
   // browser drops it when the app goes to the background, so it is asked for again when it comes back), and on
   // Android the phone vibrates at the moments that matter (iPhone browsers have no vibration: nothing happens)
-  var wakeLock = null, wakeInfo = '';
+  var wakeLock = null, wakeWanted = false, wakeAsking = false, wakeInfo = '';
   function keepScreenOn(on) {
+    wakeWanted = on;
     if (!on) { if (wakeLock) { try { wakeLock.release(); } catch (e) {} } wakeLock = null; wakeInfo = 'off'; return; }
     if (!navigator.wakeLock) { wakeInfo = 'not available in this browser'; return; }
-    if (wakeLock || document.hidden) return;
+    if (wakeLock || wakeAsking || document.hidden) return;
+    wakeAsking = true;
     navigator.wakeLock.request('screen').then(function (l) {
+      wakeAsking = false;
+      if (!wakeWanted) { l.release(); return; }   // the route ended before the browser answered
       wakeLock = l; wakeInfo = 'on';
-      l.addEventListener('release', function () { wakeLock = null; if (wakeInfo === 'on') wakeInfo = 'released'; });
-    }, function (e) { wakeInfo = 'refused (' + (e && e.name || e) + ')'; });
+      l.addEventListener('release', function () { if (wakeLock === l) wakeLock = null; if (wakeInfo === 'on') wakeInfo = 'released'; });
+    }, function (e) { wakeAsking = false; wakeInfo = 'refused (' + (e && e.name || e) + ')'; });
   }
   function buzz(pattern) { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {} }
   function legPhase(lg) { return lg ? (lg.kind === 'walk' ? 'walk' : 'wait') : 'done'; }
@@ -205,8 +209,9 @@
     if (!route || !route.go) return;
     if (document.hidden) { route.hiddenAt = Date.now(); return; }
     var away = route.hiddenAt ? Date.now() - route.hiddenAt : 0, woke = false;
-    keepScreenOn(true);   // v96: the browser released it when the app went to the background
     route.hiddenAt = 0;
+    if (loc.watchId === null) return;   // location was switched off: it stays off, and the route waits for it
+    keepScreenOn(true);   // v96: the browser released it when the app went to the background
     // (the feed is fetched again by the general handler at the end of the script)
     function wake() {
       if (woke || !route || !route.go) return;
@@ -222,7 +227,7 @@
     // wait more than 2.5 s for it (the last known position then; the fresh fix moves things on when it comes)
     setTimeout(wake, away < 30000 ? 0 : 2500);
     try {
-      navigator.geolocation.getCurrentPosition(function (p) { onFix(p); wake(); }, function () { wake(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+      navigator.geolocation.getCurrentPosition(function (p) { if (loc.watchId !== null) onFix(p); wake(); }, function () { wake(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
     } catch (e) { wake(); }
   });
   // a route under way survives a reload (the v91 Reload popup, a phone reloading a page kept in the background)
