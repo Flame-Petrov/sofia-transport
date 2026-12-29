@@ -15,9 +15,7 @@ From MapLibre zoom 15 (16 on the flat map), the tilted map shows 20,692 fitted f
 
 Each model has a near version (at most 500 triangles, 1,500 for standalone ones) and a far version (at most 60, 150 standalone). Restaurant, café, supermarket, greengrocer, florist, bar and the fifth placeholder have a pavement terrace (tables, crates or buckets), drawn only with the near version and only where the street leaves at least 4.2 m of pavement.
 
-After dark (day and night cycle on) glass glows warm and lit signs keep their colour. Fronts take the sun and ambient light like the walls ([daylight](3d-daylight.md)). They do not cast shadows.
-
-The map's own POI icons and names draw over the fronts, as they draw over the buildings.
+After dark (day and night cycle on) glass glows warm and lit signs keep their colour. Fronts take the sun and ambient light like the walls ([daylight](3d-daylight.md)). They do not cast shadows. Basemap `symbol` layers (POI icons, shop names, street and place labels) are stripped in 3D (`style3d()` in `view.js`) so floating basemap text never clutters the 3D facades and roofs; the flat 2D map keeps its street and place labels.
 
 ## Data
 
@@ -36,7 +34,7 @@ Run `old/osm-work/venv/Scripts/python.exe -B site/tools/prepare_city.py old/osm-
 
 ## How it is drawn
 
-`src/features/view3d/shops.js` owns the tile store, the GLB decoder and the layer. `view.js` adds `shops.layer({ id: 'v3-shops', budget })` before the first label layer, and the debug HUD tags it as `shops`.
+`src/features/view3d/shops.js` owns the tile store, the GLB decoder and the layer. `view.js` adds `shops.layer({ id: 'v3-shops', budget })` before `v3-trees` (under vehicles and transit stops), and the debug HUD tags it as `shops`.
 
 - **Rows.** All decoded tiles stay in memory (20,763 records in all). A rebuild filters fronts with the [frustum fence](frustum-culling.md) and sorts the survivors by distance from the camera. `cameraEye()` in `shops.js` uses continuous coordinates from the map's centre, zoom, pitch, bearing and focal length. Rounding the position to the tree grid could turn a half-pixel pan into a 38 m jump for the shop renderer.
 - **Detail changes.** `rows()` estimates the size of a 4.5 m reference front in CSS pixels. Each decoded front has one byte of history, independent of other shops in its building and of the order in which the fronts draw.

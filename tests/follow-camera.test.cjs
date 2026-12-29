@@ -160,3 +160,53 @@ test('zooming while following a moving vehicle zooms strictly around the vehicle
   assert.ok(Math.abs(z - 17.5) < 0.002, `expected zoom 17.5, got ${z}`);
   assert.ok(events.includes('zoom') && events.includes('zoomend'));
 });
+
+test('wheel scrolling inside a 3D popup list does not hijack scroll into follow zoom', () => {
+  const listeners = new Map(), zooms = [];
+  function fakeEl() {
+    return {
+      style: {}, classList: { add: noop }, clientWidth: 1280, clientHeight: 800,
+      appendChild: noop, prepend: noop,
+      addEventListener: (name, fn) => listeners.set(name, fn)
+    };
+  }
+  const a = app(['shared/map/coordinates', 'shared/map/viewport'], {
+    window: { addEventListener: noop },
+    navigator: { maxTouchPoints: 0 },
+    following: true,
+    selected: { pos: [42.6977, 23.3219] },
+    followPoint: () => null,
+    followZoomBy: d => zooms.push(d)
+  });
+  a.document.createElement = fakeEl;
+  const vp = a.createViewport(fakeEl(), [42.6977, 23.3219], 16);
+  // Simulate gl attached so zoomFollowBy routes to followZoomBy
+  vp.attach({
+    on: noop, getZoom: () => 15, getCenter: () => ({ lat: 42.6977, lng: 23.3219 }),
+    scrollZoom: { disable: noop, enable: noop }, touchZoomRotate: { disable: noop, enable: noop, disableRotation: noop },
+    doubleClickZoom: { disable: noop, enable: noop }, boxZoom: { disable: noop, enable: noop }
+  });
+  const onWheel = listeners.get('wheel');
+  let prevented = false, stopped = false;
+  // Scroll inside a 3D popup (.maplibregl-popup): must not preventDefault or zoom
+  onWheel({
+    deltaY: 120, deltaMode: 0, ctrlKey: false,
+    target: { closest: sel => sel.includes('.maplibregl-popup') ? {} : null },
+    preventDefault: () => { prevented = true; },
+    stopPropagation: () => { stopped = true; }
+  });
+  assert.equal(prevented, false);
+  assert.equal(stopped, false);
+  assert.deepEqual(zooms, []);
+
+  // Scroll on the map canvas itself: must preventDefault and zoom around the followed vehicle
+  onWheel({
+    deltaY: 120, deltaMode: 0, ctrlKey: false,
+    target: { closest: () => null },
+    preventDefault: () => { prevented = true; },
+    stopPropagation: () => { stopped = true; }
+  });
+  assert.equal(prevented, true);
+  assert.equal(stopped, true);
+  assert.equal(zooms.length, 1);
+});

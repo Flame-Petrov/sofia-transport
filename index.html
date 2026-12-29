@@ -5,7 +5,7 @@
 <!-- What the page may load and run (docs/security.md). Only the app's own script (its hash is filled in by build.py) and
      these exact library files run; an injected script or an onerror="…" does not. 'unsafe-eval' is for protobuf.js,
      which writes its decoders as code. connect-src allows any https address because the rider can set a CORS proxy. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gn24+YQLwfepIo/rPHhm85PYTRq1JUvnVhAQ0IrBT3U=' 'unsafe-eval' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RR0NkKf02G86rz+urdu8SlKenTY18Y+drbJUwRP0BDM=' 'unsafe-eval' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sofia Live Transport</title>
 <!-- release 109: the app icon. Source: shared/ui/app-icon.svg (the PNG for iPhone home screens is rendered from it by
@@ -2954,6 +2954,9 @@
     function lockedFollow() {
       return typeof followingVehicle==='function' ? followingVehicle() : !!(following && selected && selected.pos);
     }
+    function onMapCanvas(e) {
+      return !(e && e.target && e.target.closest && e.target.closest('.maplibregl-popup,.leaflet-popup,.maplibregl-control-container,.leaflet-control-container'));
+    }
     function topLeft() { return L.project(center,z).subtract(size.divideBy(2)); }
     // A reset moves the layer origin under everything in the overlay pane. DOM items update here, and 'originreset'
     // lets the fleet canvas follow in the same task, so no frame shows a picture placed for the old origin.
@@ -3126,9 +3129,10 @@
     m.createPane('popupPane').style.zIndex=700;
     m.createPane('overlayPane').style.zIndex=400;
     layout(true);
-    surface.addEventListener('pointerdown',()=>{pressed=true;sync(true);},true);
-    surface.addEventListener('mousedown',e=>{if(e.shiftKey && lockedFollow()) e.stopPropagation();},true);
+    surface.addEventListener('pointerdown',e=>{if(!onMapCanvas(e)) return;pressed=true;sync(true);},true);
+    surface.addEventListener('mousedown',e=>{if(e.shiftKey && lockedFollow() && onMapCanvas(e)) e.stopPropagation();},true);
     surface.addEventListener('wheel',e=>{
+      if(!onMapCanvas(e)) return;
       if(lockedFollow()) {
         e.preventDefault();e.stopPropagation();
         const dz=wheelZoomStep(e);
@@ -3138,13 +3142,13 @@
       wheelAt=performance.now();sync(true);
     },{capture:true,passive:false});
     surface.addEventListener('dblclick',e=>{
-      if(lockedFollow()) {
+      if(lockedFollow() && onMapCanvas(e)) {
         e.preventDefault();e.stopPropagation();
         m.zoomFollowBy(e.shiftKey ? -1 : 1);
       }
     },true);
     surface.addEventListener('keydown',e=>{
-      if(!lockedFollow() || e.ctrlKey || e.altKey || e.metaKey) return;
+      if(!lockedFollow() || !onMapCanvas(e) || e.ctrlKey || e.altKey || e.metaKey) return;
       const d=(e.key==='+' || e.key==='=') ? (e.shiftKey ? 2 : 1) : (e.key==='-' || e.key==='_') ? (e.shiftKey ? -2 : -1) : 0;
       if(d) {e.preventDefault();e.stopPropagation();m.zoomFollowBy(d);}
     },true);
@@ -18507,7 +18511,9 @@
     }
     function style3d() {
       var s = JSON.parse(JSON.stringify(builtStyle)), z = VIEW3D_BUILDING_ZOOM - 1;
-      (s.layers || []).forEach(function (l) {
+      // Basemap labels and POI icons are stripped in 3D so they do not float unreadable over 3D buildings and roofs.
+      s.layers = (s.layers || []).filter(function (l) { return l.type !== 'symbol'; });
+      s.layers.forEach(function (l) {
         if (l.type === 'fill-extrusion') {
           l.minzoom = z;
           l.paint = l.paint || {};
@@ -18736,7 +18742,7 @@
         g.beginPath(); g.moveTo(4, 3); g.lineTo(9.5, 7); g.lineTo(4, 11);
         g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 4; g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
       }), { pixelRatio: 2 });
-      (m3.getStyle().layers || []).some(function (l) {
+      ((builtStyle && builtStyle.layers) || m3.getStyle().layers || []).some(function (l) {
         var tf = l.layout && l.layout['text-font'];
         if (Array.isArray(tf) && tf.length && tf.every(function (x) { return typeof x === 'string'; }) && tf.some(function (x) { return /Bold/.test(x); })) { fontB = tf; return true; }
         return false;
@@ -18786,9 +18792,8 @@
       listen('moveend', function () { if (!selfMove) railsDirty = true; });
       // Trees: under the vehicles, depth-tested against the buildings.
       try { m3.addLayer(debug3d.tag(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 }), debug3d.P.TREES)); } catch (e) { console.warn('3D trees failed:', e); }
-      // Shop fronts on the ground floors: depth-tested against the walls they stand on, and drawn before the map's
-      // labels, so each shop's own icon and name stay on top of its front as they stay on top of the buildings.
-      try { m3.addLayer(debug3d.tag(shops.layer({ id: 'v3-shops', budget: IS_IOS ? 90000 : 180000 }), debug3d.P.SHOPS), sym); } catch (e) { console.warn('3D shop fronts failed:', e); }
+      // Shop fronts on the ground floors: depth-tested against the walls they stand on, under trees and vehicles.
+      try { m3.addLayer(debug3d.tag(shops.layer({ id: 'v3-shops', budget: IS_IOS ? 90000 : 180000 }), debug3d.P.SHOPS), m3.getLayer('v3-trees') ? 'v3-trees' : sym); } catch (e) { console.warn('3D shop fronts failed:', e); }
       // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
       try { m3.addLayer(debug3d.tag(vehicleModelLayer(function () { return drawn; }), debug3d.P.VEHICLES)); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
       // v103: all stops (from street level, as in 2D; a searched line's stops at any zoom, in its colour).

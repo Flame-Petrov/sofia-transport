@@ -196,7 +196,9 @@
     }
     function style3d() {
       var s = JSON.parse(JSON.stringify(builtStyle)), z = VIEW3D_BUILDING_ZOOM - 1;
-      (s.layers || []).forEach(function (l) {
+      // Basemap labels and POI icons are stripped in 3D so they do not float unreadable over 3D buildings and roofs.
+      s.layers = (s.layers || []).filter(function (l) { return l.type !== 'symbol'; });
+      s.layers.forEach(function (l) {
         if (l.type === 'fill-extrusion') {
           l.minzoom = z;
           l.paint = l.paint || {};
@@ -425,7 +427,7 @@
         g.beginPath(); g.moveTo(4, 3); g.lineTo(9.5, 7); g.lineTo(4, 11);
         g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 4; g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
       }), { pixelRatio: 2 });
-      (m3.getStyle().layers || []).some(function (l) {
+      ((builtStyle && builtStyle.layers) || m3.getStyle().layers || []).some(function (l) {
         var tf = l.layout && l.layout['text-font'];
         if (Array.isArray(tf) && tf.length && tf.every(function (x) { return typeof x === 'string'; }) && tf.some(function (x) { return /Bold/.test(x); })) { fontB = tf; return true; }
         return false;
@@ -475,9 +477,8 @@
       listen('moveend', function () { if (!selfMove) railsDirty = true; });
       // Trees: under the vehicles, depth-tested against the buildings.
       try { m3.addLayer(debug3d.tag(trees.layer({ id: 'v3-trees', budget: IS_IOS ? 6000 : 12000 }), debug3d.P.TREES)); } catch (e) { console.warn('3D trees failed:', e); }
-      // Shop fronts on the ground floors: depth-tested against the walls they stand on, and drawn before the map's
-      // labels, so each shop's own icon and name stay on top of its front as they stay on top of the buildings.
-      try { m3.addLayer(debug3d.tag(shops.layer({ id: 'v3-shops', budget: IS_IOS ? 90000 : 180000 }), debug3d.P.SHOPS), sym); } catch (e) { console.warn('3D shop fronts failed:', e); }
+      // Shop fronts on the ground floors: depth-tested against the walls they stand on, under trees and vehicles.
+      try { m3.addLayer(debug3d.tag(shops.layer({ id: 'v3-shops', budget: IS_IOS ? 90000 : 180000 }), debug3d.P.SHOPS), m3.getLayer('v3-trees') ? 'v3-trees' : sym); } catch (e) { console.warn('3D shop fronts failed:', e); }
       // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
       try { m3.addLayer(debug3d.tag(vehicleModelLayer(function () { return drawn; }), debug3d.P.VEHICLES)); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
       // v103: all stops (from street level, as in 2D; a searched line's stops at any zoom, in its colour).

@@ -95,3 +95,28 @@ test('unchanged reports bypass marker updates while trip and position changes ar
   assert.ok(ingest({ ...d, tripRef: 'b' }).membership);
   assert.equal(updates, 2);
 });
+
+test('3D style strips basemap symbol labels while keeping 2D basemap labels intact', () => {
+  const source = fs.readFileSync(path.join(site, 'src/features/view3d/view.js'), 'utf8');
+  const from = source.indexOf('    function style3d() {');
+  const to = source.indexOf('\n    // ---- open / close ----', from);
+  assert.ok(from > 0 && to > from);
+  const vm = require('node:vm');
+  const builtStyle = {
+    version: 8,
+    layers: [
+      { id: 'background', type: 'background' },
+      { id: 'road_primary', type: 'line', 'source-layer': 'transportation' },
+      { id: 'building', type: 'fill', 'source-layer': 'building', maxzoom: 14 },
+      { id: 'building-3d', type: 'fill-extrusion', 'source-layer': 'building', minzoom: 16 },
+      { id: 'highway-name-major', type: 'symbol', layout: { 'text-field': '{name}' } },
+      { id: 'poi_r1', type: 'symbol', layout: { 'text-field': '{name}' } },
+      { id: 'place_city', type: 'symbol', layout: { 'text-field': '{name}' } }
+    ]
+  };
+  const ctx = vm.createContext({ builtStyle, VIEW3D_BUILDING_ZOOM: 15, VIEW3D_BUILDING_OPACITY: 0.75 });
+  vm.runInContext(source.slice(from, to), ctx);
+  const s3 = ctx.style3d();
+  assert.deepEqual(Array.from(s3.layers, l => l.id), ['background', 'road_primary', 'building', 'building-3d']);
+  assert.equal(builtStyle.layers.filter(l => l.type === 'symbol').length, 3);
+});

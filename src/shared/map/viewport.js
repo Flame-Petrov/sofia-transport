@@ -22,6 +22,9 @@
     function lockedFollow() {
       return typeof followingVehicle==='function' ? followingVehicle() : !!(following && selected && selected.pos);
     }
+    function onMapCanvas(e) {
+      return !(e && e.target && e.target.closest && e.target.closest('.maplibregl-popup,.leaflet-popup,.maplibregl-control-container,.leaflet-control-container'));
+    }
     function topLeft() { return L.project(center,z).subtract(size.divideBy(2)); }
     // A reset moves the layer origin under everything in the overlay pane. DOM items update here, and 'originreset'
     // lets the fleet canvas follow in the same task, so no frame shows a picture placed for the old origin.
@@ -194,9 +197,10 @@
     m.createPane('popupPane').style.zIndex=700;
     m.createPane('overlayPane').style.zIndex=400;
     layout(true);
-    surface.addEventListener('pointerdown',()=>{pressed=true;sync(true);},true);
-    surface.addEventListener('mousedown',e=>{if(e.shiftKey && lockedFollow()) e.stopPropagation();},true);
+    surface.addEventListener('pointerdown',e=>{if(!onMapCanvas(e)) return;pressed=true;sync(true);},true);
+    surface.addEventListener('mousedown',e=>{if(e.shiftKey && lockedFollow() && onMapCanvas(e)) e.stopPropagation();},true);
     surface.addEventListener('wheel',e=>{
+      if(!onMapCanvas(e)) return;
       if(lockedFollow()) {
         e.preventDefault();e.stopPropagation();
         const dz=wheelZoomStep(e);
@@ -206,13 +210,13 @@
       wheelAt=performance.now();sync(true);
     },{capture:true,passive:false});
     surface.addEventListener('dblclick',e=>{
-      if(lockedFollow()) {
+      if(lockedFollow() && onMapCanvas(e)) {
         e.preventDefault();e.stopPropagation();
         m.zoomFollowBy(e.shiftKey ? -1 : 1);
       }
     },true);
     surface.addEventListener('keydown',e=>{
-      if(!lockedFollow() || e.ctrlKey || e.altKey || e.metaKey) return;
+      if(!lockedFollow() || !onMapCanvas(e) || e.ctrlKey || e.altKey || e.metaKey) return;
       const d=(e.key==='+' || e.key==='=') ? (e.shiftKey ? 2 : 1) : (e.key==='-' || e.key==='_') ? (e.shiftKey ? -2 : -1) : 0;
       if(d) {e.preventDefault();e.stopPropagation();m.zoomFollowBy(d);}
     },true);

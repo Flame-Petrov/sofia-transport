@@ -10,7 +10,7 @@ The menu's **3D view settings** row (closed by default since release 109) choose
 | **Trees** | Mapped trees, tree rows, and the trees filling parks and woods ([trees](3d-trees.md)) | `sofia_3d_trees` |
 | **Shop fronts** | The fronts of shops, cafés, offices and services on the ground floors, and standalone kiosks, fuel stations and chapels ([shop fronts](3d-shops.md)). Buildings off hides them too | `sofia_3d_shops` |
 
-Combinations: buildings off with landmarks on leaves the landmarks, monuments and vehicles on an open map. Both off leaves only the vehicles. The landmarks, trees and shop fronts switches are hidden in browsers without `DecompressionStream`, where those models are not drawn at all.
+Combinations: buildings off with landmarks on leaves the landmarks, monuments and vehicles on an open map. Both off leaves only the vehicles. Basemap `symbol` layers (POI icons, shop names, street and city labels) are omitted from `style3d()` in `src/features/view3d/view.js` so only the app's own transit stops, vehicle line badges and saved places appear over the 3D scene, while the flat 2D map keeps its street and place names. The landmarks, trees and shop fronts switches are hidden in browsers without `DecompressionStream`, where those models are not drawn at all.
 
 ## How it works
 
