@@ -1,0 +1,73 @@
+  /* ---------- Desktop dot pointer (mouse / trackpad only; phones and touch keep native touch) ---------- */
+  #appPointer { display: none; }
+  @media (hover: hover) and (pointer: fine) {
+    html.custom-pointer,
+    html.custom-pointer *,
+    html.custom-pointer *::before,
+    html.custom-pointer *::after {
+      cursor: none !important;
+    }
+    #appPointer {
+      display: block;
+      position: fixed;
+      left: 0;
+      top: 0;
+      right: auto;
+      bottom: auto;
+      width: 0;
+      height: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      outline: 0;
+      background: none;
+      overflow: visible;
+      pointer-events: none;
+      z-index: 2147483647;
+      opacity: 0;
+      will-change: transform, opacity;
+      transition: opacity .15s ease;
+    }
+    #appPointer.on { opacity: 1; }
+    #appPointer .ap-dot {
+      display: block;
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 28px;
+      height: 28px;
+      box-sizing: border-box;
+      border-radius: 50%;
+      background: rgba(29, 29, 31, .88);
+      border: 3.2px solid rgba(255, 255, 255, .95);
+      box-shadow: 0 2px 7px rgba(0, 0, 0, .32);
+      transform: translate(-50%, -50%) scale(.36);
+      will-change: transform, background-color, border-color, box-shadow;
+      transition:
+        transform .22s cubic-bezier(.22, 1, .36, 1),
+        background-color .18s ease,
+        border-color .18s ease,
+        box-shadow .18s ease;
+    }
+    #appPointer.clickable .ap-dot {
+      background: rgba(29, 29, 31, .26);
+      border: 2px solid rgba(255, 255, 255, .95);
+      box-shadow: inset 0 0 0 1.5px rgba(29, 29, 31, .62), 0 4px 12px rgba(0, 0, 0, .24);
+      transform: translate(-50%, -50%) scale(1);
+    }
+    #appPointer.down .ap-dot {
+      transform: translate(-50%, -50%) scale(.29);
+      transition-duration: .1s;
+    }
+    #appPointer.clickable.down .ap-dot {
+      background: rgba(29, 29, 31, .36);
+      transform: translate(-50%, -50%) scale(.85);
+      transition-duration: .1s;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
+    #appPointer,
+    #appPointer .ap-dot {
+      transition: none;
+    }
+  }

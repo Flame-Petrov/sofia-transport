@@ -3,7 +3,7 @@
   var flatFleet=(function(){
     const items=new Set(), sprites=new Map(), pane=map.createPane('fleetPane');
     pane.style.zIndex=580;
-    let canvas,ctx,batch,dirty=false,due=0,over=null,drawn=null;
+    let canvas,ctx,batch,dirty=false,due=0,over=null,drawn=null,pointerAt=null,checkedAt=0;
     function software(){
       batch=null;
       canvas?.remove();
@@ -79,9 +79,12 @@
       }
       if(batch)batch.flush();
       if(sprites.size>Math.max(512,items.size*3))sprites.clear();
+      if(pointerAt && ts-checkedAt>100){checkedAt=ts;input('mousemove',pointerAt);}
     }
     function input(name,p){
       if(name==='contextmenu')return false;
+      if(name==='mouseout')pointerAt=null;
+      else if(name==='mousemove'){pointerAt=p;checkedAt=performance.now();}
       let hit=null,best=Infinity;
       if(name!=='mouseout')for(const marker of items){
         const q=map.latLngToContainerPoint(marker.getLatLng()),dx=p.x-q.x,dy=p.y-q.y;
@@ -92,6 +95,7 @@
       if(over!==hit){
         over?.fire('mouseout');over=hit;over?.fire('mouseover');dirty=true;
         map.surface.style.cursor=hit?'pointer':'';
+        if(typeof appPointer!=='undefined')appPointer.sync();
       }
       if(hit && name==='click'){hit.fire('click',{latlng:hit.getLatLng()});return true;}
       return false;

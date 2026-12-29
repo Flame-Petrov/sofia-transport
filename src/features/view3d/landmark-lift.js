@@ -270,6 +270,7 @@
       if (hoverI >= 0 && hoverI !== tapI) setDown(hoverI);
       hoverI = i;
       if (cont) cont.style.cursor = i >= 0 ? 'pointer' : '';
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       if (i >= 0) liftOff(i);
       run();
     }
@@ -312,6 +313,7 @@
         try { map.off('mousemove', onMouseMove); map.off('mouseout', onMouseOut); map.off('move', onMove); } catch (e) {}
         if (cont) {
           cont.removeEventListener('pointerdown', onPointerDown, true); cont.style.cursor = '';
+          if (typeof appPointer !== 'undefined') appPointer.sync();
           Array.prototype.forEach.call(cont.querySelectorAll('.lm-under'), function (el) { el.classList.remove('lm-under'); });
         }
       }

@@ -5,7 +5,7 @@
 <!-- What the page may load and run (docs/security.md). Only the app's own script (its hash is filled in by build.py) and
      these exact library files run; an injected script or an onerror="…" does not. 'unsafe-eval' is for protobuf.js,
      which writes its decoders as code. connect-src allows any https address because the rider can set a CORS proxy. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-OAaXXL5oDQzQYDklyHDQSYo8FocZxedJ9GPF46w0t/M=' 'unsafe-eval' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gn24+YQLwfepIo/rPHhm85PYTRq1JUvnVhAQ0IrBT3U=' 'unsafe-eval' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sofia Live Transport</title>
 <!-- release 109: the app icon. Source: shared/ui/app-icon.svg (the PNG for iPhone home screens is rendered from it by
@@ -1535,6 +1535,79 @@
   .lang-row > svg { flex: none; width: 18px; height: 18px; color: #6e6e73; }
   .lang-row .dg-lbl { flex: 1; min-width: 0; }
   .lang-row .seg { flex: none; width: 124px; }
+  /* ---------- Desktop dot pointer (mouse / trackpad only; phones and touch keep native touch) ---------- */
+  #appPointer { display: none; }
+  @media (hover: hover) and (pointer: fine) {
+    html.custom-pointer,
+    html.custom-pointer *,
+    html.custom-pointer *::before,
+    html.custom-pointer *::after {
+      cursor: none !important;
+    }
+    #appPointer {
+      display: block;
+      position: fixed;
+      left: 0;
+      top: 0;
+      right: auto;
+      bottom: auto;
+      width: 0;
+      height: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      outline: 0;
+      background: none;
+      overflow: visible;
+      pointer-events: none;
+      z-index: 2147483647;
+      opacity: 0;
+      will-change: transform, opacity;
+      transition: opacity .15s ease;
+    }
+    #appPointer.on { opacity: 1; }
+    #appPointer .ap-dot {
+      display: block;
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 28px;
+      height: 28px;
+      box-sizing: border-box;
+      border-radius: 50%;
+      background: rgba(29, 29, 31, .88);
+      border: 3.2px solid rgba(255, 255, 255, .95);
+      box-shadow: 0 2px 7px rgba(0, 0, 0, .32);
+      transform: translate(-50%, -50%) scale(.36);
+      will-change: transform, background-color, border-color, box-shadow;
+      transition:
+        transform .22s cubic-bezier(.22, 1, .36, 1),
+        background-color .18s ease,
+        border-color .18s ease,
+        box-shadow .18s ease;
+    }
+    #appPointer.clickable .ap-dot {
+      background: rgba(29, 29, 31, .26);
+      border: 2px solid rgba(255, 255, 255, .95);
+      box-shadow: inset 0 0 0 1.5px rgba(29, 29, 31, .62), 0 4px 12px rgba(0, 0, 0, .24);
+      transform: translate(-50%, -50%) scale(1);
+    }
+    #appPointer.down .ap-dot {
+      transform: translate(-50%, -50%) scale(.29);
+      transition-duration: .1s;
+    }
+    #appPointer.clickable.down .ap-dot {
+      background: rgba(29, 29, 31, .36);
+      transform: translate(-50%, -50%) scale(.85);
+      transition-duration: .1s;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
+    #appPointer,
+    #appPointer .ap-dot {
+      transition: none;
+    }
+  }
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap">
@@ -1797,6 +1870,7 @@
   <div id="status" class="loading" role="status"><i class="sdot"></i><span id="statusTxt">Loading…</span></div>
   <div id="statusMore" hidden></div>
 </div>
+<div id="appPointer" popover="manual" aria-hidden="true"><i class="ap-dot"></i></div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
 <script id="protobufLibrary" src="https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js" integrity="sha384-N6/IbrGcVGxeDavKs7t3aMNadp5sUPWtGF2BMZf9/554yatfJRVfjlwmJER0Vmww" crossorigin="anonymous"></script>
@@ -2870,6 +2944,16 @@
     let size=L.point(root.clientWidth,root.clientHeight), z=initialZoom, center=L.latLng(initial);
     let origin,shift=L.point(0,0), base, pending=false, syncing=false, dragging=false, animating=false;
     let gl=null, imageDraw=null, slid=false, pressed=false, wheelAt=-Infinity;
+    function wheelZoomStep(e) {
+      let dy=e.deltaY;
+      if(e.deltaMode===1) dy*=40;
+      else if(e.deltaMode===2) dy*=800;
+      if(!dy || !Number.isFinite(dy)) return 0;
+      return Math.max(-1.5,Math.min(1.5,-dy/(e.ctrlKey ? 100 : 300)));
+    }
+    function lockedFollow() {
+      return typeof followingVehicle==='function' ? followingVehicle() : !!(following && selected && selected.pos);
+    }
     function topLeft() { return L.project(center,z).subtract(size.divideBy(2)); }
     // A reset moves the layer origin under everything in the overlay pane. DOM items update here, and 'originreset'
     // lets the fleet canvas follow in the same task, so no frame shows a picture placed for the old origin.
@@ -2927,8 +3011,6 @@
         const ev=e.originalEvent;
         m.input(name,ev ? L.point(ev.clientX,ev.clientY) : size.divideBy(2),ev);
       });
-      surface.addEventListener('pointerdown',()=>{pressed=true;sync(true);},true);
-      surface.addEventListener('wheel',()=>{wheelAt=performance.now();sync(true);},{capture:true,passive:true});
     }
     function move(c,level,options={},fly=false) {
       c=L.latLng(c); level=Math.max(9,Math.min(19,level ?? z));
@@ -2973,10 +3055,21 @@
       panBy:(p,o)=>move(L.unproject(L.project(center,z).add(p),z),z,o),
       fitBounds:fit,flyToBounds:(b,o)=>fit(b,o,true),
       followZoom(on) {
-        const options=on ? {around:'center'} : {};
-        gl?.scrollZoom.enable(options);
-        gl?.touchZoomRotate.enable(options);
-        if(gl && !view3d.on)gl.touchZoomRotate.disableRotation();
+        const locked=!!(on && (typeof selected==='undefined' || (selected && selected.pos)));
+        const options=locked ? {around:'center'} : {};
+        if(gl) {
+          gl.scrollZoom.disable();gl.scrollZoom.enable(options);
+          gl.touchZoomRotate.disable();gl.touchZoomRotate.enable(options);
+          if(!view3d.on)gl.touchZoomRotate.disableRotation();
+          if(locked){gl.doubleClickZoom.disable();gl.boxZoom.disable();}
+          else {gl.doubleClickZoom.enable();gl.boxZoom.enable();}
+        }
+      },
+      zoomFollowBy(d) {
+        if(!d) return m;
+        if(!gl && !view3d.on) return m.setZoomAround(followPoint() || size.divideBy(2),z+d,{animate:false});
+        if(typeof followZoomBy==='function') return followZoomBy(d);
+        return m.setZoomAround(followPoint() || size.divideBy(2),z+d);
       },
       setZoomAround(p,level,o) {
         p=followPoint() || p;
@@ -2984,13 +3077,18 @@
         const ll=m.fromScreen(p);
         return move(L.unproject(L.project(ll,level).subtract(p).add(size.divideBy(2)),level),level,{animate:true,...o});
       },
-      zoomIn:(d=1)=>view3d.on ? view3d.zoomBy(d) : m.setZoomAround(size.divideBy(2),z+d),
-      zoomOut:(d=1)=>view3d.on ? view3d.zoomBy(-d) : m.setZoomAround(size.divideBy(2),z-d),
+      zoomIn:(d=1)=>lockedFollow() ? m.zoomFollowBy(d) : view3d.on ? view3d.zoomBy(d) : m.setZoomAround(size.divideBy(2),z+d),
+      zoomOut:(d=1)=>lockedFollow() ? m.zoomFollowBy(-d) : view3d.on ? view3d.zoomBy(-d) : m.setZoomAround(size.divideBy(2),z-d),
       dragging:{moving:()=>dragging},
       // A finger, the mouse button or a wheel zoom on the map. jumpTo stops MapLibre's gesture handlers, so a
       // following camera must pause from the first touch, before a drag or pinch has started.
-      handsOn:()=>pressed || performance.now()-wheelAt<300,_panAnim:{get _inProgress(){return animating;},stop:()=>gl?.stop()},
-      stop:()=>gl?.stop(),
+      handsOn:()=>pressed || performance.now()-wheelAt<300,_panAnim:{get _inProgress(){return animating;},stop(){animating=false;gl?.stop();}},
+      stop(){animating=false;gl?.stop();},
+      _rawZoomTo(c,level) {
+        center=L.latLng(c);z=Math.max(9,Math.min(19,level));
+        layout(true);pending=true;
+        if(gl && !view3d.on) drawNow();
+      },
       // live: draw the map at this camera now (vehicle Follow, once per frame). Otherwise slide the last picture.
       _rawPanBy(step,live) {
         center=L.unproject(L.project(center,z).add(step),z);
@@ -3028,6 +3126,28 @@
     m.createPane('popupPane').style.zIndex=700;
     m.createPane('overlayPane').style.zIndex=400;
     layout(true);
+    surface.addEventListener('pointerdown',()=>{pressed=true;sync(true);},true);
+    surface.addEventListener('mousedown',e=>{if(e.shiftKey && lockedFollow()) e.stopPropagation();},true);
+    surface.addEventListener('wheel',e=>{
+      if(lockedFollow()) {
+        e.preventDefault();e.stopPropagation();
+        const dz=wheelZoomStep(e);
+        if(dz) m.zoomFollowBy(dz);
+        return;
+      }
+      wheelAt=performance.now();sync(true);
+    },{capture:true,passive:false});
+    surface.addEventListener('dblclick',e=>{
+      if(lockedFollow()) {
+        e.preventDefault();e.stopPropagation();
+        m.zoomFollowBy(e.shiftKey ? -1 : 1);
+      }
+    },true);
+    surface.addEventListener('keydown',e=>{
+      if(!lockedFollow() || e.ctrlKey || e.altKey || e.metaKey) return;
+      const d=(e.key==='+' || e.key==='=') ? (e.shiftKey ? 2 : 1) : (e.key==='-' || e.key==='_') ? (e.shiftKey ? -2 : -1) : 0;
+      if(d) {e.preventDefault();e.stopPropagation();m.zoomFollowBy(d);}
+    },true);
     for(const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,()=>{pressed=false;},true);
     m.on('dragstart',()=>{dragging=true;});
     m.on('dragend',()=>{dragging=false;});
@@ -4215,7 +4335,7 @@
   var flatFleet=(function(){
     const items=new Set(), sprites=new Map(), pane=map.createPane('fleetPane');
     pane.style.zIndex=580;
-    let canvas,ctx,batch,dirty=false,due=0,over=null,drawn=null;
+    let canvas,ctx,batch,dirty=false,due=0,over=null,drawn=null,pointerAt=null,checkedAt=0;
     function software(){
       batch=null;
       canvas?.remove();
@@ -4291,9 +4411,12 @@
       }
       if(batch)batch.flush();
       if(sprites.size>Math.max(512,items.size*3))sprites.clear();
+      if(pointerAt && ts-checkedAt>100){checkedAt=ts;input('mousemove',pointerAt);}
     }
     function input(name,p){
       if(name==='contextmenu')return false;
+      if(name==='mouseout')pointerAt=null;
+      else if(name==='mousemove'){pointerAt=p;checkedAt=performance.now();}
       let hit=null,best=Infinity;
       if(name!=='mouseout')for(const marker of items){
         const q=map.latLngToContainerPoint(marker.getLatLng()),dx=p.x-q.x,dy=p.y-q.y;
@@ -4304,6 +4427,7 @@
       if(over!==hit){
         over?.fire('mouseout');over=hit;over?.fire('mouseover');dirty=true;
         map.surface.style.cursor=hit?'pointer':'';
+        if(typeof appPointer!=='undefined')appPointer.sync();
       }
       if(hit && name==='click'){hit.fire('click',{latlng:hit.getLatLng()});return true;}
       return false;
@@ -5664,6 +5788,8 @@
     if (selected) selected.pathNote = '';
     var was = selected;
     selected = null;
+    if (typeof followZoomCancel === 'function') followZoomCancel();
+    if (map.followZoom) map.followZoom(false);
     markVehicle(was, false);
     setYourStop(null);
     drawFocusStop();
@@ -5674,6 +5800,8 @@
   function select(v) {
     var was = selected;
     selected = v;
+    if (typeof followZoomCancel === 'function') followZoomCancel();
+    if (following && map.followZoom) map.followZoom(true);
     setLocFollow(false);   // tracking a vehicle: the camera is its, not your location's
     if (was && was !== v) { markVehicle(was, false); clearPath(); }
     markVehicle(v, true);
@@ -7524,8 +7652,13 @@
 
   // ---------- Follow button ----------
   var following = false;
+  function followingVehicle() {
+    return !!(following && selected && selected.pos);
+  }
   function setFollow(on) {
     following = on;
+    if (typeof followZoomCancel === 'function') followZoomCancel();
+    cancelFollowHold();
     map.followZoom(on);
     if (on) setLocFollow(false);   // one camera at a time: following a vehicle ends following you
     lookFor = null; lookAt = 0;   // the look-ahead lean starts again from the centre
@@ -7539,9 +7672,10 @@
     }
     // Close the card before panning to the vehicle at the current zoom.
     if (on && selected && selected.pos) {
-      var v = selected;
+      var v = selected, holdId = ++followHoldId;
       followHold = true;   // the follow camera waits until the popup is gone and the flight has started
       shrinkVehPopup(v, function () {
+        if (holdId !== followHoldId) return;
         followHold = false;
         if (selected !== v || !following) return;
         panToFollow(v);
@@ -7591,7 +7725,8 @@
     var center = map.unproject(map.project(at, z).subtract(target.subtract(size.divideBy(2))), z);
     map.panTo(center, { animate: dur > 0, duration: dur });
   }
-  var followHold = false;
+  var followHold = false, followHoldId = 0;
+  function cancelFollowHold() { followHoldId++; followHold = false; }
   document.getElementById('follow').onclick = function () { setFollow(!following); };
   // v90: dragging the map takes over from a following camera (vehicle Follow, your location) once the finger
   // has moved it DRAG_TAKEOVER_PX — a tap that wobbles a few pixels no longer ends Follow. Below that the
@@ -8308,6 +8443,7 @@
       map.closePopup();
       if (sheetStop) closeSheet();
       document.getElementById('map').classList.add('placing');
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       document.getElementById('placeTxt').innerHTML = t('Tap the map to place {name}', { name: '<b>' + esc(job.p ? job.p.name : job.name) + '</b>' });
       document.getElementById('placeBar').hidden = false;
       if (isPhone()) setFolded(true);   // more map to tap on
@@ -8315,6 +8451,7 @@
     function endPlacing() {
       placing = null;
       document.getElementById('map').classList.remove('placing');
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       document.getElementById('placeBar').hidden = true;
     }
     document.getElementById('placeCancel').onclick = endPlacing;
@@ -10048,9 +10185,31 @@
   // A sudden jump of the subject (a replanned path) or of the target (a panel, card or inset changed size) goes into
   // a second offset (st.jog) that eases out over JUMP_TAU, so the map glides instead of moving the whole jump in
   // one frame. Ordinary motion never reaches it, so the steady state keeps no lag.
-  var FOLLOW_TAU = 130, JUMP_TAU = 200;   // ms
+  var FOLLOW_TAU = 130, JUMP_TAU = 200, FOLLOW_ZOOM_TAU = 85;   // ms
   var JUMP_SPEED = 40, TELEPORT_M = 1500;   // m/s faster than any vehicle; a longer jump re-centres like a switch
-  var followCam = { off: null }, locCam = { off: null, at: 0, rest: false };
+  var followCam = { off: null }, locCam = { off: null, at: 0, rest: false }, followZoomGoal = null;
+  function followZoomCancel() { followZoomGoal = null; }
+  function followZoomRange() {
+    return (typeof view3d !== 'undefined' && view3d.on && view3d.zoomRange) ? view3d.zoomRange() : [9, 19];
+  }
+  function followZoomBy(delta) {
+    if (!following || !selected || !selected.pos || !delta) return map;
+    if (typeof cancelFollowHold === 'function') cancelFollowHold();
+    if (typeof view3d !== 'undefined' && view3d.on) {
+      if (view3d.stopCam) view3d.stopCam();
+    } else if (map.stop) map.stop();
+    var cur = (typeof view3d !== 'undefined' && view3d.on && view3d.zoom) ? view3d.zoom() : map.getZoom();
+    var range = followZoomRange(), base = followZoomGoal === null ? cur : followZoomGoal;
+    followZoomGoal = Math.max(range[0], Math.min(range[1], base + delta));
+    return map;
+  }
+  function followZoomStep(cur, dt) {
+    if (followZoomGoal === null) return null;
+    var diff = followZoomGoal - cur, done = reduceMotion || Math.abs(diff) < 0.0015;
+    var next = done ? followZoomGoal : cur + diff * (1 - Math.exp(-dt / FOLLOW_ZOOM_TAU));
+    if (done) followZoomGoal = null;
+    return { zoom: next, done: done };
+  }
   function lockCam(st, icon, target, dt, tau, live, jog) {
     var gap = icon.subtract(target);
     if (!st.off || reduceMotion) { st.off = reduceMotion ? L.point(0, 0) : gap; st.jog = L.point(0, 0); }
@@ -10122,7 +10281,7 @@
   function followFrame(now) {
     if (view3d.on) { followCam.off = null; return; }   // v100: the 3D map has its own camera
     if (!following || followHold || (map._panAnim && map._panAnim._inProgress) || !selected || !selected.pos || zooming ||
-        mapHandsOn()) { followCam.off = null; return; }
+        mapHandsOn()) { followCam.off = null; if (mapHandsOn() || !following || !selected) followZoomCancel(); return; }
     var frame = followTarget(selected, now);
     // ease the lean towards the look-ahead direction (starts centred for a newly followed vehicle)
     var t = now, dt = lookAt ? Math.min(100, t - lookAt) : 16;
@@ -10135,6 +10294,34 @@
     var z = map.getZoom(), world = map.project(selected.pos, z);
     var jog = followJog(followCam, world, frame.center, z, dt);
     var icon = world.subtract(map.getPixelOrigin()).add(map._getMapPanePos());   // where the vehicle is on screen
+    var zStep = followZoomStep(z, dt);
+    if (zStep && map._rawZoomTo) {
+      var st = followCam, gap = icon.subtract(target);
+      if (!st.off || reduceMotion) { st.off = reduceMotion ? L.point(0, 0) : gap; st.jog = L.point(0, 0); }
+      else if (jog) st.jog = (st.jog || L.point(0, 0)).add(jog);
+      st.off = st.off.multiplyBy(Math.exp(-dt / FOLLOW_TAU));
+      if (Math.abs(st.off.x) < 0.005 && Math.abs(st.off.y) < 0.005) st.off = L.point(0, 0);
+      if (st.jog) {
+        st.jog = st.jog.multiplyBy(Math.exp(-dt / JUMP_TAU));
+        if (Math.abs(st.jog.x) < 0.005 && Math.abs(st.jog.y) < 0.005) st.jog = L.point(0, 0);
+      }
+      var anchor = st.jog ? target.add(st.off).add(st.jog) : target.add(st.off);
+      var nextWorld = map.project(selected.pos, zStep.zoom);
+      var nextCenter = map.unproject(nextWorld.subtract(anchor).add(map.getSize().divideBy(2)), zStep.zoom);
+      st.world = nextWorld; st.z = zStep.zoom;
+      map._rawZoomTo(nextCenter, zStep.zoom);
+      if (typeof clearArrows === 'function') clearArrows();
+      map.fire('zoom');
+      map.fire('move');
+      camLastStep = performance.now(); camDirty = true;
+      if (zStep.done) {
+        var keepOff = st.off, keepJog = st.jog;
+        map.fire('zoomend');
+        st.off = keepOff; st.jog = keepJog;
+        if (typeof render === 'function') render(false);
+      }
+      return;
+    }
     lockCam(followCam, icon, target, dt, FOLLOW_TAU, true, jog);
   }
 
@@ -14744,6 +14931,7 @@
       if (hoverI >= 0 && hoverI !== tapI) setDown(hoverI);
       hoverI = i;
       if (cont) cont.style.cursor = i >= 0 ? 'pointer' : '';
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       if (i >= 0) liftOff(i);
       run();
     }
@@ -14786,6 +14974,7 @@
         try { map.off('mousemove', onMouseMove); map.off('mouseout', onMouseOut); map.off('move', onMove); } catch (e) {}
         if (cont) {
           cont.removeEventListener('pointerdown', onPointerDown, true); cont.style.cursor = '';
+          if (typeof appPointer !== 'undefined') appPointer.sync();
           Array.prototype.forEach.call(cont.querySelectorAll('.lm-under'), function (el) { el.classList.remove('lm-under'); });
         }
       }
@@ -18392,11 +18581,14 @@
       reopenOnShow = false;
       if (view3d.on || !available()) return;
       if (savedPlaces && savedPlaces.isPlacing) savedPlaces.cancelPlacement();
+      if (typeof followZoomCancel === 'function') followZoomCancel();
       map.closePopup();
       map.stop();map.flush();
+      map.surface.style.cursor = '';
       m3=vectorMap;el=map.surface;
       mapEl.classList.add('v3on');
       view3d.on = true; ready = false; closing = false;
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       m3.getCanvas().addEventListener('keydown', keyboardCamera, true);
       m3.getCanvas().addEventListener('keyup', keyboardCameraRelease, true);
       m3.getCanvas().addEventListener('blur', keyboardCameraRelease);
@@ -18410,7 +18602,9 @@
       markOpen();
       m3.resize();
       m3.setMaxZoom(20);
-      m3.dragRotate.enable();m3.touchPitch.enable();m3.touchZoomRotate.enableRotation();
+      m3.dragRotate.enable();m3.touchPitch.enable();
+      map.followZoom(following);
+      m3.touchZoomRotate.enableRotation();
       m3.keyboard.enableRotation();
       m3.getCanvas().addEventListener('webglcontextlost', onLost, false);
       // our layers go in as soon as the style is there ('load' waits for the first complete picture)
@@ -19160,27 +19354,38 @@
       }
       return typeof v.d.bearing === 'number' && !v.parked ? v.d.bearing : null;
     }
-    function lockOn(st, ll, y, bearing, dt, tau) {
-      var fp = padAt(y), center = m3.getCenter(), padding = m3.getPadding();
+    function lockOn(st, ll, y, bearing, dt, tau, zStep) {
+      var fp = padAt(y), center = m3.getCenter(), padding = m3.getPadding(), oldZ = m3.getZoom();
+      var nextZ = zStep ? zStep.zoom - 1 : oldZ;
       if (!st.off) { var c = m3.unproject([m3.getCanvas().clientWidth / 2, fp.y]); st.off = [c.lng - ll[0], c.lat - ll[1]]; }
+      else if (zStep) { var s = Math.pow(2, oldZ - nextZ); st.off[0] *= s; st.off[1] *= s; }
       var k = reduceMotion ? 0 : Math.exp(-dt / tau);
       st.off[0] *= k; st.off[1] *= k;
       var lng = ll[0] + st.off[0], lat = ll[1] + st.off[1];
-      var quarterPixel = 90 / (512 * Math.pow(2, m3.getZoom()));
-      if (Math.abs(center.lng - lng) < quarterPixel &&
+      var quarterPixel = 90 / (512 * Math.pow(2, nextZ));
+      if (!zStep &&
+          Math.abs(center.lng - lng) < quarterPixel &&
           Math.abs(center.lat - lat) < quarterPixel * Math.cos(toRad(lat)) &&
           Math.abs(m3.getBearing() - bearing) < 0.005 &&
           Math.abs(padding.top - fp.pad.top) < 0.1 && Math.abs(padding.bottom - fp.pad.bottom) < 0.1) return;
-      selfJump({ center: [lng, lat], bearing: bearing, padding: fp.pad });
+      var jump = { center: [lng, lat], bearing: bearing, padding: fp.pad };
+      if (zStep) jump.zoom = nextZ;
+      selfJump(jump);
     }
     function followCam3() {
       var v = selected;
-      if (!following || followHold || !v || !v.pos || camBusy || userBusy() || !ready) { fc.off = null; fc.at = 0; return; }
+      if (!following || followHold || !v || !v.pos || camBusy || userBusy() || !ready) {
+        fc.off = null; fc.at = 0;
+        if (pointerDown || userMoving) { if (typeof followZoomCancel === 'function') followZoomCancel(); }
+        return;
+      }
       var now = performance.now(), dt = fc.at ? Math.min(FRAME_DT_MAX_MS, now - fc.at) : FRAME_DT_FIRST_MS;   // (the cap: slow phones still ease at the right speed)
       fc.at = now;
       var b = m3.getBearing(), tb = headingUp ? vehBearing(v) : 0;
       if (!manualVehicleBearing && tb !== null) b = turnToward(b, tb, dt, LOOK_EASE_MS);
-      lockOn(fc, vehicleAnchor(v), followY(), b, dt, FOLLOW_TAU);
+      var zStep = typeof followZoomStep === 'function' ? followZoomStep(m3.getZoom() + 1, dt) : null;
+      lockOn(fc, vehicleAnchor(v), followY(), b, dt, FOLLOW_TAU, zStep);
+      if (zStep && zStep.done) { render(false); routeTagsByZoom(); }
     }
     // your location: heading-up while you walk (compass, or the GPS direction); standing, it rests while the dot stays
     // within ME_DEAD_PX of the middle, as in 2D
@@ -19423,6 +19628,7 @@
       if (m3.getLayer('v3-stops')) m3.setLayoutProperty('v3-stops', 'symbol-sort-key', stopOrder(s));
       var cv = m3.getCanvas();
       if (cv) cv.style.cursor = key ? 'pointer' : '';
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       hov.t = performance.now();
       if (!hov.raf) hov.raf = requestAnimationFrame(hoverTick);
     }
@@ -19433,7 +19639,12 @@
     }
     // vehicles move under a resting pointer and the camera glides: look again, at most 10 times a second
     function hoverRecheck() { if (hov.at && performance.now() - hov.checked > 100) hoverAt(hov.at); }
-    function hoverReset() { cancelAnimationFrame(hov.raf); hov = hoverFresh(); }
+    function hoverReset() {
+      cancelAnimationFrame(hov.raf); hov = hoverFresh();
+      var cv = m3 && m3.getCanvas();
+      if (cv) cv.style.cursor = '';
+      if (typeof appPointer !== 'undefined') appPointer.sync();
+    }
     view3d.counts = function () {
       var lbl = labelsBySearch || viewZoom() >= LABEL_ZOOM;
       return { dots: lbl ? farN : vehN + farN, labels: lbl ? vehN : 0, stops: stopsDrawn.length + Object.keys(stopMks).length };
@@ -19462,6 +19673,7 @@
     }
     function close(reason, instant) {
       cancelFocusCard();
+      if (typeof followZoomCancel === 'function') followZoomCancel();
       if (!view3d.on || closing) return;
       closing = true;
       closeHelp();
@@ -19578,8 +19790,11 @@
     };
     view3d.zoomBy = function (d) {
       if (!m3) return;
+      if (following && selected && selected.pos && typeof followZoomBy === 'function') { followZoomBy(d); return; }
       cam({ zoom: Math.max(7, Math.min(18, m3.getZoom() + d)), duration: 300 });   // (v102: the follow cameras wait for it; around the subject)
     };
+    view3d.zoomRange = function () { return m3 ? [m3.getMinZoom() + 1, m3.getMaxZoom() + 1] : [9, 21]; };
+    view3d.stopCam = function () { if (m3) m3.stop(); camBusy = false; clearTimeout(camTimer); userMoving = false; };
     // the compass needle: north up; while a camera follows (a vehicle, you) it switches heading-up / north-up (kept)
     view3d.north = function () {
       if (!m3) return;
@@ -20004,6 +20219,213 @@
     var km = (m / 1000).toFixed(m >= 10000 ? 0 : 1);
     return t('{n} km', { n: LANG === 'bg' ? km.replace('.', ',') : km });   // Bulgarian writes 1,5 км
   }
+  // ---------- Desktop dot pointer: enlarges smoothly over clickable controls and map items ----------
+  var appPointer = (function () {
+    var CLICKABLE = [
+      'button', 'a[href]', 'input', 'select', 'textarea', 'summary', 'label',
+      '[role="button"]', '[role="switch"]', '[role="radio"]', '[role="tab"]', '[role="menuitem"]', '[role="option"]',
+      '#stopProg', '.sbox', '.vp-pick', '[data-veh]', '[data-vp-stop]', '[data-sp-more]', '[data-pin-act]',
+      '.leaflet-marker-icon:not(.me-mk):not(.rt-mk)', '.v3-mk.veh', '.v3-mk.stop-mk', '.v3-mk.pin-mk'
+    ].join(',');
+    var MAP_UI = '#panel,#sheet,#routeDock,.leaflet-control-container,.leaflet-popup,.v3-pop,#cityCard,#follow,#stopProg,#placeBar,#secBar,#pinDlg,dialog';
+    var el = document.getElementById('appPointer');
+    var root = document.documentElement;
+    var mq = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)');
+    var active = false, visible = false, clickable = false, down = false, downClickable = false, touching = false;
+    var lastX = -100, lastY = -100, syncRaf = 0;
+
+    function isDisabled(node) {
+      if (node.disabled || node.getAttribute('aria-disabled') === 'true' || node.classList.contains('leaflet-disabled')) return true;
+      if (node.tagName === 'LABEL') {
+        var ctrl = node.control || (node.querySelector && node.querySelector('input,select,textarea'));
+        if (ctrl && ctrl.disabled) return true;
+      }
+      return false;
+    }
+
+    function mapSurfaceClickable(target) {
+      var mapBox = document.getElementById('map');
+      if (!mapBox || !target.closest('#map') || target.closest(MAP_UI)) return false;
+      if (mapBox.classList.contains('placing')) return true;
+      if (typeof view3d !== 'undefined' && view3d.on) {
+        var g = typeof vectorMap !== 'undefined' ? vectorMap : null;
+        var cv = g && g.getCanvas && g.getCanvas();
+        var cont = g && g.getCanvasContainer && g.getCanvasContainer();
+        return !!((cv && cv.style.cursor === 'pointer') || (cont && cont.style.cursor === 'pointer'));
+      }
+      return !!(typeof map !== 'undefined' && map && map.surface && map.surface.style.cursor === 'pointer');
+    }
+
+    function canClick(target) {
+      if (!target || typeof target.closest !== 'function' || target.closest('[inert]')) return false;
+      var hit = target.closest(CLICKABLE);
+      if (hit) return !isDisabled(hit);
+      return mapSurfaceClickable(target);
+    }
+
+    function promoteTopLayer() {
+      if (!el || !active) return;
+      if (typeof el.showPopover === 'function') {
+        try {
+          if (el.matches && el.matches(':popover-open')) el.hidePopover();
+          el.showPopover();
+        } catch (e) {}
+      } else if (el.hasAttribute && el.hasAttribute('popover')) {
+        el.removeAttribute('popover');
+      }
+    }
+
+    function setClickable(next) {
+      next = !!next;
+      if (clickable === next) return;
+      clickable = next;
+      if (el) el.classList.toggle('clickable', next);
+    }
+
+    function setVisible(next) {
+      next = !!next;
+      if (visible === next) return;
+      visible = next;
+      if (el) el.classList.toggle('on', next);
+    }
+
+    function setDown(next) {
+      next = !!next;
+      if (down === next) return;
+      down = next;
+      if (el) el.classList.toggle('down', next);
+    }
+
+    function place(x, y) {
+      lastX = x; lastY = y;
+      if (el) el.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
+    }
+
+    function evaluateAt(target) {
+      if (!active || touching || !visible) return;
+      if (down && !downClickable) { setClickable(false); return; }
+      var node = target;
+      if ((!node || typeof node.closest !== 'function') && document.elementFromPoint && lastX >= 0 && lastY >= 0) {
+        node = document.elementFromPoint(lastX, lastY);
+      }
+      setClickable(canClick(node));
+    }
+
+    function sync() {
+      if (!active || touching || !visible || !document.elementFromPoint || lastX < 0 || lastY < 0) return;
+      evaluateAt(document.elementFromPoint(lastX, lastY));
+    }
+
+    function queueSync() {
+      if (!active || syncRaf) return;
+      syncRaf = requestAnimationFrame(function () {
+        syncRaf = 0;
+        sync();
+      });
+    }
+
+    function onPointerMove(e) {
+      if (!active) return;
+      if (e.pointerType === 'touch') {
+        touching = true;
+        if (root && root.classList) root.classList.remove('custom-pointer');
+        setVisible(false); setDown(false);
+        return;
+      }
+      if (touching) {
+        touching = false;
+        if (root && root.classList) root.classList.add('custom-pointer');
+      }
+      place(e.clientX, e.clientY);
+      setVisible(true);
+      evaluateAt(e.target);
+    }
+
+    function onMouseMove(e) {
+      if (!active || touching) return;
+      place(e.clientX, e.clientY);
+      setVisible(true);
+      evaluateAt(e.target);
+    }
+
+    function onPointerDown(e) {
+      if (!active) return;
+      if (e.pointerType === 'touch') {
+        touching = true;
+        if (root && root.classList) root.classList.remove('custom-pointer');
+        setVisible(false); setDown(false);
+        return;
+      }
+      place(e.clientX, e.clientY);
+      setVisible(true);
+      var hit = canClick(e.target);
+      setClickable(hit);
+      downClickable = hit;
+      setDown(true);
+    }
+
+    function onPointerUp(e) {
+      if (!active || e.pointerType === 'touch') return;
+      setDown(false);
+      downClickable = false;
+      if (typeof e.clientX === 'number') place(e.clientX, e.clientY);
+      evaluateAt(e.target);
+      queueSync();
+    }
+
+    function onLeaveWindow(e) {
+      if (!e || !e.relatedTarget) {
+        setVisible(false);
+        setDown(false);
+      }
+    }
+
+    function applyMode() {
+      var want = !!(el && mq && mq.matches);
+      if (want === active) return;
+      active = want;
+      touching = false;
+      if (root && root.classList) root.classList.toggle('custom-pointer', active);
+      if (active) {
+        promoteTopLayer();
+      } else {
+        setVisible(false); setClickable(false); setDown(false);
+        if (el && typeof el.hidePopover === 'function') {
+          try { if (el.matches && el.matches(':popover-open')) el.hidePopover(); } catch (e) {}
+        }
+      }
+    }
+
+    if (el && window.addEventListener) {
+      window.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
+      window.addEventListener('mousemove', onMouseMove, { passive: true });
+      window.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
+      window.addEventListener('pointerup', onPointerUp, { capture: true, passive: true });
+      window.addEventListener('pointercancel', onPointerUp, { capture: true, passive: true });
+      window.addEventListener('click', queueSync, { capture: true, passive: true });
+      window.addEventListener('blur', function () { setVisible(false); setDown(false); });
+      document.addEventListener('mouseout', onLeaveWindow, { passive: true });
+      if (typeof MutationObserver === 'function' && document.querySelectorAll) {
+        var obs = new MutationObserver(function () { if (active) promoteTopLayer(); });
+        document.querySelectorAll('dialog').forEach(function (dlg) {
+          obs.observe(dlg, { attributes: true, attributeFilter: ['open'] });
+        });
+      }
+      if (mq) {
+        if (mq.addEventListener) mq.addEventListener('change', applyMode);
+        else if (mq.addListener) mq.addListener(applyMode);
+      }
+      applyMode();
+    }
+
+    return {
+      sync: sync,
+      canClick: canClick,
+      state: function () {
+        return { active: active, visible: visible, clickable: clickable, down: down, x: lastX, y: lastY };
+      }
+    };
+  })();
   // ---------- Start ----------
   loadStatic();
   update(true);

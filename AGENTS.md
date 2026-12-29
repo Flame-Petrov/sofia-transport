@@ -29,6 +29,8 @@ Follow one vehicle ID, stop ID, or saved place from input to stored state to dis
 
 ## Current roadmap and handoff
 
+**2026-12-29 — [Desktop dot pointer](docs/desktop-pointer.md) and [vehicle-locked Follow zoom](docs/single-map.md#flat-follow-in-one-frame-2026-12-14).** On desktop (`(hover: hover) and (pointer: fine)`), `pointer.html`, `pointer.css` and `pointer.js` replace the system cursor with a Top-Layer dot pointer that smoothly enlarges over clickable controls, markers, 2D/3D canvas targets and pin placement, while staying compact over empty map and during map drags. While following a vehicle (`followingVehicle()` in `follow.js`), `viewport.js`, `follow-camera.js` and `view.js` remove cursor-centered zooming (wheel/trackpad, double-click, Shift-box zoom, keyboard `+`/`-` and `+`/`−` buttons) and ease zoom exclusively around the followed vehicle in both 2D and 3D.
+
 **2026-12-22 — [Security and failure handling](docs/security.md).** Published from `release-hardening-114` to `main`. Local release 114 is rebuilt and `workspace-114` keeps its uncommitted changes. Open the page, reset the graphics context in 2D or 3D and the map is drawn again. See `debug images/2026-12-22-hardening/` in the workspace.
 
 - `base-map.js` and `view.js` restore the map after a graphics reset. `realtime-decoder.js` starts without protobuf.js, uses a second CDN, and drops reserved IDs and empty answers. `static-feed.js` checks the worker's JSZip. `fetchTile` shares downloads safely. `guidance.js` and `location.js` keep location off and release the screen lock. `page.html` and `build.py` add the Content-Security-Policy. The workspace `serve.py` serves only the app, so phones need the new copy beside the page.

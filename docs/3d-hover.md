@@ -1,6 +1,6 @@
 # Hover in 3D: vehicles and stops grow under the mouse
 
-Release 110. On the tilted map, as on the flat one, the vehicle or stop under the mouse grows a little, comes to the front and the pointer becomes a hand. Before this the 3D map did nothing on hover: its vehicles and stops are drawn by MapLibre layers and a canvas, so the flat map's CSS `:hover` (`src/features/stops/markers.css`) never reached them.
+Release 110. On the tilted map, as on the flat one, the vehicle or stop under the mouse grows a little, comes to the front and triggers the clickable state (inline `cursor: 'pointer'` on the canvas, which also enlarges the [desktop dot pointer](desktop-pointer.md)). Before this the 3D map did nothing on hover: its vehicles and stops are drawn by MapLibre layers and a canvas, so the flat map's CSS `:hover` (`src/features/stops/markers.css`) never reached them.
 
 ## What the rider sees
 

@@ -12,6 +12,16 @@
     let size=L.point(root.clientWidth,root.clientHeight), z=initialZoom, center=L.latLng(initial);
     let origin,shift=L.point(0,0), base, pending=false, syncing=false, dragging=false, animating=false;
     let gl=null, imageDraw=null, slid=false, pressed=false, wheelAt=-Infinity;
+    function wheelZoomStep(e) {
+      let dy=e.deltaY;
+      if(e.deltaMode===1) dy*=40;
+      else if(e.deltaMode===2) dy*=800;
+      if(!dy || !Number.isFinite(dy)) return 0;
+      return Math.max(-1.5,Math.min(1.5,-dy/(e.ctrlKey ? 100 : 300)));
+    }
+    function lockedFollow() {
+      return typeof followingVehicle==='function' ? followingVehicle() : !!(following && selected && selected.pos);
+    }
     function topLeft() { return L.project(center,z).subtract(size.divideBy(2)); }
     // A reset moves the layer origin under everything in the overlay pane. DOM items update here, and 'originreset'
     // lets the fleet canvas follow in the same task, so no frame shows a picture placed for the old origin.
@@ -69,8 +79,6 @@
         const ev=e.originalEvent;
         m.input(name,ev ? L.point(ev.clientX,ev.clientY) : size.divideBy(2),ev);
       });
-      surface.addEventListener('pointerdown',()=>{pressed=true;sync(true);},true);
-      surface.addEventListener('wheel',()=>{wheelAt=performance.now();sync(true);},{capture:true,passive:true});
     }
     function move(c,level,options={},fly=false) {
       c=L.latLng(c); level=Math.max(9,Math.min(19,level ?? z));
@@ -115,10 +123,21 @@
       panBy:(p,o)=>move(L.unproject(L.project(center,z).add(p),z),z,o),
       fitBounds:fit,flyToBounds:(b,o)=>fit(b,o,true),
       followZoom(on) {
-        const options=on ? {around:'center'} : {};
-        gl?.scrollZoom.enable(options);
-        gl?.touchZoomRotate.enable(options);
-        if(gl && !view3d.on)gl.touchZoomRotate.disableRotation();
+        const locked=!!(on && (typeof selected==='undefined' || (selected && selected.pos)));
+        const options=locked ? {around:'center'} : {};
+        if(gl) {
+          gl.scrollZoom.disable();gl.scrollZoom.enable(options);
+          gl.touchZoomRotate.disable();gl.touchZoomRotate.enable(options);
+          if(!view3d.on)gl.touchZoomRotate.disableRotation();
+          if(locked){gl.doubleClickZoom.disable();gl.boxZoom.disable();}
+          else {gl.doubleClickZoom.enable();gl.boxZoom.enable();}
+        }
+      },
+      zoomFollowBy(d) {
+        if(!d) return m;
+        if(!gl && !view3d.on) return m.setZoomAround(followPoint() || size.divideBy(2),z+d,{animate:false});
+        if(typeof followZoomBy==='function') return followZoomBy(d);
+        return m.setZoomAround(followPoint() || size.divideBy(2),z+d);
       },
       setZoomAround(p,level,o) {
         p=followPoint() || p;
@@ -126,13 +145,18 @@
         const ll=m.fromScreen(p);
         return move(L.unproject(L.project(ll,level).subtract(p).add(size.divideBy(2)),level),level,{animate:true,...o});
       },
-      zoomIn:(d=1)=>view3d.on ? view3d.zoomBy(d) : m.setZoomAround(size.divideBy(2),z+d),
-      zoomOut:(d=1)=>view3d.on ? view3d.zoomBy(-d) : m.setZoomAround(size.divideBy(2),z-d),
+      zoomIn:(d=1)=>lockedFollow() ? m.zoomFollowBy(d) : view3d.on ? view3d.zoomBy(d) : m.setZoomAround(size.divideBy(2),z+d),
+      zoomOut:(d=1)=>lockedFollow() ? m.zoomFollowBy(-d) : view3d.on ? view3d.zoomBy(-d) : m.setZoomAround(size.divideBy(2),z-d),
       dragging:{moving:()=>dragging},
       // A finger, the mouse button or a wheel zoom on the map. jumpTo stops MapLibre's gesture handlers, so a
       // following camera must pause from the first touch, before a drag or pinch has started.
-      handsOn:()=>pressed || performance.now()-wheelAt<300,_panAnim:{get _inProgress(){return animating;},stop:()=>gl?.stop()},
-      stop:()=>gl?.stop(),
+      handsOn:()=>pressed || performance.now()-wheelAt<300,_panAnim:{get _inProgress(){return animating;},stop(){animating=false;gl?.stop();}},
+      stop(){animating=false;gl?.stop();},
+      _rawZoomTo(c,level) {
+        center=L.latLng(c);z=Math.max(9,Math.min(19,level));
+        layout(true);pending=true;
+        if(gl && !view3d.on) drawNow();
+      },
       // live: draw the map at this camera now (vehicle Follow, once per frame). Otherwise slide the last picture.
       _rawPanBy(step,live) {
         center=L.unproject(L.project(center,z).add(step),z);
@@ -170,6 +194,28 @@
     m.createPane('popupPane').style.zIndex=700;
     m.createPane('overlayPane').style.zIndex=400;
     layout(true);
+    surface.addEventListener('pointerdown',()=>{pressed=true;sync(true);},true);
+    surface.addEventListener('mousedown',e=>{if(e.shiftKey && lockedFollow()) e.stopPropagation();},true);
+    surface.addEventListener('wheel',e=>{
+      if(lockedFollow()) {
+        e.preventDefault();e.stopPropagation();
+        const dz=wheelZoomStep(e);
+        if(dz) m.zoomFollowBy(dz);
+        return;
+      }
+      wheelAt=performance.now();sync(true);
+    },{capture:true,passive:false});
+    surface.addEventListener('dblclick',e=>{
+      if(lockedFollow()) {
+        e.preventDefault();e.stopPropagation();
+        m.zoomFollowBy(e.shiftKey ? -1 : 1);
+      }
+    },true);
+    surface.addEventListener('keydown',e=>{
+      if(!lockedFollow() || e.ctrlKey || e.altKey || e.metaKey) return;
+      const d=(e.key==='+' || e.key==='=') ? (e.shiftKey ? 2 : 1) : (e.key==='-' || e.key==='_') ? (e.shiftKey ? -2 : -1) : 0;
+      if(d) {e.preventDefault();e.stopPropagation();m.zoomFollowBy(d);}
+    },true);
     for(const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,()=>{pressed=false;},true);
     m.on('dragstart',()=>{dragging=true;});
     m.on('dragend',()=>{dragging=false;});

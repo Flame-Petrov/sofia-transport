@@ -12,9 +12,31 @@
   // A sudden jump of the subject (a replanned path) or of the target (a panel, card or inset changed size) goes into
   // a second offset (st.jog) that eases out over JUMP_TAU, so the map glides instead of moving the whole jump in
   // one frame. Ordinary motion never reaches it, so the steady state keeps no lag.
-  var FOLLOW_TAU = 130, JUMP_TAU = 200;   // ms
+  var FOLLOW_TAU = 130, JUMP_TAU = 200, FOLLOW_ZOOM_TAU = 85;   // ms
   var JUMP_SPEED = 40, TELEPORT_M = 1500;   // m/s faster than any vehicle; a longer jump re-centres like a switch
-  var followCam = { off: null }, locCam = { off: null, at: 0, rest: false };
+  var followCam = { off: null }, locCam = { off: null, at: 0, rest: false }, followZoomGoal = null;
+  function followZoomCancel() { followZoomGoal = null; }
+  function followZoomRange() {
+    return (typeof view3d !== 'undefined' && view3d.on && view3d.zoomRange) ? view3d.zoomRange() : [9, 19];
+  }
+  function followZoomBy(delta) {
+    if (!following || !selected || !selected.pos || !delta) return map;
+    if (typeof cancelFollowHold === 'function') cancelFollowHold();
+    if (typeof view3d !== 'undefined' && view3d.on) {
+      if (view3d.stopCam) view3d.stopCam();
+    } else if (map.stop) map.stop();
+    var cur = (typeof view3d !== 'undefined' && view3d.on && view3d.zoom) ? view3d.zoom() : map.getZoom();
+    var range = followZoomRange(), base = followZoomGoal === null ? cur : followZoomGoal;
+    followZoomGoal = Math.max(range[0], Math.min(range[1], base + delta));
+    return map;
+  }
+  function followZoomStep(cur, dt) {
+    if (followZoomGoal === null) return null;
+    var diff = followZoomGoal - cur, done = reduceMotion || Math.abs(diff) < 0.0015;
+    var next = done ? followZoomGoal : cur + diff * (1 - Math.exp(-dt / FOLLOW_ZOOM_TAU));
+    if (done) followZoomGoal = null;
+    return { zoom: next, done: done };
+  }
   function lockCam(st, icon, target, dt, tau, live, jog) {
     var gap = icon.subtract(target);
     if (!st.off || reduceMotion) { st.off = reduceMotion ? L.point(0, 0) : gap; st.jog = L.point(0, 0); }
@@ -86,7 +108,7 @@
   function followFrame(now) {
     if (view3d.on) { followCam.off = null; return; }   // v100: the 3D map has its own camera
     if (!following || followHold || (map._panAnim && map._panAnim._inProgress) || !selected || !selected.pos || zooming ||
-        mapHandsOn()) { followCam.off = null; return; }
+        mapHandsOn()) { followCam.off = null; if (mapHandsOn() || !following || !selected) followZoomCancel(); return; }
     var frame = followTarget(selected, now);
     // ease the lean towards the look-ahead direction (starts centred for a newly followed vehicle)
     var t = now, dt = lookAt ? Math.min(100, t - lookAt) : 16;
@@ -99,6 +121,34 @@
     var z = map.getZoom(), world = map.project(selected.pos, z);
     var jog = followJog(followCam, world, frame.center, z, dt);
     var icon = world.subtract(map.getPixelOrigin()).add(map._getMapPanePos());   // where the vehicle is on screen
+    var zStep = followZoomStep(z, dt);
+    if (zStep && map._rawZoomTo) {
+      var st = followCam, gap = icon.subtract(target);
+      if (!st.off || reduceMotion) { st.off = reduceMotion ? L.point(0, 0) : gap; st.jog = L.point(0, 0); }
+      else if (jog) st.jog = (st.jog || L.point(0, 0)).add(jog);
+      st.off = st.off.multiplyBy(Math.exp(-dt / FOLLOW_TAU));
+      if (Math.abs(st.off.x) < 0.005 && Math.abs(st.off.y) < 0.005) st.off = L.point(0, 0);
+      if (st.jog) {
+        st.jog = st.jog.multiplyBy(Math.exp(-dt / JUMP_TAU));
+        if (Math.abs(st.jog.x) < 0.005 && Math.abs(st.jog.y) < 0.005) st.jog = L.point(0, 0);
+      }
+      var anchor = st.jog ? target.add(st.off).add(st.jog) : target.add(st.off);
+      var nextWorld = map.project(selected.pos, zStep.zoom);
+      var nextCenter = map.unproject(nextWorld.subtract(anchor).add(map.getSize().divideBy(2)), zStep.zoom);
+      st.world = nextWorld; st.z = zStep.zoom;
+      map._rawZoomTo(nextCenter, zStep.zoom);
+      if (typeof clearArrows === 'function') clearArrows();
+      map.fire('zoom');
+      map.fire('move');
+      camLastStep = performance.now(); camDirty = true;
+      if (zStep.done) {
+        var keepOff = st.off, keepJog = st.jog;
+        map.fire('zoomend');
+        st.off = keepOff; st.jog = keepJog;
+        if (typeof render === 'function') render(false);
+      }
+      return;
+    }
     lockCam(followCam, icon, target, dt, FOLLOW_TAU, true, jog);
   }
 

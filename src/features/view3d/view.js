@@ -270,11 +270,14 @@
       reopenOnShow = false;
       if (view3d.on || !available()) return;
       if (savedPlaces && savedPlaces.isPlacing) savedPlaces.cancelPlacement();
+      if (typeof followZoomCancel === 'function') followZoomCancel();
       map.closePopup();
       map.stop();map.flush();
+      map.surface.style.cursor = '';
       m3=vectorMap;el=map.surface;
       mapEl.classList.add('v3on');
       view3d.on = true; ready = false; closing = false;
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       m3.getCanvas().addEventListener('keydown', keyboardCamera, true);
       m3.getCanvas().addEventListener('keyup', keyboardCameraRelease, true);
       m3.getCanvas().addEventListener('blur', keyboardCameraRelease);
@@ -288,7 +291,9 @@
       markOpen();
       m3.resize();
       m3.setMaxZoom(20);
-      m3.dragRotate.enable();m3.touchPitch.enable();m3.touchZoomRotate.enableRotation();
+      m3.dragRotate.enable();m3.touchPitch.enable();
+      map.followZoom(following);
+      m3.touchZoomRotate.enableRotation();
       m3.keyboard.enableRotation();
       m3.getCanvas().addEventListener('webglcontextlost', onLost, false);
       // our layers go in as soon as the style is there ('load' waits for the first complete picture)
@@ -1038,27 +1043,38 @@
       }
       return typeof v.d.bearing === 'number' && !v.parked ? v.d.bearing : null;
     }
-    function lockOn(st, ll, y, bearing, dt, tau) {
-      var fp = padAt(y), center = m3.getCenter(), padding = m3.getPadding();
+    function lockOn(st, ll, y, bearing, dt, tau, zStep) {
+      var fp = padAt(y), center = m3.getCenter(), padding = m3.getPadding(), oldZ = m3.getZoom();
+      var nextZ = zStep ? zStep.zoom - 1 : oldZ;
       if (!st.off) { var c = m3.unproject([m3.getCanvas().clientWidth / 2, fp.y]); st.off = [c.lng - ll[0], c.lat - ll[1]]; }
+      else if (zStep) { var s = Math.pow(2, oldZ - nextZ); st.off[0] *= s; st.off[1] *= s; }
       var k = reduceMotion ? 0 : Math.exp(-dt / tau);
       st.off[0] *= k; st.off[1] *= k;
       var lng = ll[0] + st.off[0], lat = ll[1] + st.off[1];
-      var quarterPixel = 90 / (512 * Math.pow(2, m3.getZoom()));
-      if (Math.abs(center.lng - lng) < quarterPixel &&
+      var quarterPixel = 90 / (512 * Math.pow(2, nextZ));
+      if (!zStep &&
+          Math.abs(center.lng - lng) < quarterPixel &&
           Math.abs(center.lat - lat) < quarterPixel * Math.cos(toRad(lat)) &&
           Math.abs(m3.getBearing() - bearing) < 0.005 &&
           Math.abs(padding.top - fp.pad.top) < 0.1 && Math.abs(padding.bottom - fp.pad.bottom) < 0.1) return;
-      selfJump({ center: [lng, lat], bearing: bearing, padding: fp.pad });
+      var jump = { center: [lng, lat], bearing: bearing, padding: fp.pad };
+      if (zStep) jump.zoom = nextZ;
+      selfJump(jump);
     }
     function followCam3() {
       var v = selected;
-      if (!following || followHold || !v || !v.pos || camBusy || userBusy() || !ready) { fc.off = null; fc.at = 0; return; }
+      if (!following || followHold || !v || !v.pos || camBusy || userBusy() || !ready) {
+        fc.off = null; fc.at = 0;
+        if (pointerDown || userMoving) { if (typeof followZoomCancel === 'function') followZoomCancel(); }
+        return;
+      }
       var now = performance.now(), dt = fc.at ? Math.min(FRAME_DT_MAX_MS, now - fc.at) : FRAME_DT_FIRST_MS;   // (the cap: slow phones still ease at the right speed)
       fc.at = now;
       var b = m3.getBearing(), tb = headingUp ? vehBearing(v) : 0;
       if (!manualVehicleBearing && tb !== null) b = turnToward(b, tb, dt, LOOK_EASE_MS);
-      lockOn(fc, vehicleAnchor(v), followY(), b, dt, FOLLOW_TAU);
+      var zStep = typeof followZoomStep === 'function' ? followZoomStep(m3.getZoom() + 1, dt) : null;
+      lockOn(fc, vehicleAnchor(v), followY(), b, dt, FOLLOW_TAU, zStep);
+      if (zStep && zStep.done) { render(false); routeTagsByZoom(); }
     }
     // your location: heading-up while you walk (compass, or the GPS direction); standing, it rests while the dot stays
     // within ME_DEAD_PX of the middle, as in 2D
@@ -1301,6 +1317,7 @@
       if (m3.getLayer('v3-stops')) m3.setLayoutProperty('v3-stops', 'symbol-sort-key', stopOrder(s));
       var cv = m3.getCanvas();
       if (cv) cv.style.cursor = key ? 'pointer' : '';
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       hov.t = performance.now();
       if (!hov.raf) hov.raf = requestAnimationFrame(hoverTick);
     }
@@ -1311,7 +1328,12 @@
     }
     // vehicles move under a resting pointer and the camera glides: look again, at most 10 times a second
     function hoverRecheck() { if (hov.at && performance.now() - hov.checked > 100) hoverAt(hov.at); }
-    function hoverReset() { cancelAnimationFrame(hov.raf); hov = hoverFresh(); }
+    function hoverReset() {
+      cancelAnimationFrame(hov.raf); hov = hoverFresh();
+      var cv = m3 && m3.getCanvas();
+      if (cv) cv.style.cursor = '';
+      if (typeof appPointer !== 'undefined') appPointer.sync();
+    }
     view3d.counts = function () {
       var lbl = labelsBySearch || viewZoom() >= LABEL_ZOOM;
       return { dots: lbl ? farN : vehN + farN, labels: lbl ? vehN : 0, stops: stopsDrawn.length + Object.keys(stopMks).length };
@@ -1340,6 +1362,7 @@
     }
     function close(reason, instant) {
       cancelFocusCard();
+      if (typeof followZoomCancel === 'function') followZoomCancel();
       if (!view3d.on || closing) return;
       closing = true;
       closeHelp();
@@ -1456,8 +1479,11 @@
     };
     view3d.zoomBy = function (d) {
       if (!m3) return;
+      if (following && selected && selected.pos && typeof followZoomBy === 'function') { followZoomBy(d); return; }
       cam({ zoom: Math.max(7, Math.min(18, m3.getZoom() + d)), duration: 300 });   // (v102: the follow cameras wait for it; around the subject)
     };
+    view3d.zoomRange = function () { return m3 ? [m3.getMinZoom() + 1, m3.getMaxZoom() + 1] : [9, 21]; };
+    view3d.stopCam = function () { if (m3) m3.stop(); camBusy = false; clearTimeout(camTimer); userMoving = false; };
     // the compass needle: north up; while a camera follows (a vehicle, you) it switches heading-up / north-up (kept)
     view3d.north = function () {
       if (!m3) return;

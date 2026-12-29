@@ -284,6 +284,7 @@
       map.closePopup();
       if (sheetStop) closeSheet();
       document.getElementById('map').classList.add('placing');
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       document.getElementById('placeTxt').innerHTML = t('Tap the map to place {name}', { name: '<b>' + esc(job.p ? job.p.name : job.name) + '</b>' });
       document.getElementById('placeBar').hidden = false;
       if (isPhone()) setFolded(true);   // more map to tap on
@@ -291,6 +292,7 @@
     function endPlacing() {
       placing = null;
       document.getElementById('map').classList.remove('placing');
+      if (typeof appPointer !== 'undefined') appPointer.sync();
       document.getElementById('placeBar').hidden = true;
     }
     document.getElementById('placeCancel').onclick = endPlacing;

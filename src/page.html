@@ -42,6 +42,7 @@
 {{include features/view3d/debug-hud.css}}
 {{include features/vehicles/selected-card.css}}
 {{include features/language/language.css}}
+{{include shared/ui/pointer.css}}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap">
@@ -123,6 +124,7 @@
   <div id="status" class="loading" role="status"><i class="sdot"></i><span id="statusTxt">Loading…</span></div>
   <div id="statusMore" hidden></div>
 </div>
+{{include shared/ui/pointer.html}}
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
 <script id="protobufLibrary" src="https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js" integrity="sha384-N6/IbrGcVGxeDavKs7t3aMNadp5sUPWtGF2BMZf9/554yatfJRVfjlwmJER0Vmww" crossorigin="anonymous"></script>
@@ -235,6 +237,7 @@
 {{include features/view3d/daylight-map.js}}
 {{include features/view3d/view.js}}
 {{include shared/ui/format.js}}
+{{include shared/ui/pointer.js}}
 {{include main.js}}
 })();
 </script>

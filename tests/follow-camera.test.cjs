@@ -99,3 +99,64 @@ test('the render budget keeps the canvas size while a camera moves the flat map,
   assert.equal(redraws, 1);                               // drawn at the new size in the same task
   assert.ok(!budget.waiting);
 });
+
+test('zooming while following a moving vehicle zooms strictly around the vehicle, never around the cursor', () => {
+  const clock = { t: 1000 }, events = [];
+  const selected = { pos: [42.6977, 23.3250] };
+  const map = { on: noop, flush: noop, stop: noop, fire: name => { events.push(name); return map; } };
+  const a = app(['shared/map/coordinates', 'shared/map/follow-camera'], {
+    map,
+    performance: { now: () => clock.t },
+    reduceMotion: false,
+    following: true,
+    followHold: false,
+    zooming: false,
+    selected,
+    lookAt: 1000,
+    lookFor: selected,
+    LOOK_EASE_MS: 1200,
+    metersPerPixel: lat => 156543.03392 * Math.cos(lat * Math.PI / 180) / (2 ** z)
+  });
+  const { L } = a;
+  let z = 16, center = L.latLng([42.6977, 23.3219]);
+  const size = L.point(1280, 800);
+  const topLeft = () => L.project(center, z).subtract(size.divideBy(2));
+  // Off-center vehicle screen target (panel open on the left + look-ahead lean)
+  const targetCenter = L.point(850, 420), targetLean = L.point(70, -35);
+  const expectedScreen = targetCenter.subtract(targetLean);
+  a.lookOff = targetLean;
+  a.followTarget = () => ({ center: targetCenter, lean: targetLean });
+  center = L.unproject(L.project(selected.pos, z).subtract(expectedScreen).add(size.divideBy(2)), z);
+  let origin = topLeft();
+  Object.assign(map, {
+    getSize: () => size,
+    getZoom: () => z,
+    getCenter: () => center,
+    getPixelOrigin: () => origin,
+    _getMapPanePos: () => origin.subtract(topLeft()),
+    project: (ll, level = z) => L.project(ll, level),
+    unproject: (p, level = z) => L.unproject(p, level),
+    _rawPanBy(step) {
+      center = L.unproject(L.project(center, z).add(step), z);
+    },
+    _rawZoomTo(c, level) {
+      center = L.latLng(c);
+      z = level;
+      origin = topLeft();
+    }
+  });
+
+  // Lock the follow camera onto the vehicle, then trigger +1.5 zoom while the bus drives east every frame
+  a.followFrame(clock.t);
+  a.followZoomBy(1.5);
+  for (let i = 0; i < 45; i++) {
+    clock.t += 16;
+    selected.pos = [selected.pos[0] + 0.000001, selected.pos[1] + 0.000003];
+    a.followFrame(clock.t);
+    const screen = L.project(selected.pos, z).subtract(topLeft());
+    assert.ok(Math.hypot(screen.x - expectedScreen.x, screen.y - expectedScreen.y) < 0.05,
+      `frame ${i}: vehicle drifted to (${screen.x.toFixed(2)}, ${screen.y.toFixed(2)})`);
+  }
+  assert.ok(Math.abs(z - 17.5) < 0.002, `expected zoom 17.5, got ${z}`);
+  assert.ok(events.includes('zoom') && events.includes('zoomend'));
+});

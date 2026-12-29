@@ -33,6 +33,7 @@ When cutting a release, advance `LOCAL_RELEASE`, build and verify it before movi
 - [Security and failure handling](security.md)
 - [Language: Bulgarian and English](language.md)
 - [UX review changes (release 109)](ux-review-109.md)
+- [Desktop dot pointer](desktop-pointer.md)
 
 ### Stops, vehicles and map actions
 

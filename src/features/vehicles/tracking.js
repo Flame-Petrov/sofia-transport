@@ -37,6 +37,8 @@
     if (selected) selected.pathNote = '';
     var was = selected;
     selected = null;
+    if (typeof followZoomCancel === 'function') followZoomCancel();
+    if (map.followZoom) map.followZoom(false);
     markVehicle(was, false);
     setYourStop(null);
     drawFocusStop();
@@ -47,6 +49,8 @@
   function select(v) {
     var was = selected;
     selected = v;
+    if (typeof followZoomCancel === 'function') followZoomCancel();
+    if (following && map.followZoom) map.followZoom(true);
     setLocFollow(false);   // tracking a vehicle: the camera is its, not your location's
     if (was && was !== v) { markVehicle(was, false); clearPath(); }
     markVehicle(v, true);

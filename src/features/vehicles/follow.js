@@ -1,7 +1,12 @@
   // ---------- Follow button ----------
   var following = false;
+  function followingVehicle() {
+    return !!(following && selected && selected.pos);
+  }
   function setFollow(on) {
     following = on;
+    if (typeof followZoomCancel === 'function') followZoomCancel();
+    cancelFollowHold();
     map.followZoom(on);
     if (on) setLocFollow(false);   // one camera at a time: following a vehicle ends following you
     lookFor = null; lookAt = 0;   // the look-ahead lean starts again from the centre
@@ -15,9 +20,10 @@
     }
     // Close the card before panning to the vehicle at the current zoom.
     if (on && selected && selected.pos) {
-      var v = selected;
+      var v = selected, holdId = ++followHoldId;
       followHold = true;   // the follow camera waits until the popup is gone and the flight has started
       shrinkVehPopup(v, function () {
+        if (holdId !== followHoldId) return;
         followHold = false;
         if (selected !== v || !following) return;
         panToFollow(v);
@@ -67,7 +73,8 @@
     var center = map.unproject(map.project(at, z).subtract(target.subtract(size.divideBy(2))), z);
     map.panTo(center, { animate: dur > 0, duration: dur });
   }
-  var followHold = false;
+  var followHold = false, followHoldId = 0;
+  function cancelFollowHold() { followHoldId++; followHold = false; }
   document.getElementById('follow').onclick = function () { setFollow(!following); };
   // v90: dragging the map takes over from a following camera (vehicle Follow, your location) once the finger
   // has moved it DRAG_TAKEOVER_PX — a tap that wobbles a few pixels no longer ends Follow. Below that the
