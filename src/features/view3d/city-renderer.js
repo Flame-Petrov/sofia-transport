@@ -37,16 +37,18 @@
         meta=vec4(130.+info.w,paint.w,cube.w,0.);
         ao=cube.w==5.?.65:1.;
       } else {
+        float spanTag=floor(position.w/256.);
+        float design=position.w-spanTag*256.;
         float a=info.w*.0245436926;
         n=vec3(cos(a),sin(a),0.);
         uv=info.xy;
-        if(position.w>=120.){
-          n=position.w==121.?normalize(vec3(n.xy*.65,1.)):vec3(0.,0.,1.);
+        if(design>=120.){
+          n=design==121.?normalize(vec3(n.xy*.65,1.)):vec3(0.,0.,1.);
           uv=p.xy;
         } else if(paint.w==246. || paint.w==239. || (paint.w>=222. && paint.w<=224.) || paint.w==228.) n=vec3(0.,0.,1.);
         else if(paint.w==247.) n=vec3(0.,0.,-1.);
         else ao=mix(.81,1.,min(1.,info.y));
-        meta=vec4(position.w,info.z,paint.w,0.);
+        meta=vec4(design,info.z,paint.w,spanTag);
       }
       surface=paint.rgb/255.;
       float wrap=uWeather.x;
@@ -55,8 +57,8 @@
       shade=(ambient*hemi+sunColor*diff)*ao;
       if(shadow>0.){ p.xy-=p.z*reach;p.z=0.; }
       gl_Position=anchor+offsets*vec4(p,0.);
-      if(!fittings && shadow==0. && position.w<120.){
-        gl_Position.z-=fract(info.z*.371+position.w*.193)*.00008*gl_Position.w;
+      if(!fittings && shadow==0. && meta.w>0.){
+        gl_Position.z+=(meta.w/127.)*.00035*gl_Position.w;
       }
       vWeather=vec3(clamp(1.-exp(-max(gl_Position.w,0.)*uWeather.y),0.,.82),smoothstep(.55,.9,n.z),p.x*.09+p.y*.07);
     }`;

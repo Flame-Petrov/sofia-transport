@@ -162,6 +162,14 @@
       }
       try {
         cityElevation(t,map); t.dem=dem;
+        // Pack a deterministic 7-bit per-span tag (1..127) into the unused upper byte of position.w
+        // so coplanar walls/roofs from overlapping OSM building parts never z-fight even when they share design and seed.
+        var verts=new Int16Array(t.vertices.buffer,t.vertices.byteOffset,t.vertices.byteLength>>1), totalV=verts.length>>3;
+        for(var k=0;k<t.count;k++){
+          var v0=t.spans.getUint32(k*20+12,true), v1=k+1<t.count?t.spans.getUint32((k+1)*20+12,true):totalV;
+          var tag=(((k*73)%127)+1)<<8;
+          for(var vi=v0;vi<v1;vi++) verts[vi*8+3]=(verts[vi*8+3]&255)|tag;
+        }
         t.vbo=buffer(gl.ARRAY_BUFFER,t.vertices);t.ibo=buffer(gl.ELEMENT_ARRAY_BUFFER,t.indices);
         t.instances=buffer(gl.ARRAY_BUFFER,t.details);
       } catch(e) {

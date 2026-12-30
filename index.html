@@ -5,7 +5,7 @@
 <!-- What the page may load and run (docs/security.md). Only the app's own script (its hash is filled in by build.py) and
      these exact library files run; an injected script or an onerror="…" does not. 'unsafe-eval' is for protobuf.js,
      which writes its decoders as code. connect-src allows any https address because the rider can set a CORS proxy. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qgiFxndTNL1T9ybXz2M+IUhxXectXIGxkQ2CtWNuYio=' 'unsafe-eval' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LNFaqZhFm0dfQ6pTwhPU+brkP/ap83Ppk/h0IFswN5o=' 'unsafe-eval' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sofia Live Transport</title>
 <!-- release 109: the app icon. Source: shared/ui/app-icon.svg (the PNG for iPhone home screens is rendered from it by
@@ -16043,6 +16043,14 @@
       }
       try {
         cityElevation(t,map); t.dem=dem;
+        // Pack a deterministic 7-bit per-span tag (1..127) into the unused upper byte of position.w
+        // so coplanar walls/roofs from overlapping OSM building parts never z-fight even when they share design and seed.
+        var verts=new Int16Array(t.vertices.buffer,t.vertices.byteOffset,t.vertices.byteLength>>1), totalV=verts.length>>3;
+        for(var k=0;k<t.count;k++){
+          var v0=t.spans.getUint32(k*20+12,true), v1=k+1<t.count?t.spans.getUint32((k+1)*20+12,true):totalV;
+          var tag=(((k*73)%127)+1)<<8;
+          for(var vi=v0;vi<v1;vi++) verts[vi*8+3]=(verts[vi*8+3]&255)|tag;
+        }
         t.vbo=buffer(gl.ARRAY_BUFFER,t.vertices);t.ibo=buffer(gl.ELEMENT_ARRAY_BUFFER,t.indices);
         t.instances=buffer(gl.ARRAY_BUFFER,t.details);
       } catch(e) {
@@ -16130,16 +16138,18 @@
         meta=vec4(130.+info.w,paint.w,cube.w,0.);
         ao=cube.w==5.?.65:1.;
       } else {
+        float spanTag=floor(position.w/256.);
+        float design=position.w-spanTag*256.;
         float a=info.w*.0245436926;
         n=vec3(cos(a),sin(a),0.);
         uv=info.xy;
-        if(position.w>=120.){
-          n=position.w==121.?normalize(vec3(n.xy*.65,1.)):vec3(0.,0.,1.);
+        if(design>=120.){
+          n=design==121.?normalize(vec3(n.xy*.65,1.)):vec3(0.,0.,1.);
           uv=p.xy;
         } else if(paint.w==246. || paint.w==239. || (paint.w>=222. && paint.w<=224.) || paint.w==228.) n=vec3(0.,0.,1.);
         else if(paint.w==247.) n=vec3(0.,0.,-1.);
         else ao=mix(.81,1.,min(1.,info.y));
-        meta=vec4(position.w,info.z,paint.w,0.);
+        meta=vec4(design,info.z,paint.w,spanTag);
       }
       surface=paint.rgb/255.;
       float wrap=uWeather.x;
@@ -16148,8 +16158,8 @@
       shade=(ambient*hemi+sunColor*diff)*ao;
       if(shadow>0.){ p.xy-=p.z*reach;p.z=0.; }
       gl_Position=anchor+offsets*vec4(p,0.);
-      if(!fittings && shadow==0. && position.w<120.){
-        gl_Position.z-=fract(info.z*.371+position.w*.193)*.00008*gl_Position.w;
+      if(!fittings && shadow==0. && meta.w>0.){
+        gl_Position.z+=(meta.w/127.)*.00035*gl_Position.w;
       }
       vWeather=vec3(clamp(1.-exp(-max(gl_Position.w,0.)*uWeather.y),0.,.82),smoothstep(.55,.9,n.z),p.x*.09+p.y*.07);
     }`;
