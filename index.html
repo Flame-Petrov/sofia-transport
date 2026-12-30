@@ -5,7 +5,7 @@
 <!-- What the page may load and run (docs/security.md). Only the app's own script (its hash is filled in by build.py) and
      these exact library files run; an injected script or an onerror="…" does not. 'unsafe-eval' is for protobuf.js,
      which writes its decoders as code. connect-src allows any https address because the rider can set a CORS proxy. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RR0NkKf02G86rz+urdu8SlKenTY18Y+drbJUwRP0BDM=' 'unsafe-eval' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qgiFxndTNL1T9ybXz2M+IUhxXectXIGxkQ2CtWNuYio=' 'unsafe-eval' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js https://cdn.jsdelivr.net/npm/protobufjs@7.2.6/dist/protobuf.min.js https://unpkg.com/protobufjs@7.2.6/dist/protobuf.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sofia Live Transport</title>
 <!-- release 109: the app icon. Source: shared/ui/app-icon.svg (the PNG for iPhone home screens is rendered from it by
@@ -1427,6 +1427,9 @@
 .v3-head { padding: 6px 2px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 #v3BuildLevel { margin: 4px 0 2px; }
 #v3BuildHint { padding: 0 2px 4px; }
+.v3-select-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px 6px; font-size: 13px; color: var(--ink-2, #3c3c43); }
+.v3-select-row[hidden] { display: none; }
+.v3-select-row select { font: 500 13px var(--font); color: var(--ink); background: var(--fill, rgba(118,118,128,.14)); border: 1px solid var(--hair, rgba(0,0,0,.1)); border-radius: 8px; padding: 4px 8px; cursor: pointer; }
 .v3-link { align-self: flex-start; min-height: 44px; padding: 0 2px; border: 0; background: none; color: #285599; font: 500 14px var(--font); cursor: pointer; }
 /* release 110: the card over a landmark that lifted off (landmark-lift.js), zoomed out */
 .lm-card { position: absolute; left: 0; top: 0; z-index: 7; box-sizing: border-box; width: max-content; max-width: min(280px, calc(100% - 16px)); padding: 10px 13px 11px; border-radius: 14px; border: 1px solid var(--glass-edge); background: var(--glass-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); color: var(--ink); font: 13px/1.38 var(--font, system-ui, sans-serif); pointer-events: none; opacity: 0; transition: opacity .22s ease; will-change: transform, opacity; }
@@ -1446,7 +1449,8 @@
 .d3hud-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; padding: 8px 10px 6px; border-bottom: 1px solid rgba(255,255,255,.15); }
 .d3hud-controls label { display: flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
 .d3hud-controls input { margin: 0; }
-.d3hud-controls select { font: inherit; padding: 0 2px; }
+.d3hud-controls select, .d3hud-weather select { font: inherit; padding: 0 2px; }
+.d3hud-weather { display: flex; align-items: center; gap: 6px; padding: 4px 10px 6px; border-bottom: 1px solid rgba(255,255,255,.15); }
 .d3hud pre { margin: 0; padding: 6px 10px 8px; font: inherit; white-space: pre; }
   /* =====================================================================================================
      v100 — The selected vehicle's card (design images/selected-vehicle-popup-reference.png). A warm ivory
@@ -1805,6 +1809,27 @@
           <label class="dg-switch" id="v3ShadowRow" hidden><span>Shadows</span><input type="checkbox" id="v3Shadows" role="switch"><span class="sw" aria-hidden="true"></span></label>
           <div id="v3DayHint" class="pl-hint" hidden>The sun and moon cross the sky at Sofia's real time. Light, sky and map colours follow them, windows and vehicle lamps come on after dark. Off shows a fixed afternoon.</div>
         </div>
+        <!-- Live weather: sky, mist, wet tarmac, snow dusting and soft rain or snow follow Sofia's current weather (off by default) -->
+        <div id="v3WeatherRow" hidden>
+          <label class="dg-switch"><span>Live weather</span><input type="checkbox" id="v3Weather" role="switch" aria-describedby="v3WeatherStatus"><span class="sw" aria-hidden="true"></span></label>
+          <div id="v3WeatherStatus" class="pl-hint" role="status" aria-live="polite" hidden></div>
+          <label class="v3-select-row" id="v3WeatherModeRow" hidden>
+            <span>Weather test</span>
+            <select id="v3WeatherMode" aria-label="Weather test">
+              <option value="live">Live Sofia</option>
+              <option value="clear">Clear</option>
+              <option value="partly">Partly cloudy</option>
+              <option value="overcast">Overcast</option>
+              <option value="fog">Fog</option>
+              <option value="drizzle">Light rain</option>
+              <option value="rain">Rain</option>
+              <option value="storm">Thunderstorm</option>
+              <option value="snow">Snow</option>
+            </select>
+          </label>
+        </div>
+        <!-- 3D debug HUD toggle: opens the same overlay as Shift+D / ?debug3d=1 -->
+        <label class="dg-switch" id="v3HudRow" hidden><span>3D debug window</span><input type="checkbox" id="v3DebugHud" role="switch"><span class="sw" aria-hidden="true"></span></label>
       </div>
       <!-- Buildings: one choice instead of three dependent switches. It writes the three saved switches the
            drawing code reads: sofia_3d_buildings, sofia_3d_building_textures, sofia_3d_house_designs. -->
@@ -2035,6 +2060,20 @@
     'Day and night cycle': 'Ден и нощ',
     'Shadows': 'Сенки',
     'The sun and moon cross the sky at Sofia\'s real time. Light, sky and map colours follow them, windows and vehicle lamps come on after dark. Off shows a fixed afternoon.': 'Слънцето и луната се движат по небето според реалното време в София. Светлината, небето и цветовете на картата ги следват, а след залез светват прозорците и фаровете. Изключено показва винаги следобед.',
+    'Live weather': 'Времето на живо',
+    'Checking weather…': 'Проверка на времето…',
+    'Preview': 'Преглед',
+    'Weather test': 'Тест на времето',
+    'Live Sofia': 'На живо (София)',
+    '3D debug window': '3D прозорец за отстраняване на грешки',
+    'Clear': 'Ясно',
+    'Partly cloudy': 'Разкъсана облачност',
+    'Overcast': 'Облачно',
+    'Fog': 'Мъгла',
+    'Light rain': 'Слаб дъжд',
+    'Rain': 'Дъжд',
+    'Thunderstorm': 'Гръмотевична буря',
+    'Snow': 'Сняг',
     'Buildings': 'Сгради',
     'Off': 'Без',
     'Simple': 'Прости',
@@ -11367,6 +11406,353 @@
     renderInView();
     map.rebase();
   });
+  // Live weather over Sofia for the 3D view: reads current conditions from Open-Meteo, validates and
+  // caches them, and exposes a smooth 0..1 atmosphere vector (`state()`) for `daylight` and the custom
+  // 3D shaders. Switched off (or offline without a fresh reading), every reader gets `CLEAR`.
+  var weather = (function () {
+    var RAD = Math.PI / 180;
+    var API_URL = 'https://api.open-meteo.com/v1/forecast?latitude=42.6977&longitude=23.3219' +
+      '&current=temperature_2m,relative_humidity_2m,precipitation,rain,snowfall,weather_code,cloud_cover,visibility,wind_speed_10m,wind_direction_10m' +
+      '&wind_speed_unit=ms&models=gfs_seamless';
+    var CACHE_KEY = 'sofia_weather_cache_v2';
+    var POLL_MS = 12 * 60e3, FRESH_MS = 10 * 60e3, TTL_MS = 30 * 60e3, RETRY_BASE_MS = 2 * 60e3, EASE_MS = 2500;
+
+    function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+    function num(v, lo, hi, fallback) {
+      if (v === null || v === undefined || v === '' || typeof v === 'boolean' || typeof v === 'object') return fallback;
+      var n = +v;
+      return Number.isFinite(n) ? clamp(n, lo, hi) : fallback;
+    }
+    function reducedMotion() {
+      return typeof reduceMotion !== 'undefined' ? !!reduceMotion
+        : !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    function makeVec(kind, label, cloud, haze, wet, snow, rain, flurry, wx, wy, headlights, tempC) {
+      return {
+        kind: kind, label: label,
+        cloud: cloud, haze: haze, wet: wet, snow: snow,
+        rain: rain, flurry: flurry,
+        wind: [wx, wy], headlights: headlights,
+        tempC: tempC === undefined ? null : tempC
+      };
+    }
+
+    var CLEAR = makeVec('clear', 'Clear', 0, 0, 0, 0, 0, 0, 0, 0, 0, null);
+    var PRESETS = {
+      clear: makeVec('clear', 'Clear', 0, 0, 0, 0, 0, 0, 0, 0, 0, 18),
+      partly: makeVec('partly', 'Partly cloudy', 0.42, 0.06, 0, 0, 0, 0, 1.1, 0.4, 0, 16),
+      overcast: makeVec('overcast', 'Overcast', 0.88, 0.18, 0, 0, 0, 0, 1.8, 0.6, 0.12, 12),
+      fog: makeVec('fog', 'Fog', 0.94, 0.88, 0.28, 0, 0, 0, 0.5, 0.2, 0.55, 5),
+      drizzle: makeVec('drizzle', 'Light rain', 0.86, 0.38, 0.6, 0, 0.4, 0, 2.1, 0.8, 0.38, 9),
+      rain: makeVec('rain', 'Rain', 0.95, 0.56, 0.9, 0, 0.78, 0, 3.6, 1.4, 0.52, 8),
+      storm: makeVec('storm', 'Thunderstorm', 1.0, 0.72, 1.0, 0, 1.0, 0, 6.2, 2.4, 0.82, 11),
+      snow: makeVec('snow', 'Snow', 0.92, 0.62, 0.22, 0.9, 0, 0.85, 2.4, 1.0, 0.55, -2)
+    };
+
+    // Classify WMO weather interpretation codes (0..99) into our eight atmosphere presets.
+    function classifyWmo(code) {
+      if (code >= 95 && code <= 99) return 'storm';
+      if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+      if (code === 66 || code === 67) return 'rain';
+      if ((code >= 61 && code <= 65) || (code >= 80 && code <= 82)) return code === 61 || code === 80 ? 'drizzle' : 'rain';
+      if (code >= 51 && code <= 57) return 'drizzle';
+      if (code === 45 || code === 48) return 'fog';
+      if (code === 3) return 'overcast';
+      if (code === 2) return 'partly';
+      return 'clear';
+    }
+
+    function sanitize(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      var cur = raw.current && typeof raw.current === 'object' && !Array.isArray(raw.current) ? raw.current : raw;
+      var hasCode = num(cur.weather_code, -1, 100, -1) >= 0;
+      var hasCloud = num(cur.cloud_cover, -1, 101, -1) >= 0;
+      if (!hasCode && !hasCloud) return null;
+      var units = raw.current_units && typeof raw.current_units === 'object' ? raw.current_units : null;
+      var windScale = units && units.wind_speed_10m === 'km/h' ? 1 / 3.6 : 1;
+      var code = Math.round(num(cur.weather_code, 0, 99, 0));
+      var temp = num(cur.temperature_2m, -40, 50, null);
+      return {
+        code: code,
+        cloudCover: num(cur.cloud_cover, 0, 100, code >= 3 ? 85 : code === 2 ? 45 : 0),
+        precip: num(cur.precipitation, 0, 100, 0),
+        rainMm: num(cur.rain, 0, 100, 0),
+        snowCm: num(cur.snowfall, 0, 50, 0),
+        visibility: num(cur.visibility, 50, 50000, 20000),
+        windSpeed: clamp(num(cur.wind_speed_10m, 0, 160, 0) * windScale, 0, 45),
+        windDir: num(cur.wind_direction_10m, 0, 360, 270),
+        tempC: temp === null ? null : Math.round(temp * 10) / 10,
+        humidity: num(cur.relative_humidity_2m, 0, 100, 60)
+      };
+    }
+
+    function vectorFromSample(s) {
+      var kind = classifyWmo(s.code);
+      // Guard against NWP models flagging fog (WMO 45/48) during clear cold inversions when visibility is high.
+      if (kind === 'fog' && s.visibility >= 3500) {
+        kind = s.cloudCover >= 75 ? 'overcast' : s.cloudCover >= 28 ? 'partly' : 'clear';
+      }
+      // Upgrade dry WMO codes if physical sensors report active snow, rain or thick fog.
+      if (kind === 'clear' || kind === 'partly' || kind === 'overcast') {
+        if (s.snowCm >= 0.05) kind = 'snow';
+        else if (s.rainMm >= 1.2 || s.precip >= 1.2) kind = 'rain';
+        else if (s.rainMm >= 0.1 || s.precip >= 0.15) kind = 'drizzle';
+        else if (s.visibility < 1400) kind = 'fog';
+        else if (s.cloudCover >= 78) kind = 'overcast';
+        else if (s.cloudCover >= 28 && kind === 'clear') kind = 'partly';
+      }
+      var base = PRESETS[kind] || PRESETS.clear;
+      var cloud = clamp(Math.max(s.cloudCover / 100, base.cloud * 0.85), 0, 1);
+      var visHaze = s.visibility >= 15000 ? 0 : clamp(1 - (s.visibility - 700) / 14300, 0, 1);
+      var haze = clamp(Math.max(visHaze * visHaze * (3 - 2 * visHaze), base.haze * 0.85), 0, 1);
+      var rainRate = Math.max(s.rainMm, s.snowCm > 0 ? 0 : s.precip);
+      var rain = kind === 'snow' ? 0 : clamp(Math.max(rainRate / 3.5, base.rain), 0, 1);
+      var flurry = clamp(Math.max(s.snowCm / 0.8, base.flurry), 0, 1);
+      var wet = clamp(Math.max(rain * 0.95, s.precip / 2.2, base.wet, s.humidity > 92 && haze > 0.5 ? 0.25 : 0), 0, 1);
+      var freezing = s.tempC !== null && s.tempC <= 1.0;
+      var snow = clamp(Math.max(flurry * 0.95, base.snow, freezing && s.snowCm > 0 ? 0.55 : 0), 0, 1);
+      if (snow > 0.4) wet = Math.min(wet, 0.3);
+      // Meteorological wind direction is where wind blows from (clockwise from north).
+      // Convert to Mercator east (+X) and south (+Y) drift velocity in m/s.
+      var fromRad = s.windDir * RAD;
+      var wx = -Math.sin(fromRad) * s.windSpeed, wy = Math.cos(fromRad) * s.windSpeed;
+      var headlights = clamp(Math.max(base.headlights, haze * 0.65, rain * 0.6, flurry * 0.6), 0, 0.85);
+      return makeVec(kind, base.label, cloud, haze, wet, snow, rain, flurry, wx, wy, headlights, s.tempC);
+    }
+
+    var enabled = false, previewKind = null, listeners = [];
+    var liveVec = null, lastFetchedAt = 0, inflight = null, pollTimer = 0, easeFrame = 0, failures = 0;
+    var fromVec = CLEAR, toVec = CLEAR, easeStart = 0;
+    var outVec = makeVec('clear', 'Clear', 0, 0, 0, 0, 0, 0, 0, 0, 0, null);
+
+    function copyVec(src, dst) {
+      dst.kind = src.kind; dst.label = src.label;
+      dst.cloud = src.cloud; dst.haze = src.haze; dst.wet = src.wet; dst.snow = src.snow;
+      dst.rain = src.rain; dst.flurry = src.flurry;
+      dst.wind[0] = src.wind[0]; dst.wind[1] = src.wind[1];
+      dst.headlights = src.headlights; dst.tempC = src.tempC;
+      return dst;
+    }
+    copyVec(CLEAR, outVec);
+
+    function lerpVec(a, b, k, dst) {
+      dst.kind = b.kind; dst.label = b.label; dst.tempC = b.tempC !== null ? b.tempC : a.tempC;
+      dst.cloud = a.cloud + (b.cloud - a.cloud) * k;
+      dst.haze = a.haze + (b.haze - a.haze) * k;
+      dst.wet = a.wet + (b.wet - a.wet) * k;
+      dst.snow = a.snow + (b.snow - a.snow) * k;
+      dst.rain = a.rain + (b.rain - a.rain) * k;
+      dst.flurry = a.flurry + (b.flurry - a.flurry) * k;
+      dst.wind[0] = a.wind[0] + (b.wind[0] - a.wind[0]) * k;
+      dst.wind[1] = a.wind[1] + (b.wind[1] - a.wind[1]) * k;
+      dst.headlights = a.headlights + (b.headlights - a.headlights) * k;
+      return dst;
+    }
+
+    function notify() {
+      var s = state();
+      listeners.slice().forEach(function (fn) { fn(s); });
+    }
+
+    function stopEase() {
+      if (easeFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(easeFrame);
+      easeFrame = 0;
+    }
+
+    function stepEase() {
+      easeFrame = 0;
+      if (!enabled || previewKind) return;
+      var now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      var t = clamp((now - easeStart) / EASE_MS, 0, 1);
+      var k = t * t * (3 - 2 * t);
+      lerpVec(fromVec, toVec, k, outVec);
+      notify();
+      if (t < 1 && typeof requestAnimationFrame === 'function') easeFrame = requestAnimationFrame(stepEase);
+    }
+
+    function applyTarget(next, immediate) {
+      stopEase();
+      toVec = next;
+      if (immediate || reducedMotion() || typeof requestAnimationFrame !== 'function') {
+        copyVec(next, outVec);
+        notify();
+        return;
+      }
+      fromVec = copyVec(outVec, makeVec(outVec.kind, outVec.label, 0, 0, 0, 0, 0, 0, 0, 0, 0, outVec.tempC));
+      easeStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      easeFrame = requestAnimationFrame(stepEase);
+    }
+
+    function readCache() {
+      if (typeof store !== 'function') return null;
+      try {
+        var raw = store(CACHE_KEY);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || !Number.isFinite(parsed.at)) return null;
+        var age = Date.now() - parsed.at;
+        if (age < 0 || age > TTL_MS) return null;
+        var sample = sanitize(parsed.data);
+        if (!sample) return null;
+        return { vec: vectorFromSample(sample), at: parsed.at, fresh: age < FRESH_MS };
+      } catch (e) { return null; }
+    }
+
+    function writeCache(data, at) {
+      if (typeof store !== 'function') return;
+      try { store(CACHE_KEY, JSON.stringify({ at: at, data: data })); } catch (e) {}
+    }
+
+    function clearPoll() {
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = 0;
+    }
+
+    function scheduleNext(ms) {
+      clearPoll();
+      if (!enabled || previewKind) return;
+      pollTimer = setTimeout(function () {
+        pollTimer = 0;
+        if (enabled && !previewKind && !(typeof document !== 'undefined' && document.hidden)) fetchNow();
+      }, ms);
+    }
+
+    function fetchNow() {
+      if (!enabled || previewKind) return Promise.resolve(state());
+      if (inflight) return inflight;
+      var reader = typeof fetchWithin === 'function'
+        ? fetchWithin(API_URL, typeof JSON_TIMEOUT_MS === 'number' ? JSON_TIMEOUT_MS : 15000, 'json')
+        : typeof fetch === 'function'
+          ? fetch(API_URL).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          : Promise.reject(new Error('no fetch'));
+      inflight = reader.then(function (json) {
+        inflight = null;
+        var sample = sanitize(json);
+        if (!sample) throw new Error('Invalid weather response');
+        failures = 0;
+        lastFetchedAt = Date.now();
+        writeCache(json, lastFetchedAt);
+        var hadLive = !!liveVec;
+        liveVec = vectorFromSample(sample);
+        if (enabled && !previewKind) applyTarget(liveVec, !hadLive);
+        scheduleNext(POLL_MS);
+        return state();
+      }, function () {
+        inflight = null;
+        failures++;
+        var backoff = Math.min(POLL_MS, RETRY_BASE_MS * Math.pow(2, Math.min(3, failures - 1)));
+        scheduleNext(backoff);
+        return state();
+      });
+      return inflight;
+    }
+
+    function active() { return enabled; }
+
+    function state() {
+      if (!enabled) return CLEAR;
+      if (previewKind && PRESETS[previewKind]) return PRESETS[previewKind];
+      return outVec;
+    }
+
+    function summary() {
+      if (!enabled) return '';
+      var s = state();
+      if (previewKind) return t(s.label) + ' · ' + t('Preview');
+      if (!liveVec) return t('Sofia') + ' · ' + t('Checking weather…');
+      var parts = [t('Sofia')];
+      if (s.tempC !== null && Number.isFinite(s.tempC)) parts.push(Math.round(s.tempC) + '°C');
+      parts.push(t(s.label));
+      return parts.join(' · ');
+    }
+
+    return {
+      presets: Object.keys(PRESETS),
+      classifyWmo: classifyWmo,
+      sanitize: sanitize,
+      vectorFromSample: vectorFromSample,
+      enabled: active,
+      active: active,
+      state: state,
+      summary: summary,
+      previewing: function () { return previewKind; },
+      setEnabled: function (on) {
+        on = !!on;
+        if (on === enabled) return;
+        enabled = on;
+        if (!enabled) {
+          stopEase();
+          clearPoll();
+          copyVec(CLEAR, outVec);
+          notify();
+          return;
+        }
+        if (previewKind && PRESETS[previewKind]) {
+          copyVec(PRESETS[previewKind], outVec);
+          notify();
+          return;
+        }
+        if (!liveVec) {
+          var cached = readCache();
+          if (cached) {
+            liveVec = cached.vec;
+            lastFetchedAt = cached.at;
+            copyVec(liveVec, outVec);
+            notify();
+            if (cached.fresh) { scheduleNext(Math.max(5000, POLL_MS - (Date.now() - cached.at))); return; }
+          } else {
+            copyVec(CLEAR, outVec);
+            notify();
+          }
+        } else {
+          copyVec(liveVec, outVec);
+          notify();
+        }
+        if (!lastFetchedAt || Date.now() - lastFetchedAt >= FRESH_MS) fetchNow();
+        else scheduleNext(Math.max(5000, POLL_MS - (Date.now() - lastFetchedAt)));
+      },
+      preview: function (kind) {
+        if (kind === null || kind === undefined || kind === '') {
+          if (previewKind === null) return;
+          previewKind = null;
+          if (enabled) {
+            copyVec(liveVec || CLEAR, outVec);
+            notify();
+            if (!lastFetchedAt || Date.now() - lastFetchedAt >= FRESH_MS) fetchNow();
+            else scheduleNext(POLL_MS);
+          } else notify();
+          return;
+        }
+        var key = String(kind).toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(PRESETS, key)) return;
+        previewKind = key;
+        stopEase();
+        clearPoll();
+        copyVec(PRESETS[key], outVec);
+        notify();
+      },
+      // Test & diagnostics helper: feed a raw Open-Meteo payload directly without waiting on the network.
+      ingest: function (json, immediate) {
+        var sample = sanitize(json);
+        if (!sample) return false;
+        failures = 0;
+        lastFetchedAt = Date.now();
+        liveVec = vectorFromSample(sample);
+        if (enabled && !previewKind) applyTarget(liveVec, immediate !== false);
+        return true;
+      },
+      refresh: function () {
+        if (!enabled || previewKind) return Promise.resolve(state());
+        if (!lastFetchedAt || Date.now() - lastFetchedAt >= FRESH_MS) return fetchNow();
+        return Promise.resolve(state());
+      },
+      subscribe: function (fn) {
+        listeners.push(fn);
+        return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
+      }
+    };
+  })();
   // Day and night cycle for the 3D view: where the sun and moon are over Sofia right now, and the
   // light, sky and lamp levels that follow from it. Pure calculation plus a one-minute clock; the
   // 3D view and its custom WebGL layers read `lighting()` and `state()`. With the cycle switched
@@ -11482,23 +11868,109 @@
       var lit = sunWeight >= moonWeight ? sun : moon;
       var polar = clamp(90 - (lit.alt > 0 ? lit.alt : 4), 12, 80);
       var sky = ramp(SKY_KEYS, SKY, a), horizon = ramp(SKY_KEYS, HORIZON, a);
+      var night = 1 - smooth(-8, 2, a);
       return {
         sunAlt: sun.alt, sunAz: sun.az, moonAlt: moon.alt, moonAz: moon.az, moonFraction: fraction, hour: hour,
-        lighting: { dir: dir, color: [0, 1, 2].map(function (i) { return sunLight[i] + moonLight[i]; }), ambient: ambient, lamp: lamp, lit: lamp * litShare(hour) },
-        grade: grade, night: 1 - smooth(-8, 2, a), dusk: dusk,
+        lighting: {
+          dir: dir, color: [0, 1, 2].map(function (i) { return sunLight[i] + moonLight[i]; }),
+          ambient: ambient, lamp: lamp, lit: lamp * litShare(hour),
+          fogColor: horizon.slice(), fogDensity: 0, wrap: 0, wet: 0, snow: 0, wind: [0, 0], cloud: 0, haze: 0
+        },
+        rawSky: sky, rawHorizon: horizon, rawPolar: polar, rawAz: lit.az,
+        grade: grade, night: night, dusk: dusk,
         sky: { 'sky-color': css(sky), 'horizon-color': css(horizon), 'fog-color': css(horizon),
                'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 },
         light: { anchor: 'map', position: [1.5, lit.az, polar], color: css(grade), intensity: a > -2 ? 0.35 : 0.25 }
       };
     }
-    var STATIC = fromBodies({ alt: 55, az: 225 }, { alt: -30, az: 45 }, 0, 12);
-    STATIC.lighting.ambient = [.74, .75, .78]; STATIC.lighting.color = [.26, .24, .2];
-    STATIC.lighting.lamp = 0; STATIC.lighting.lit = 0; STATIC.night = 0;
+
+    function withWeather(base, w) {
+      if (!w || (!w.cloud && !w.haze && !w.wet && !w.snow && !w.headlights && !w.wind[0] && !w.wind[1])) return base;
+      var cloud = w.cloud, haze = w.haze, wet = w.wet, snow = w.snow, night = base.night;
+      var direct = (1 - 0.78 * cloud) * (1 - 0.55 * haze);
+      var color = base.lighting.color.map(function (v) { return v * direct; });
+      // Overcast clouds scatter cool sky light into shaded faces; snow lifts ground bounce.
+      var dayBounce = mixv([0.62, 0.65, 0.71], [0.76, 0.80, 0.86], snow);
+      var overcastAmb = mixv(dayBounce, [0.16, 0.19, 0.29], night);
+      var lift = clamp(0.45 * cloud + 0.22 * haze + 0.18 * snow, 0, 0.78);
+      var ambient = mixv(base.lighting.ambient, overcastAmb, lift);
+      var grade = [0, 1, 2].map(function (i) {
+        return clamp(ambient[i] / DAY_AMBIENT[i] + color[i] * [0.6, 0.5, 0.3][i] + 0.05 * snow * (1 - night), 0, 1);
+      });
+      var luma = grade[0] * 0.299 + grade[1] * 0.587 + grade[2] * 0.114;
+      var cool = clamp(0.26 * wet + 0.22 * haze + 0.12 * cloud, 0, 0.42);
+      grade = [0, 1, 2].map(function (i) {
+        return clamp(grade[i] + (luma * [0.95, 0.98, 1.03][i] - grade[i]) * cool, 0, 1);
+      });
+      var nightScale = 1 - 0.85 * night;
+      var cityGlow = night * clamp(0.45 * cloud + 0.45 * haze, 0, 0.7);
+      var slateSky = [0.63 * nightScale + 0.05 * cityGlow, 0.68 * nightScale + 0.04 * cityGlow, 0.74 * nightScale + 0.06 * cityGlow];
+      var mistHor = [0.77 * nightScale + 0.06 * cityGlow, 0.80 * nightScale + 0.05 * cityGlow, 0.84 * nightScale + 0.06 * cityGlow];
+      if (snow > 0.2) mistHor = mixv(mistHor, [0.83 * nightScale + 0.05 * cityGlow, 0.86 * nightScale + 0.05 * cityGlow, 0.91 * nightScale + 0.06 * cityGlow], snow * 0.6);
+      var sky = mixv(base.rawSky, slateSky, clamp(0.75 * cloud + 0.45 * haze, 0, 0.92));
+      var horizon = mixv(base.rawHorizon, mistHor, clamp(0.65 * cloud + 0.75 * haze, 0, 0.95));
+      var fog = mixv(horizon, mistHor, clamp(0.5 * haze + 0.25 * cloud, 0, 0.9));
+      var lamp = Math.max(base.lighting.lamp, w.headlights * 0.78);
+      var lit = Math.max(base.lighting.lit, w.headlights * 0.32);
+      var fogDensity = haze <= 0.002 ? 0 : (0.00012 + 0.00108 * haze * haze);
+      var wrap = clamp(0.46 * cloud + 0.22 * haze, 0, 0.56);
+      var baseIntensity = base.sunAlt > -2 ? 0.35 : 0.25;
+      return {
+        sunAlt: base.sunAlt, sunAz: base.sunAz, moonAlt: base.moonAlt, moonAz: base.moonAz, moonFraction: base.moonFraction, hour: base.hour,
+        lighting: {
+          dir: base.lighting.dir, color: color, ambient: ambient, lamp: lamp, lit: lit,
+          fogColor: fog, fogDensity: fogDensity, wrap: wrap, wet: wet, snow: snow,
+          wind: [w.wind[0], w.wind[1]], cloud: cloud, haze: haze
+        },
+        grade: grade, night: night, dusk: base.dusk,
+        sky: {
+          'sky-color': css(sky), 'horizon-color': css(horizon), 'fog-color': css(fog),
+          'sky-horizon-blend': Math.round(clamp(0.6 + 0.25 * cloud, 0.6, 0.9) * 100) / 100,
+          'horizon-fog-blend': Math.round(clamp(0.6 + 0.3 * haze, 0.6, 0.92) * 100) / 100,
+          'fog-ground-blend': Math.round(clamp(0.85 - 0.55 * haze - 0.1 * cloud, 0.2, 0.85) * 100) / 100
+        },
+        light: {
+          anchor: 'map', position: [1.5, base.rawAz, base.rawPolar], color: css(grade),
+          intensity: Math.round(baseIntensity * (1 - 0.52 * cloud) * 100) / 100
+        }
+      };
+    }
+
+    function makeStaticBase() {
+      var b = fromBodies({ alt: 55, az: 225 }, { alt: -30, az: 45 }, 0, 12);
+      b.lighting.ambient = [.74, .75, .78]; b.lighting.color = [.26, .24, .2];
+      b.lighting.lamp = 0; b.lighting.lit = 0; b.night = 0;
+      b.rawSky = [.863, .914, .961]; b.rawHorizon = [.965, .953, .933];
+      b.lighting.fogColor = [.965, .953, .933];
+      b.sky = { 'sky-color': '#DCE9F5', 'horizon-color': '#F6F3EE', 'fog-color': '#F6F3EE',
+                'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 };
+      b.light = { anchor: 'map', position: [1.5, 225, 35], color: '#FFFFFF', intensity: 0.35 };
+      return b;
+    }
+    var STATIC = makeStaticBase();
+
+    function activeWeather() {
+      return typeof weather !== 'undefined' && weather.enabled() ? weather.state() : null;
+    }
+    function weatherKey(w) {
+      if (!w) return '';
+      return '|w:' + [w.cloud, w.haze, w.wet, w.snow, w.headlights, w.wind[0], w.wind[1]].map(function (v) { return Math.round(v * 200); }).join(',');
+    }
+
+    function buildWithWeather(ms) {
+      var base = build(ms), w = activeWeather();
+      return w ? withWeather(base, w) : base;
+    }
 
     function state() {
-      if (!enabled) return STATIC;
-      var ms = now(), key = previewAt !== null ? 'p' + ms : 't' + Math.floor(ms / 15000);
-      if (key !== currentKey) { current = build(ms); currentKey = key; }
+      var w = activeWeather();
+      if (!enabled && !w) return STATIC;
+      var ms = now(), tKey = !enabled ? 'static' : previewAt !== null ? 'p' + ms : 't' + Math.floor(ms / 15000);
+      var key = tKey + weatherKey(w);
+      if (key !== currentKey) {
+        current = enabled ? (w ? withWeather(build(ms), w) : build(ms)) : withWeather(STATIC, w);
+        currentKey = key;
+      }
       return current;
     }
     function notify() { var s = state(); listeners.slice().forEach(function (fn) { fn(s); }); }
@@ -11506,6 +11978,9 @@
     function schedule() {
       clearInterval(timer); timer = 0;
       if (enabled && previewAt === null) timer = setInterval(tick, 20000);
+    }
+    if (typeof weather !== 'undefined' && weather.subscribe) {
+      weather.subscribe(function () { currentKey = ''; notify(); });
     }
 
     return {
@@ -11516,7 +11991,7 @@
       lighting: function () { return state().lighting; },
       subscribe: function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (f) { return f !== fn; }); }; },
       now: now,
-      at: build,
+      at: buildWithWeather,
       // The feed's own clock replaces a device clock that is more than two minutes out.
       clockOffset: function (feedMs) { var off = feedMs - Date.now(); offsetMs = Math.abs(off) > 12e4 ? off : 0; },
       // Show Sofia at a fixed time of day (minutes after midnight) on today's date; null returns to live time.
@@ -11699,8 +12174,8 @@
   // the HUD is on. Measuring never allocates per frame: counters are typed arrays, swapped at each map frame.
   // Guide: docs/3d-debug-hud.md.
   var debug3d = (function () {
-    var P = { FACADES: 0, FITTINGS: 1, LANDMARKS: 2, METRO: 3, ROADS: 4, TREES: 5, VEHICLES: 6, SHADOWS: 7, SHOPS: 8, MAPLIBRE: 9 };
-    var PASS_NAMES = ['architecture', 'fittings', 'landmarks', 'metro-roofs', 'roads', 'trees', 'vehicles', 'shadows', 'shops', 'maplibre'];
+    var P = { FACADES: 0, FITTINGS: 1, LANDMARKS: 2, METRO: 3, ROADS: 4, TREES: 5, VEHICLES: 6, SHADOWS: 7, SHOPS: 8, WEATHER: 9, MAPLIBRE: 10 };
+    var PASS_NAMES = ['architecture', 'fittings', 'landmarks', 'metro-roofs', 'roads', 'trees', 'vehicles', 'shadows', 'shops', 'weather', 'maplibre'];
     var C = { ADVANCE: 0, VEHICLES: 1, OVERLAY: 2, QUERY: 3, REBUILD: 4 };
     var CPU_NAMES = ['advanceVehicles', 'buildVeh + setData', 'number overlay', 'city decode', 'city upload'];
     var NP = PASS_NAMES.length, NC = CPU_NAMES.length, RING = 120, TEXT_MS = 250, ANISOTROPY_DEFAULT = '0';   // 0: the façade layer's own default
@@ -11713,6 +12188,7 @@
       ['trees', 'Trees', true],
       ['shops', 'Shop fronts', true],
       ['vehicles', '3D vehicle models', true],
+      ['weather', 'Weather particles', true],
       ['vehData', '15 Hz vehicle setData', true],
       ['overlay', 'Line-number overlay', true],
       ['detail', 'Architectural details', true],
@@ -11732,7 +12208,12 @@
     var view = null, gl = null, info = null, wrapped = null;   // view: what view.js passes to attach()
     var live = [];   // the tagged layers currently in the map's style: { layer, pass }
     var wanted = /[?&]debug3d=1(?:&|#|$)/.test(location.search);
-    var root = null, pre = null, boxes = {}, anisotropyBox = null;
+    var root = null, pre = null, boxes = {}, anisotropyBox = null, weatherSelect = null, changeListeners = [];
+    function emitChange() { changeListeners.slice().forEach(function (fn) { fn(wanted); }); }
+    function syncWeatherSelect() {
+      if (!weatherSelect || typeof weather === 'undefined') return;
+      weatherSelect.value = weather.previewing() || (weather.enabled() ? 'live' : 'off');
+    }
 
     // A custom layer's draw calls count for `pass`, and its switch can leave it out. The wrapper also keeps `live`,
     // which shows whether closing 3D really removes the layers.
@@ -11867,6 +12348,11 @@
         lines.push('City '+b.buildings+' buildings · '+b.cells+' cells · '+b.parts+' fittings · '+b.triangles+' shell tris',
           'City buffers '+(b.bytes/1048576).toFixed(1)+' MiB · uploads '+b.uploads+' · pending '+b.loading+' · failed '+b.failures);
       });
+      if (typeof weather !== 'undefined' && weather.enabled()) {
+        var ws = weather.state();
+        lines.push('Weather ' + ws.kind + (weather.previewing() ? ' (preview)' : '') + ' · cloud ' + ws.cloud.toFixed(2) +
+          ' · haze ' + ws.haze.toFixed(2) + ' · wet ' + ws.wet.toFixed(2) + ' · snow ' + ws.snow.toFixed(2));
+      }
       mapFrames = 0;
       pre.textContent = lines.join('\n');
     }
@@ -11885,6 +12371,7 @@
       else if (key === 'trees') shown[P.TREES] = on ? 1 : 0;
       else if (key === 'shops') shown[P.SHOPS] = on ? 1 : 0;
       else if (key === 'vehicles') shown[P.VEHICLES] = on ? 1 : 0;
+      else if (key === 'weather') shown[P.WEATHER] = on ? 1 : 0;
       else if (key === 'vehData') { api.vehData = on; if (on && view) view.vehiclesChanged(); }
       else if (key === 'overlay') api.overlay = on;
       else if (key === 'detail') api.detail=on;
@@ -11936,6 +12423,37 @@
       controls.appendChild(label);
       pre = document.createElement('pre');
       root.appendChild(controls);
+      if (typeof weather !== 'undefined') {
+        var wBar = document.createElement('div');
+        wBar.className = 'd3hud-weather';
+        weatherSelect = document.createElement('select');
+        [['off', 'Off'], ['live', 'Live Sofia'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Overcast'],
+          ['fog', 'Fog'], ['drizzle', 'Light rain'], ['rain', 'Rain'], ['storm', 'Thunderstorm'], ['snow', 'Snow']].forEach(function (o) {
+          var opt = document.createElement('option');
+          opt.value = o[0]; opt.textContent = o[1];
+          weatherSelect.appendChild(opt);
+        });
+        weatherSelect.value = weather.previewing() || (weather.enabled() ? 'live' : 'off');
+        weatherSelect.onchange = function () {
+          var v = weatherSelect.value;
+          if (v === 'off') { weather.preview(null); weather.setEnabled(false); }
+          else if (v === 'live') { weather.preview(null); weather.setEnabled(true); }
+          else { weather.preview(v); weather.setEnabled(true); }
+          if (view) view.map.triggerRepaint();
+        };
+        wBar.appendChild(document.createTextNode('Weather preset '));
+        wBar.appendChild(weatherSelect);
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.textContent = '×';
+        closeBtn.title = 'Close';
+        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.style.cssText = 'margin-left:auto;background:none;border:0;color:inherit;font-size:15px;line-height:1;cursor:pointer;padding:0 4px;';
+        closeBtn.onclick = function () { setOpen(false); };
+        wBar.appendChild(closeBtn);
+        root.appendChild(wBar);
+        if (weather.subscribe) weather.subscribe(syncWeatherSelect);
+      }
       root.appendChild(pre);
       root.hidden = true;
       document.body.appendChild(root);
@@ -11951,6 +12469,7 @@
       view.map.on('render', onRender);
       api.active = true;
       applyAll();
+      syncWeatherSelect();
       pre.textContent = '3D debug HUD · measuring…';
       root.hidden = false;
       raf = requestAnimationFrame(tick);
@@ -11982,18 +12501,29 @@
       if (root) renderBudget.lock(false);
       view = null; gl = null;
     }
+    function setOpen(on) {
+      on = !!on;
+      if (on === wanted && (!view || api.active === on)) return;
+      wanted = on;
+      if (view) {
+        if (wanted) start();
+        else { resetAll(); stop(); }
+      }
+      emitChange();
+    }
     document.addEventListener('keydown', function (e) {
       if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat || (e.key !== 'D' && e.key !== 'd')) return;
       var target = e.target;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       if (!view) return;   // only while the 3D view is open
       e.preventDefault();
-      wanted = !wanted;
-      if (wanted) start();
-      else { resetAll(); stop(); }
+      setOpen(!wanted);
     });
 
     api.tag = tag; api.swap = swap; api.clock = clock; api.cpu = cpu; api.attach = attach; api.detach = detach;
+    api.setOpen = setOpen;
+    api.wanted = function () { return wanted; };
+    api.onChange = function (fn) { changeListeners.push(fn); };
     return api;
   })();
   // ---------- WebGL helpers shared by the 3D view's custom layers ----------
@@ -12043,6 +12573,33 @@
   function mercatorX(lng) { return (lng + 180) / 360; }
   function mercatorY(lat) {
     return (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))) / 360;
+  }
+
+  // Shared weather uniform uploader (zero allocations per frame):
+  // uFogColor = vec3(r, g, b), uWeather = vec4(wrap, fogScalePerClipW, wet, snow).
+  // Clip-space gl_Position.w is camera depth in MapLibre world pixels; dividing fogDensity (1/m)
+  // by worldPixelsPerMetre converts exp(-w * uWeather.y) directly to exp(-depthMetres * fogDensity).
+  var glFogBuf = new Float32Array(3), glWeatherBuf = new Float32Array(4);
+  function glWorldPxPerMetre(map) {
+    if (!map || typeof map.getZoom !== 'function') return 1;
+    var c = (map.transform && map.transform.center) || (map.getCenter && map.getCenter());
+    var lat = c && Number.isFinite(c.lat) ? c.lat : 42.6977;
+    var unit = 1 / (2 * Math.PI * MERCATOR_EARTH_RADIUS_M * Math.cos(lat * Math.PI / 180));
+    return Math.max(1e-6, 512 * Math.pow(2, map.getZoom()) * unit);
+  }
+  function glApplyWeather(gl, locFog, locWeather, map, light, fogMult) {
+    var fc = light && light.fogColor;
+    glFogBuf[0] = fc ? fc[0] : 0.965;
+    glFogBuf[1] = fc ? fc[1] : 0.953;
+    glFogBuf[2] = fc ? fc[2] : 0.933;
+    var density = ((light && light.fogDensity) || 0) * (fogMult === undefined ? 1 : fogMult);
+    glWeatherBuf[0] = (light && light.wrap) || 0;
+    glWeatherBuf[1] = density > 0 ? density / glWorldPxPerMetre(map) : 0;
+    glWeatherBuf[2] = (light && light.wet) || 0;
+    glWeatherBuf[3] = (light && light.snow) || 0;
+    if (locFog) gl.uniform3fv(locFog, glFogBuf);
+    if (locWeather) gl.uniform4fv(locWeather, glWeatherBuf);
+    return glWeatherBuf;
   }
   // ---------- Frustum culling for the 3D view's custom layers ----------
   // MapLibre gives each custom layer the camera as one matrix from Mercator coordinates (x and y from 0 to 1, z in the
@@ -15006,7 +15563,7 @@
   // `canopy` is a fixed-model source (metro roofs, landmarks): { suffix, minZoom, visible(bounds), vertices(map, origin, visible) }.
   // A source with awake() decides for itself whether it is drawn; the others follow the building layer's visibility.
   function fixedModelLayer(materialLayer, canopy) {
-    var map, program, buffer, matrixLoc, anchorLoc, spinLoc, raiseLoc, position, color, normal, emitLoc, lightLocs, shadowProgram, origin, attribs=[];
+    var map, program, buffer, matrixLoc, anchorLoc, spinLoc, raiseLoc, position, color, normal, emitLoc, lightLocs, fogLoc, weatherLoc, shadowProgram, origin, attribs=[];
     var anchorBuf=new Float32Array(4), offsetsBuf=new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
     var ranges = null;   // fixed models: where each site sits in the buffer (landmarks.js), for turning one alone
     var dirty=true, count=0, lastBuild=0, terrain, asleep=false;
@@ -15044,6 +15601,7 @@
       gl.uniformMatrix4fv(matrixLoc,false,glOffsets(matrix,origin.unit,offsetsBuf));
       var light=daylight.lighting();
       gl.uniform3fv(lightLocs[0],light.dir);gl.uniform3fv(lightLocs[1],light.color);gl.uniform3fv(lightLocs[2],light.ambient);gl.uniform1f(lightLocs[3],light.lit);
+      glApplyWeather(gl,fogLoc,weatherLoc,map,light,1);
       for (var i=0;i<attribs.length;i++) gl.enableVertexAttribArray(attribs[i]);
       gl.vertexAttribPointer(position,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(color,3,gl.FLOAT,false,40,12);
       gl.vertexAttribPointer(normal,3,gl.FLOAT,false,40,24);gl.vertexAttribPointer(emitLoc,1,gl.FLOAT,false,40,36);
@@ -15089,6 +15647,9 @@
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
         gl.depthMask(true);gl.clearDepth(1);gl.clear(gl.DEPTH_BUFFER_BIT);
         begin(gl,matrix);
+        // Lifted zoomed-out landmarks stay crisp over the map without distance mist.
+        var lw=daylight.lighting();
+        if(weatherLoc)gl.uniform4f(weatherLoc,lw.wrap||0,0,lw.wet||0,lw.snow||0);
         drawPoses(gl,moving);
         for (var i=0;i<attribs.length;i++) gl.disableVertexAttribArray(attribs[i]);
       },
@@ -15097,11 +15658,12 @@
         map=owner;
         // spin = (centre x, centre y, cos, sin) turns a model about its upright axis; raise = (its ground, rise, scale)
         // lifts and grows it from its foot (landmark-lift.js). Every other draw passes (0, 0, 1, 0) and (0, 0, 1).
-        program=glProgram(gl,'attribute vec3 pos,rgb,nrm; attribute float emit; uniform vec4 anchor,spin; uniform vec3 raise; uniform mat4 offsetMatrix; uniform vec3 sunDir,sunColor,ambient; varying vec3 tint; varying float lampOn; mat2 turn(){return mat2(spin.z,spin.w,-spin.w,spin.z);} void main(){vec3 p=vec3(spin.xy+turn()*(pos.xy-spin.xy)*raise.z,raise.x+(pos.z-raise.x)*raise.z+raise.y);vec3 n=vec3(turn()*nrm.xy,nrm.z);gl_Position=anchor+offsetMatrix*vec4(p,0.0);tint=rgb*(ambient+sunColor*max(dot(n,sunDir),0.0));lampOn=emit;}',
-          'precision mediump float; varying vec3 tint; varying float lampOn; uniform float lit; void main(){float on=step(0.001,lampOn)*step(lampOn,lit);gl_FragColor=vec4(mix(tint,vec3(1.0,0.76,0.42)*(0.7+0.5*fract(lampOn*57.3)),0.9*on),1.0);}');
+        program=glProgram(gl,'attribute vec3 pos,rgb,nrm; attribute float emit; uniform vec4 anchor,spin,uWeather; uniform vec3 raise; uniform mat4 offsetMatrix; uniform vec3 sunDir,sunColor,ambient; varying vec3 tint; varying vec2 vState; mat2 turn(){return mat2(spin.z,spin.w,-spin.w,spin.z);} void main(){vec3 p=vec3(spin.xy+turn()*(pos.xy-spin.xy)*raise.z,raise.x+(pos.z-raise.x)*raise.z+raise.y);vec3 n=vec3(turn()*nrm.xy,nrm.z);gl_Position=anchor+offsetMatrix*vec4(p,0.0);float wrap=uWeather.x,diff=max((dot(n,sunDir)+wrap)/(1.0+wrap),0.0);vec3 base=rgb*(1.0-0.08*uWeather.z*smoothstep(0.5,0.9,n.z));if(uWeather.w>0.001)base=mix(base,vec3(0.93,0.96,1.0),clamp(uWeather.w*smoothstep(0.6,0.9,n.z)*0.8,0.0,0.85));tint=base*(ambient+sunColor*diff);vState=vec2(emit,clamp(1.0-exp(-max(gl_Position.w,0.0)*uWeather.y),0.0,0.82));}',
+          'precision mediump float; varying vec3 tint; varying vec2 vState; uniform float lit; uniform vec3 uFogColor; void main(){float on=step(0.001,vState.x)*step(vState.x,lit);vec3 c=mix(tint,vec3(1.0,0.76,0.42)*(0.7+0.5*fract(vState.x*57.3)),0.9*on);gl_FragColor=vec4(mix(c,uFogColor,vState.y),1.0);}');
         position=gl.getAttribLocation(program,'pos');color=gl.getAttribLocation(program,'rgb');normal=gl.getAttribLocation(program,'nrm');emitLoc=gl.getAttribLocation(program,'emit');
         attribs=[position,color,normal,emitLoc];
         lightLocs=['sunDir','sunColor','ambient','lit'].map(function(k){return gl.getUniformLocation(program,k);});
+        fogLoc=gl.getUniformLocation(program,'uFogColor');weatherLoc=gl.getUniformLocation(program,'uWeather');
         matrixLoc=gl.getUniformLocation(program,'offsetMatrix');anchorLoc=gl.getUniformLocation(program,'anchor');
         spinLoc=gl.getUniformLocation(program,'spin');raiseLoc=gl.getUniformLocation(program,'raise');
         buffer=gl.createBuffer();
@@ -15536,11 +16098,12 @@
     uniform mat4 offsets;
     uniform vec4 anchor;
     uniform vec3 ambient, sunDir, sunColor;
+    uniform vec4 uWeather;
     uniform float shadow, px;
     uniform bool fittings;
     uniform vec2 reach;
     out vec2 uv;
-    out vec3 shade, surface;
+    out vec3 shade, surface, vWeather;
     flat out vec4 meta;
     void main() {
       vec3 p=position.xyz/16.;
@@ -15579,9 +16142,16 @@
         meta=vec4(position.w,info.z,paint.w,0.);
       }
       surface=paint.rgb/255.;
-      shade=(ambient+sunColor*max(dot(sunDir,n),0.))*ao;
+      float wrap=uWeather.x;
+      float diff=max((dot(sunDir,n)+wrap)/(1.+wrap),0.);
+      float hemi=mix(1.,mix(.92,1.06,n.z*.5+.5),min(1.,wrap*1.8));
+      shade=(ambient*hemi+sunColor*diff)*ao;
       if(shadow>0.){ p.xy-=p.z*reach;p.z=0.; }
       gl_Position=anchor+offsets*vec4(p,0.);
+      if(!fittings && shadow==0. && position.w<120.){
+        gl_Position.z-=fract(info.z*.371+position.w*.193)*.00008*gl_Position.w;
+      }
+      vWeather=vec3(clamp(1.-exp(-max(gl_Position.w,0.)*uWeather.y),0.,.82),smoothstep(.55,.9,n.z),p.x*.09+p.y*.07);
     }`;
   var CITY_FRAGMENT = `#version 300 es
     precision highp float;
@@ -15589,8 +16159,10 @@
     uniform sampler2DArray sheets;
     uniform bool shopSigns;
     uniform float shadow,lit,lamp;
+    uniform vec3 uFogColor;
+    uniform vec4 uWeather;
     in vec2 uv;
-    in vec3 shade,surface;
+    in vec3 shade,surface,vWeather;
     flat in vec4 meta;
     out vec4 color;
     float noiseAt(vec2 cell) {
@@ -15802,7 +16374,18 @@
             c=vec3(.10,.18,.23)+.14*uv.y;
         }
       }
-      color=vec4(mix(c*light,vec3(1.,.79,.49),.91*glow),1.);
+      float up=vWeather.y,wet=uWeather.z,snow=uWeather.w;
+      if(wet>.001){
+        c*=1.-wet*(.04+.13*up);
+        c+=uFogColor*(.085*wet*up);
+      }
+      if(snow>.001 && up>.01 && meta.z!=224.){
+        float flake=.65+.55*noiseAt(floor(uv*2.5)+floor(vWeather.z));
+        float cover=clamp(snow*up*flake,0.,.9);
+        c=mix(c,vec3(.93,.96,1.),cover);
+      }
+      vec3 outCol=mix(c*light,vec3(1.,.79,.49),.91*glow);
+      color=vec4(mix(outCol,uFogColor,vWeather.x),1.);
     }`;
 
   function cityCube() {
@@ -15909,6 +16492,7 @@
         gl.uniform1i(loc.shopSigns,typeof shops!=='undefined' && shops.shown());
         gl.uniform3fv(loc.sunDir,light.dir);gl.uniform3fv(loc.sunColor,light.color);gl.uniform3fv(loc.ambient,light.ambient);
         gl.uniform1f(loc.lit,light.lit);gl.uniform1f(loc.lamp,light.lamp);gl.uniform1f(loc.shadow,0);
+        glApplyWeather(gl,loc.uFogColor,loc.uWeather,map,light,1);
         shadowPass=false;
         store.tiles.forEach(drawTile);
         if(strength) {
@@ -15932,7 +16516,7 @@
         map=owner;gl=g;
         if(!gl.texStorage3D)return;
         program=glProgram(gl,CITY_VERTEX,CITY_FRAGMENT,['position','info','paint','cube']);
-        ['anchor','offsets','px','sunDir','sunColor','ambient','lit','lamp','reach','shadow','sheets','fittings','shopSigns'].forEach(function(k){loc[k]=gl.getUniformLocation(program,k);});
+        ['anchor','offsets','px','sunDir','sunColor','ambient','lit','lamp','reach','shadow','sheets','fittings','shopSigns','uFogColor','uWeather'].forEach(function(k){loc[k]=gl.getUniformLocation(program,k);});
         sharp=gl.getExtension('EXT_texture_filter_anisotropic');
         if(sharp)maxAniso=gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
         texture=cityMaterials.upload(gl);
@@ -16427,19 +17011,22 @@
   // painted back to front inside each tile (the index order), so nothing here writes depth and
   // buildings, route lines, shadows, vehicles and labels draw over it as they do over the flat map.
   var ROAD_VERTEX = 'attribute vec2 pos; attribute float height; attribute vec2 kind; attribute float dist;' +
-    'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, grade; uniform float ppm, night;' +
-    'varying vec3 shade; varying vec3 info;' +
+    'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, grade; uniform float ppm, night; uniform vec4 uWeather;' +
+    'varying vec3 shade; varying vec3 info; varying vec3 vWeather;' +
     'void main(){gl_Position=anchor+offsets*vec4(pos,height,0.);' +
     // kind.y: 0 lies flat, 1 is a slope, 2 and up a kerb face with its direction in the east/south plane.
     'float light=1.;' +
     'if(kind.y>1.5){float a=(kind.y-2.)/253.*6.2831853-3.1415927;' +
-    'light=.74+.3*max(cos(a)*sunDir.x+sin(a)*sunDir.y,0.);}' +
+    'float d=cos(a)*sunDir.x+sin(a)*sunDir.y;' +
+    'light=.74+.3*max((d+uWeather.x)/(1.+uWeather.x),0.);}' +
     'else if(kind.y>.5)light=.9;' +
     'shade=grade*light+.02*night;' +
     // Distance along the line in metres, and how many screen pixels a metre covers here.
-    'info=vec3(kind.x,dist*.1,ppm/max(gl_Position.w,1.));}';
+    'info=vec3(kind.x,dist*.1,ppm/max(gl_Position.w,1.));' +
+    'vWeather=vec3(clamp(1.-exp(-max(gl_Position.w,0.)*uWeather.y),0.,.82),uWeather.z,uWeather.w);}';
   var ROAD_FRAGMENT = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n' +
-    'varying vec3 shade; varying vec3 info;' +
+    'uniform vec3 uFogColor; uniform float uLamp;' +
+    'varying vec3 shade; varying vec3 info; varying vec3 vWeather;' +
     // A stripe pattern fades to its average once a period is only a few pixels long, so it never shimmers.
     'float stripe(float period,float share){float f=clamp((info.z*period-2.5)/3.,0.,1.);' +
     'return mix(share,step(fract(info.y/period),share),f);}' +
@@ -16456,7 +17043,18 @@
     'else if(m<8.5)c=white;' +                                         // solid centre line
     'else if(m<9.5)c=mix(asphalt,white,stripe(1.,.5));' +              // zebra crossing
     'else c=vec3(.3,.32,.36);' +                                       // rail
-    'gl_FragColor=vec4(c*shade,1.);}';
+    'float wet=vWeather.y,snow=vWeather.z;' +
+    'vec3 sheen=vec3(0.);' +
+    'if(wet>.001){' +
+    '  bool tarmac=m<.5||(m>=3.5&&m<4.5)||(m>=6.5&&m<9.5);' +
+    '  c*=1.-wet*(tarmac?.22:.11);' +
+    '  sheen=uFogColor*(wet*(tarmac?.10:.04))+vec3(1.,.80,.50)*(uLamp*wet*(tarmac?.13:.04));' +
+    '}' +
+    'if(snow>.001){' +
+    '  bool verge=(m>=.5&&m<2.5)||(m>=4.5&&m<6.5);' +
+    '  c=mix(c,vec3(.92,.95,1.),snow*(verge?.72:m<9.5?.18:.05));' +
+    '}' +
+    'gl_FragColor=vec4(mix(c*shade+sheen,uFogColor,vWeather.x),1.);}';
 
   function roadLayer(options) {
     var store = roadStore, map, program, uniforms, vao = false, wideOk = false, on = true, asleep = true;
@@ -16601,7 +17199,7 @@
         map = owner; context = gl;
         program = glProgram(gl, ROAD_VERTEX, ROAD_FRAGMENT, ['pos', 'height', 'kind', 'dist']);
         uniforms = {};
-        ['anchor', 'offsets', 'sunDir', 'grade', 'ppm', 'night'].forEach(function (k) { uniforms[k] = gl.getUniformLocation(program, k); });
+        ['anchor', 'offsets', 'sunDir', 'grade', 'ppm', 'night', 'uFogColor', 'uWeather', 'uLamp'].forEach(function (k) { uniforms[k] = gl.getUniformLocation(program, k); });
         vao = typeof gl.createVertexArray === 'function';
         wideOk = vao || !!gl.getExtension('OES_element_index_uint');
         flat = (options.flat || []).map(function (id) { return { id: id, opacity: undefined }; });
@@ -16656,7 +17254,9 @@
           sun[0] = dir[0]; sun[1] = dir[1]; sun[2] = dir[2];
           grade[0] = state.grade[0]; grade[1] = state.grade[1]; grade[2] = state.grade[2];
           gl.uniform3fv(uniforms.sunDir, sun); gl.uniform3fv(uniforms.grade, grade); gl.uniform1f(uniforms.night, state.night);
+          gl.uniform1f(uniforms.uLamp, state.lighting.lamp);
         }
+        glApplyWeather(gl, uniforms.uFogColor, uniforms.uWeather, map, state.lighting, 1);
         // Pixels per metre at a vertex is this over its clip-space w, which at the map's centre is
         // the camera's distance in pixels.
         var t = map.transform, reachPx = t.cameraToCenterDistance || 0.5 * t.height / Math.tan((t.fov || 36.87) * Math.PI / 360);
@@ -17106,7 +17706,7 @@
       var picked = [], eyeNow = {}, date = new Date(), dateAt = 0;
       var builtSig = NaN, builtCount = -1, builtEye = { x: NaN, y: NaN, height: NaN, near: NaN }, builtSeason = '', builtTerrain = false, builtCulling = false, builtReachX = 0, builtReachY = 0;
       var screen = new Float64Array(24), fence = new Float64Array(24), builtFence = null;   // frustum planes (frustum.js)
-      var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
+      var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16), windBuf = new Float32Array(3);   // this frame's camera & wind
       var budget = (options && options.budget) || 12000;   // in full trees; a far tree costs FAR_COST of one
       function poke() { dirty = true; if (map) map.triggerRepaint(); }
       return {
@@ -17117,24 +17717,34 @@
           program = glProgram(gl, [
             'attribute vec3 pos, nrm; attribute float part; attribute vec4 place; attribute vec2 turnSeed;',
             'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, sunColor, ambient, leafA, leafB, leafC; uniform float shadow; uniform vec2 reach;',
-            'varying vec3 tint; varying float onGround;',
+            'uniform vec4 uWeather; uniform vec3 uWind;',
+            'varying vec3 tint; varying vec2 vState;',
             'void main(){',
             '  float s = turnSeed.y, c = cos(turnSeed.x), n = sin(turnSeed.x), wide = 0.86 + 0.28 * fract(s * 7.13);',
             '  vec3 p = vec3(pos.xy * wide, pos.z) * place.w;',
             '  vec3 world = vec3(place.x + p.x * c - p.y * n, place.y + p.x * n + p.y * c, place.z + p.z);',
-            '  onGround = shadow; if (shadow > 0.5) { world.xy -= reach * (world.z - place.z); world.z = place.z; }',
+            '  float swayTip = smoothstep(0.25, 1.0, pos.z);',
+            '  float gust = uWind.z > 0.0 ? 0.65 + 0.35 * sin(uWind.z + s * 6.2832) : 1.0;',
+            '  world.xy += uWind.xy * (swayTip * gust);',
+            '  float onGround = shadow; if (shadow > 0.5) { world.xy -= reach * (world.z - place.z); world.z = place.z; }',
             '  gl_Position = anchor + offsets * vec4(world, 0.0);',
             '  vec3 facing = vec3(nrm.x * c - nrm.y * n, nrm.x * n + nrm.y * c, nrm.z);',
-            '  float pick = fract(s * 3.71), d = dot(facing, sunDir);',
+            '  float pick = fract(s * 3.71), d = dot(facing, sunDir), wrap = uWeather.x;',
             '  vec3 leaf = pick < 0.45 ? leafA : pick < 0.8 ? leafB : leafC;',
             '  vec3 bark = part > 1.5 ? vec3(0.86, 0.85, 0.80) : vec3(0.32, 0.25, 0.19);',
             '  float foliage = step(0.5, part) * step(part, 1.5);',
-            // Foliage wraps the light round the crown and darkens toward its underside; bark takes plain light.
-            '  float lightAmount = foliage > 0.5 ? clamp(d * 0.55 + 0.45, 0.0, 1.0) : max(d, 0.0);',
+            // Foliage wraps the light round the crown and darkens toward its underside; bark widens under cloud cover.
+            '  float lightAmount = foliage > 0.5 ? clamp(d * (0.55 - 0.15 * wrap) + (0.45 + 0.15 * wrap), 0.0, 1.0) : max((d + wrap) / (1.0 + wrap), 0.0);',
             '  float inner = foliage > 0.5 ? 0.72 + 0.36 * clamp(nrm.z * 0.5 + 0.5, 0.0, 1.0) : 1.0;',
-            '  tint = mix(bark, leaf * (0.92 + 0.16 * fract(s * 13.7)), foliage) * (ambient + sunColor * lightAmount) * inner; }'
-          ].join('\n'), 'precision mediump float; uniform float strength; varying vec3 tint; varying float onGround; void main(){ gl_FragColor = onGround > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(tint, 1.0); }');
-          ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'leafA', 'leafB', 'leafC', 'shadow', 'reach', 'strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
+            '  vec3 baseCol = mix(bark, leaf * (0.92 + 0.16 * fract(s * 13.7)), foliage);',
+            '  if (uWeather.w > 0.001) {',
+            '    float crownUp = smoothstep(0.25, 0.85, facing.z) * mix(0.42, 1.0, foliage);',
+            '    baseCol = mix(baseCol, vec3(0.92, 0.95, 1.0), clamp(uWeather.w * crownUp * (0.7 + 0.3 * fract(s * 19.3)), 0.0, 0.88));',
+            '  }',
+            '  vState = vec2(onGround, clamp(1.0 - exp(-max(gl_Position.w, 0.0) * uWeather.y), 0.0, 0.82));',
+            '  tint = baseCol * (ambient + sunColor * lightAmount) * inner; }'
+          ].join('\n'), 'precision mediump float; uniform float strength; uniform vec3 uFogColor; varying vec3 tint; varying vec2 vState; void main(){ gl_FragColor = vState.x > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(mix(tint, uFogColor, vState.y), 1.0); }');
+          ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'leafA', 'leafB', 'leafC', 'shadow', 'reach', 'strength', 'uFogColor', 'uWeather', 'uWind'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
           ['pos', 'nrm', 'part', 'place', 'turnSeed'].forEach(function (k) { loc[k] = gl.getAttribLocation(program, k); });
           attribs = [loc.pos, loc.nrm, loc.part, loc.place, loc.turnSeed];
           rowBuffer = gl.createBuffer();
@@ -17191,6 +17801,15 @@
           var light = daylight.lighting();
           gl.uniform3fv(loc.sunDir, light.dir); gl.uniform3fv(loc.sunColor, light.color); gl.uniform3fv(loc.ambient, light.ambient);
           gl.uniform2fv(loc.reach, shadows.reach()); gl.uniform1f(loc.strength, cast);
+          glApplyWeather(gl, loc.uFogColor, loc.uWeather, map, light, 1);
+          var allowMotion = !(typeof reduceMotion !== 'undefined' && reduceMotion) && !(typeof renderBudget !== 'undefined' && renderBudget.slow);
+          var wVec = allowMotion && light.wind ? light.wind : null;
+          if (wVec && (wVec[0] || wVec[1])) {
+            var wSpeed = Math.hypot(wVec[0], wVec[1]), sway = Math.min(0.32, wSpeed * 0.035) / (wSpeed || 1);
+            windBuf[0] = wVec[0] * sway; windBuf[1] = wVec[1] * sway;
+            windBuf[2] = typeof weatherParticles !== 'undefined' && weatherParticles.active() ? now * 0.0018 : 0;
+          } else { windBuf[0] = windBuf[1] = windBuf[2] = 0; }
+          gl.uniform3fv(loc.uWind, windBuf);
           for (i = 0; i < attribs.length; i++) gl.enableVertexAttribArray(attribs[i]);
           instanced.divisor(loc.place, 1); instanced.divisor(loc.turnSeed, 1);
           for (i = 0; i < groups.length; i++) {
@@ -17475,33 +18094,35 @@
           instanced = glInstancing(gl);
           program = glProgram(gl, [
             'attribute vec3 pos, nrm, col; attribute float role; attribute vec3 place; attribute vec4 turn;',
-            'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, sunColor, ambient; uniform float lamp;',
-            'varying mediump vec3 tint, pane;',
+            'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, sunColor, ambient; uniform float lamp; uniform vec4 uWeather;',
+            'varying mediump vec3 tint; varying mediump vec4 pane;',
             'void main(){',
             // turn: the outward normal (east/south plane) and the width and height scales. +X runs to the right of someone facing the front.
             '  vec2 n = turn.xy, r = vec2(n.y, -n.x);',
             '  vec3 world = vec3(place.xy + r * (pos.x * turn.z) + n * pos.z, place.z + pos.y * turn.w);',
             '  gl_Position = anchor + offsets * vec4(world, 0.0);',
-            '  vec3 facing = vec3(r * (nrm.x / turn.z) + n * nrm.z, nrm.y / turn.w);',
-            '  vec3 lit = col * (ambient + sunColor * max(dot(normalize(facing), sunDir), 0.0));',
+            '  vec3 facing = normalize(vec3(r * (nrm.x / turn.z) + n * nrm.z, nrm.y / turn.w));',
+            '  float wrap = uWeather.x, diff = max((dot(facing, sunDir) + wrap) / (1.0 + wrap), 0.0);',
+            '  vec3 lit = col * (ambient + sunColor * diff) * (1.0 - 0.06 * uWeather.z);',
             '  float glass = step(0.5, role) * step(role, 1.5), sign = step(1.5, role);',
-            '  pane = vec3(pos.xy * turn.zw, glass);',
+            '  pane = vec4(pos.xy * turn.zw, glass * (1.0 + uWeather.z), clamp(1.0 - exp(-max(gl_Position.w, 0.0) * uWeather.y), 0.0, 0.82));',
             '  tint = lit * (1.0 - 0.35 * lamp * glass) + lamp * (glass * vec3(0.95, 0.76, 0.46) * 0.8 + sign * col * 0.95); }'
           ].join('\n'), [
-            'precision mediump float; varying mediump vec3 tint, pane;',
+            'precision mediump float; uniform vec3 uFogColor; varying mediump vec3 tint; varying mediump vec4 pane;',
             'void main(){',
             '  vec3 c=tint;',
-            // Light from the sky above the street, with a darker interior below.
+            // Light from the sky above the street, with a darker interior below; wet weather adds a soft damp sky sheen.
             '  if(pane.z>.5){',
+            '    float wet=max(pane.z-1.,0.);',
             '    float sky=smoothstep(1.35,1.52,pane.y+.065*pane.x);',
             '    float high=smoothstep(0.,2.85,pane.y);',
             '    c*=.77+.22*high+.16*sky;',
-            '    c+=vec3(.035,.045,.053)*sky;',
+            '    c+=vec3(.035,.045,.053)*sky+uFogColor*(.07*wet*high);',
             '  }',
-            '  gl_FragColor=vec4(c,1.);',
+            '  gl_FragColor=vec4(mix(c,uFogColor,pane.w),1.);',
             '}'
           ].join('\n'));
-          ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'lamp'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
+          ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'lamp', 'uFogColor', 'uWeather'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
           ['pos', 'nrm', 'col', 'role', 'place', 'turn'].forEach(function (k) { loc[k] = gl.getAttribLocation(program, k); });
           attribs = [loc.pos, loc.nrm, loc.col, loc.role, loc.place, loc.turn];
           rowBuffer = gl.createBuffer();
@@ -17556,6 +18177,7 @@
           gl.uniformMatrix4fv(loc.offsets, false, glOffsets(matrix, origin.unit, offsetsBuf));
           var light = daylight.lighting();
           gl.uniform3fv(loc.sunDir, light.dir); gl.uniform3fv(loc.sunColor, light.color); gl.uniform3fv(loc.ambient, light.ambient); gl.uniform1f(loc.lamp, light.lamp);
+          glApplyWeather(gl, loc.uFogColor, loc.uWeather, map, light, 1);
           var i;
           for (i = 0; i < attribs.length; i++) gl.enableVertexAttribArray(attribs[i]);
           instanced.divisor(loc.place, 1); instanced.divisor(loc.turn, 1);
@@ -17692,7 +18314,7 @@
         program = glProgram(gl, [
           'attribute vec3 pos, normal; attribute float tone; uniform mat4 matrix;',
           'attribute vec4 anchor, endHeadings, color; attribute vec2 heading; attribute float scale;',
-          'uniform vec3 sunDir, sunColor, ambient; uniform float lamp, shadow; uniform vec2 reach; varying vec3 light, glow; varying float onGround; varying vec4 paint;',
+          'uniform vec3 sunDir, sunColor, ambient; uniform float lamp, shadow; uniform vec2 reach; uniform vec4 uWeather; varying vec3 light, glow; varying vec2 vState; varying vec4 paint;',
           'vec3 orient(vec3 p, vec2 heading){ return vec3(dot(p.xz,heading),dot(p.xz,vec2(heading.y,-heading.x)),p.y); }',
           'void main(){',
           '  float pivot = sign(pos.z)*' + vehicleModelPivotUnits + ';',
@@ -17701,17 +18323,20 @@
           '  vec3 hinge = vec3(0.0,0.0,pivot);',
           '  vec3 world = orient(hinge,heading)+orient(pos-hinge,axis);',
           // Shadow pass: flatten the model onto the ground along the light.
-          '  onGround = shadow; if (shadow > 0.5) { world.xy -= reach*world.z; world.z = 0.0; }',
+          '  float onGround = shadow; if (shadow > 0.5) { world.xy -= reach*world.z; world.z = 0.0; }',
           '  gl_Position=anchor+matrix*vec4(world*scale,0.0);',
           '  paint = color;',
           '  vec3 facing = orient(normal,axis);',
-          '  light = tone*(ambient+sunColor*max(dot(facing,sunDir),0.0));',
-          // After dark: lit cabin windows (the mesh's mid-grey glass), white headlights and red tail lights.
+          '  float wrap = uWeather.x, diff = max((dot(facing,sunDir)+wrap)/(1.0+wrap),0.0);',
+          '  light = tone*(ambient+sunColor*diff);',
+          // After dark or in rain/fog: lit cabin windows, white headlights, red tail lights and a soft wet roof sheen.
           '  float glass = 1.0-step(0.03,abs(tone-0.455)), side = 1.0-step(0.6,abs(normal.y));',
           '  float lamps = step(0.3,pos.y)*step(pos.y,1.15)*step(0.45,abs(pos.x))*step(0.5,tone);',
-          '  glow = lamp*(glass*side*vec3(0.95,0.78,0.5)*0.8 + lamps*(step(0.6,normal.z)*vec3(1.0,0.95,0.8)*1.2 + step(normal.z,-0.6)*vec3(1.0,0.1,0.08)*0.9)); }'
-        ].join('\n'), 'precision mediump float; uniform float strength; varying vec4 paint; varying vec3 light, glow; varying float onGround; void main(){ gl_FragColor=onGround>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4((paint.rgb*light+glow)*paint.a,paint.a); }');
-        ['matrix','sunDir','sunColor','ambient','lamp','shadow','reach','strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program,k); });
+          '  float wetSheen = smoothstep(0.65,0.95,facing.z)*uWeather.z*0.07;',
+          '  vState = vec2(onGround, clamp(1.0-exp(-max(gl_Position.w,0.0)*uWeather.y),0.0,0.72));',
+          '  glow = vec3(wetSheen) + lamp*(glass*side*vec3(0.95,0.78,0.5)*0.8 + lamps*(step(0.6,normal.z)*vec3(1.0,0.95,0.8)*1.2 + step(normal.z,-0.6)*vec3(1.0,0.1,0.08)*0.9)); }'
+        ].join('\n'), 'precision mediump float; uniform float strength; uniform vec3 uFogColor; varying vec4 paint; varying vec3 light, glow; varying vec2 vState; void main(){ gl_FragColor=vState.x>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4(mix(paint.rgb*light+glow,uFogColor,vState.y)*paint.a,paint.a); }');
+        ['matrix','sunDir','sunColor','ambient','lamp','shadow','reach','strength','uFogColor','uWeather'].forEach(function (k) { loc[k] = gl.getUniformLocation(program,k); });
         ['pos','normal','tone'].concat(VEHICLE_INSTANCE.map(function (a) { return a[0]; })).forEach(function (k) { loc[k] = gl.getAttribLocation(program,k); });
         rows = gl.createBuffer(); rowsCapacity = 0;
         webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
@@ -17768,6 +18393,8 @@
         gl.uniformMatrix4fv(loc.matrix,false,matrix);
         var daylit = daylight.lighting();
         gl.uniform3fv(loc.sunDir,daylit.dir); gl.uniform3fv(loc.sunColor,daylit.color); gl.uniform3fv(loc.ambient,daylit.ambient); gl.uniform1f(loc.lamp,daylit.lamp); gl.uniform2fv(loc.reach,shadows.reach());
+        // Half-strength aerial mist so transit vehicles always stay readable ahead of buildings.
+        glApplyWeather(gl,loc.uFogColor,loc.uWeather,map,daylit,0.45);
         gl.uniform1f(loc.shadow,0);
         gl.enableVertexAttribArray(loc.tone); gl.enableVertexAttribArray(loc.pos); gl.enableVertexAttribArray(loc.normal);
         for (i = 0; i < VEHICLE_INSTANCE.length; i++) { gl.enableVertexAttribArray(instanceLocs[i]); instanced.divisor(instanceLocs[i],1); }
@@ -18118,6 +18745,218 @@
 
   }
 
+  // Single-draw-call soft precipitation (rain streaks and snowflakes) for the 3D view.
+  // Placed below `v3-stops` and `.v3-vehicle-numbers` so transit stop icons, vehicle badges and popups
+  // always sit crisp and unobstructed on top. Sleeping at 0 draw calls and 0 repaints when dry or under
+  // `prefers-reduced-motion: reduce`.
+  var weatherParticles = (function () {
+    var MAX_DESKTOP = 360, MAX_MOBILE = 180;
+    var VERTEX = [
+      'attribute vec2 aQuad;',
+      'attribute vec4 aSeed;',   // x0, y0, depthLayer (0 far .. 1 near), phase
+      'uniform vec4 uView;',     // width, height, timeSec, slant
+      'uniform vec4 uMode;',     // rain, flurry, camShiftX, camShiftY
+      'void main(){',
+      '  bool isSnow = uMode.y > uMode.x;',
+      '  float intensity = isSnow ? uMode.y : uMode.x;',
+      '  float depth = aSeed.z, phase = aSeed.w;',
+      '  float t = uView.z, slant = uView.w;',
+      '  float speed = isSnow ? (0.13 + 0.19 * depth) * (0.75 + 0.35 * intensity) : (0.95 + 0.85 * depth) * (0.8 + 0.35 * intensity);',
+      '  float parallax = 0.35 + 0.9 * depth;',
+      '  float fall = fract(aSeed.y + t * speed + uMode.w * parallax * 0.25);',
+      '  float flutter = isSnow ? sin(t * (1.1 + phase * 1.4) + phase * 6.2832) * (0.018 + 0.016 * depth) : 0.0;',
+      '  float x = fract(aSeed.x + fall * slant * (isSnow ? 0.55 : 0.85) + flutter + uMode.z * parallax);',
+      '  float y = 1.0 - fall;',
+      '  vec2 center = vec2(x * 2.0 - 1.0, y * 2.0 - 1.0);',
+      '  vec2 pxSize;',
+      '  vec2 offset;',
+      '  if (isSnow) {',
+      '    float r = (2.4 + 4.4 * depth) * (0.85 + 0.25 * intensity);',
+      '    pxSize = vec2(r, r);',
+      '    offset = aQuad * pxSize;',
+      '  } else {',
+      '    float w = 1.05 + 1.1 * depth;',
+      '    float len = (15.0 + 24.0 * depth) * (0.75 + 0.4 * intensity);',
+      '    vec2 dir = normalize(vec2(slant * 0.7, -1.0));',
+      '    vec2 perp = vec2(-dir.y, dir.x);',
+      '    offset = perp * (aQuad.x * w) + dir * (aQuad.y * len);',
+      '  }',
+      '  vec2 ndc = center + offset * 2.0 / max(uView.xy, vec2(1.0));',
+      '  gl_Position = vec4(ndc, 0.0, 1.0);',
+      '  vUv = aQuad;',
+      '  vAlpha = (isSnow ? (0.24 + 0.22 * (1.0 - depth * 0.35)) : (0.10 + 0.11 * (1.0 - depth * 0.45)))',
+      '    * clamp(intensity * 1.15, 0.25, 1.0)',
+      '    * smoothstep(0.0, 0.12, fall) * smoothstep(1.0, 0.86, fall);',
+      '  vSnow = isSnow ? 1.0 : 0.0;',
+      '}'
+    ];
+    // Add varyings at top of VERTEX cleanly:
+    var VERTEX_SRC = 'varying vec2 vUv; varying float vAlpha, vSnow;\n' + VERTEX.join('\n');
+    var FRAGMENT_SRC = [
+      'precision mediump float;',
+      'uniform vec3 uTint;',
+      'varying vec2 vUv; varying float vAlpha, vSnow;',
+      'void main(){',
+      '  float mask;',
+      '  if (vSnow > 0.5) {',
+      '    float d = length(vUv);',
+      '    mask = smoothstep(1.0, 0.08, d);',
+      '    mask *= mask;',
+      '  } else {',
+      '    float across = smoothstep(1.0, 0.12, abs(vUv.x));',
+      '    float along = smoothstep(1.0, 0.0, abs(vUv.y));',
+      '    mask = across * along;',
+      '  }',
+      '  float a = mask * vAlpha;',
+      '  gl_FragColor = vec4(uTint * a, a);',
+      '}'
+    ].join('\n');
+
+    function buildSeeds(n) {
+      var data = new Float32Array(n * 4), seed = 1337;
+      function next() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+      for (var i = 0; i < n; i++) {
+        var o = i * 4;
+        data[o] = next();
+        data[o + 1] = next();
+        data[o + 2] = Math.pow(next(), 1.25);   // slightly more mid/far particles than huge foreground ones
+        data[o + 3] = next();
+      }
+      return data;
+    }
+
+    function buildQuad() {
+      return new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]);
+    }
+
+    var isDrawing = false;
+    function reduced() {
+      return typeof reduceMotion !== 'undefined' ? !!reduceMotion
+        : !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+    function active() {
+      if (typeof weather === 'undefined' || !weather.enabled() || reduced()) return false;
+      var s = weather.state();
+      return (s.rain || 0) >= 0.02 || (s.flurry || 0) >= 0.02;
+    }
+
+    function layer(options) {
+      var map = null, program = null, quadBuf = null, seedBuf = null, instanced = null, loc = {}, ready = false;
+      var viewBuf = new Float32Array(4), modeBuf = new Float32Array(4), tintBuf = new Float32Array(3);
+      var slowTimer = 0, startedAt = 0;
+
+      function scheduleNext() {
+        if (!map || (typeof document !== 'undefined' && document.hidden)) return;
+        if (typeof renderBudget !== 'undefined' && renderBudget.slow) {
+          if (!slowTimer) slowTimer = setTimeout(function () { slowTimer = 0; if (map) map.triggerRepaint(); }, 33);
+        } else {
+          map.triggerRepaint();
+        }
+      }
+
+      return {
+        id: (options && options.id) || 'v3-weather',
+        type: 'custom',
+        renderingMode: '2d',
+        onAdd: function (owner, gl) {
+          map = owner;
+          startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          try { instanced = glInstancing(gl); } catch (e) { ready = false; return; }
+          program = glProgram(gl, VERTEX_SRC, FRAGMENT_SRC, ['aQuad', 'aSeed']);
+          ['uView', 'uMode', 'uTint'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
+          loc.aQuad = gl.getAttribLocation(program, 'aQuad');
+          loc.aSeed = gl.getAttribLocation(program, 'aSeed');
+          quadBuf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, buildQuad(), gl.STATIC_DRAW);
+          seedBuf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, seedBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, buildSeeds(MAX_DESKTOP), gl.STATIC_DRAW);
+          ready = true;
+        },
+        render: function (gl) {
+          isDrawing = false;
+          if (!ready || !active()) return;
+          var w = weather.state(), rain = w.rain || 0, flurry = w.flurry || 0;
+          var light = daylight.lighting();
+          var canvas = map.getCanvas();
+          var cw = canvas.clientWidth || 800, ch = canvas.clientHeight || 600;
+          var now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;
+          var bearing = (map.getBearing ? map.getBearing() : 0) * Math.PI / 180;
+          var wx = w.wind ? w.wind[0] : 0, wy = w.wind ? w.wind[1] : 0;
+          var screenWind = wx * Math.cos(bearing) - wy * Math.sin(bearing);
+          var slant = Math.max(-0.44, Math.min(0.44, screenWind * 0.055));
+
+          var c = (map.transform && map.transform.center) || (map.getCenter && map.getCenter()) || { lng: 23.3219, lat: 42.6977 };
+          var panE = (c.lng - 23.3219) * 180, panN = (c.lat - 42.6977) * 240;
+          var shiftX = panE * Math.cos(bearing) - panN * Math.sin(bearing) + bearing * 0.22;
+          var shiftY = (map.getPitch ? map.getPitch() : 60) * 0.008;
+
+          viewBuf[0] = cw; viewBuf[1] = ch; viewBuf[2] = now * 0.001; viewBuf[3] = slant;
+          modeBuf[0] = rain; modeBuf[1] = flurry; modeBuf[2] = shiftX; modeBuf[3] = shiftY;
+
+          // Tint precipitation by the current sky/ambient light so night rain/snow stays subtle, never glaring white.
+          var amb = light.ambient || [0.74, 0.75, 0.78], fog = light.fogColor || [0.85, 0.87, 0.9];
+          var lampLift = (light.lamp || 0) * 0.12;
+          var isSnow = flurry > rain;
+          for (var i = 0; i < 3; i++) {
+            var base = isSnow ? (0.45 * amb[i] + 0.55 * Math.min(1, fog[i] * 1.12)) : (0.5 * amb[i] + 0.5 * fog[i]);
+            tintBuf[i] = Math.min(1, Math.max(0.14, base + lampLift * (i === 0 ? 1.05 : i === 1 ? 0.95 : 0.85)));
+          }
+
+          var mobileOrSlow = (typeof IS_IOS !== 'undefined' && IS_IOS) || (typeof renderBudget !== 'undefined' && renderBudget.slow);
+          var cap = mobileOrSlow ? MAX_MOBILE : MAX_DESKTOP;
+          var intensity = Math.max(rain, flurry);
+          var count = Math.max(24, Math.min(cap, Math.round(cap * (0.3 + 0.7 * intensity))));
+
+          gl.useProgram(program);
+          gl.disable(gl.CULL_FACE);
+          gl.disable(gl.DEPTH_TEST);
+          gl.depthMask(false);
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+          gl.uniform4fv(loc.uView, viewBuf);
+          gl.uniform4fv(loc.uMode, modeBuf);
+          gl.uniform3fv(loc.uTint, tintBuf);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+          gl.enableVertexAttribArray(loc.aQuad);
+          gl.vertexAttribPointer(loc.aQuad, 2, gl.FLOAT, false, 8, 0);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, seedBuf);
+          gl.enableVertexAttribArray(loc.aSeed);
+          gl.vertexAttribPointer(loc.aSeed, 4, gl.FLOAT, false, 16, 0);
+          instanced.divisor(loc.aSeed, 1);
+
+          instanced.draw(6, count);
+          isDrawing = true;
+
+          instanced.divisor(loc.aSeed, 0);
+          gl.disableVertexAttribArray(loc.aSeed);
+          gl.disableVertexAttribArray(loc.aQuad);
+          gl.depthMask(true);
+          gl.enable(gl.DEPTH_TEST);
+
+          scheduleNext();
+        },
+        onRemove: function (_, gl) {
+          isDrawing = false;
+          if (slowTimer) { clearTimeout(slowTimer); slowTimer = 0; }
+          if (quadBuf) gl.deleteBuffer(quadBuf);
+          if (seedBuf) gl.deleteBuffer(seedBuf);
+          if (program) gl.deleteProgram(program);
+          map = null; ready = false;
+        }
+      };
+    }
+
+    return {
+      layer: layer,
+      active: active,
+      drawing: function () { return isDrawing; }
+    };
+  })();
   // The 3D map's half of the day and night cycle: sky, map light, the basemap's night colours and
   // the sun, moon and stars drawn over the sky. The numbers come from `daylight` (shared/map);
   // the custom building and vehicle layers read the same state in their own shaders.
@@ -18222,55 +19061,85 @@
       if (!overlay || !map) return;
       var box = map.getContainer(), w = box.clientWidth, h = box.clientHeight;
       ctx.clearRect(0, 0, w, h);
-      if (!daylight.enabled()) return;
-      var s = daylight.state(), pitch = map.getPitch() * RAD, bearing = map.getBearing() * RAD;
+      var dayOn = daylight.enabled(), weatherOn = typeof weather !== 'undefined' && weather.enabled();
+      if (!dayOn && !weatherOn) return;
+      var s = daylight.state(), l = s.lighting, cloud = l.cloud || 0, haze = l.haze || 0;
+      var pitch = map.getPitch() * RAD, bearing = map.getBearing() * RAD;
+      if (pitch < 8 * RAD) return;   // looking down at the map: no sky in view
       var basis = {
         forward: [Math.sin(bearing) * Math.sin(pitch), Math.cos(bearing) * Math.sin(pitch), -Math.cos(pitch)],
         right: [Math.cos(bearing), -Math.sin(bearing), 0],
         up: [Math.sin(bearing) * Math.cos(pitch), Math.cos(bearing) * Math.cos(pitch), Math.sin(pitch)]
       };
-      if (pitch < 8 * RAD) return;   // looking down at the map: no sky in view
-      var dark = s.night * s.night, i, p;
-      if (dark > 0.02) {
-        var turn = (daylight.now() / 86164091) * 360;   // the sky turns once a sidereal day
-        ctx.fillStyle = '#fff';
-        for (i = 0; i < stars.length; i++) {
-          p = project(basis, stars[i].alt, stars[i].az + turn, w, h);
-          if (!p || p.y < -2 || p.y > h || p.x < -2 || p.x > w) continue;
-          ctx.globalAlpha = dark * stars[i].a;
-          ctx.beginPath(); ctx.arc(p.x, p.y, stars[i].r, 0, 6.2832); ctx.fill();
+      if (dayOn) {
+        var starVis = (1 - cloud * 0.95) * (1 - haze * 0.88);
+        var dark = s.night * s.night * starVis, i, p;
+        if (dark > 0.02) {
+          var turn = (daylight.now() / 86164091) * 360;   // the sky turns once a sidereal day
+          ctx.fillStyle = '#fff';
+          for (i = 0; i < stars.length; i++) {
+            p = project(basis, stars[i].alt, stars[i].az + turn, w, h);
+            if (!p || p.y < -2 || p.y > h || p.x < -2 || p.x > w) continue;
+            ctx.globalAlpha = dark * stars[i].a;
+            ctx.beginPath(); ctx.arc(p.x, p.y, stars[i].r, 0, 6.2832); ctx.fill();
+          }
+        }
+        var sun = s.sunAlt > -3 && project(basis, s.sunAlt, s.sunAz, w, h);
+        if (sun && sun.y > -80 && sun.y < h + 80) {
+          var warm = 1 - Math.min(1, Math.max(0, s.sunAlt / 25)), fade = Math.min(1, (s.sunAlt + 3) / 3);
+          var spread = 90 + 68 * Math.max(cloud, haze * 0.8);
+          var glowAlpha = 0.6 * fade * (1 - 0.55 * cloud) * (1 - 0.5 * haze);
+          if (glowAlpha > 0.01) {
+            var glow = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, spread);
+            glow.addColorStop(0, 'rgba(255,' + Math.round(235 - 90 * warm) + ',' + Math.round(190 - 120 * warm) + ',' + glowAlpha + ')');
+            glow.addColorStop(1, 'rgba(255,200,140,0)');
+            ctx.globalAlpha = 1; ctx.fillStyle = glow; ctx.fillRect(sun.x - spread, sun.y - spread, spread * 2, spread * 2);
+          }
+          var discAlpha = fade * (1 - 0.88 * cloud) * (1 - 0.85 * haze);
+          if (discAlpha > 0.015) {
+            ctx.globalAlpha = discAlpha; ctx.fillStyle = 'rgb(255,' + Math.round(246 - 70 * warm) + ',' + Math.round(220 - 110 * warm) + ')';
+            ctx.beginPath(); ctx.arc(sun.x, sun.y, 13, 0, 6.2832); ctx.fill();
+          }
+        }
+        var moon = s.moonAlt > -1 && project(basis, s.moonAlt, s.moonAz, w, h);
+        var moonVis = (1 - 0.84 * cloud) * (1 - 0.82 * haze);
+        if (moon && moonVis > 0.02 && moon.y > -50 && moon.y < h + 50) {
+          var sd = [Math.sin(s.sunAz * RAD) * Math.cos(s.sunAlt * RAD), Math.cos(s.sunAz * RAD) * Math.cos(s.sunAlt * RAD), Math.sin(s.sunAlt * RAD)];
+          var towardX = sd[0] * basis.right[0] + sd[1] * basis.right[1] - moon.sx;
+          var towardY = sd[0] * basis.up[0] + sd[1] * basis.up[1] + sd[2] * basis.up[2] - moon.sy;
+          var r = 12, k = s.moonFraction, rx = Math.abs(2 * k - 1) * r, hr = r * (4 + 2.5 * cloud);
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, (s.moonAlt + 1) / 3) * (0.3 + 0.7 * s.night) * moonVis;
+          ctx.translate(moon.x, moon.y);
+          var halo = ctx.createRadialGradient(0, 0, r, 0, 0, hr);
+          halo.addColorStop(0, 'rgba(210,220,255,' + (0.25 * k) + ')'); halo.addColorStop(1, 'rgba(210,220,255,0)');
+          ctx.fillStyle = halo; ctx.fillRect(-hr, -hr, hr * 2, hr * 2);
+          ctx.rotate(Math.atan2(-towardY, towardX));   // the lit side faces the sun
+          ctx.fillStyle = 'rgba(44,54,80,0.9)'; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.2832); ctx.fill();
+          ctx.fillStyle = '#f3f1e6'; ctx.beginPath();
+          ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+          if (k > 0.5) ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, Math.PI * 1.5, false);
+          else ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, -Math.PI / 2, true);
+          ctx.fill();
+          ctx.restore();
         }
       }
-      var sun = s.sunAlt > -3 && project(basis, s.sunAlt, s.sunAz, w, h);
-      if (sun && sun.y > -60 && sun.y < h + 60) {
-        var warm = 1 - Math.min(1, Math.max(0, s.sunAlt / 25)), fade = Math.min(1, (s.sunAlt + 3) / 3);
-        var glow = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, 90);
-        glow.addColorStop(0, 'rgba(255,' + Math.round(235 - 90 * warm) + ',' + Math.round(190 - 120 * warm) + ',' + (0.6 * fade) + ')');
-        glow.addColorStop(1, 'rgba(255,200,140,0)');
-        ctx.globalAlpha = 1; ctx.fillStyle = glow; ctx.fillRect(sun.x - 90, sun.y - 90, 180, 180);
-        ctx.globalAlpha = fade; ctx.fillStyle = 'rgb(255,' + Math.round(246 - 70 * warm) + ',' + Math.round(220 - 110 * warm) + ')';
-        ctx.beginPath(); ctx.arc(sun.x, sun.y, 13, 0, 6.2832); ctx.fill();
-      }
-      var moon = s.moonAlt > -1 && project(basis, s.moonAlt, s.moonAz, w, h);
-      if (moon && moon.y > -40 && moon.y < h + 40) {
-        var sd = [Math.sin(s.sunAz * RAD) * Math.cos(s.sunAlt * RAD), Math.cos(s.sunAz * RAD) * Math.cos(s.sunAlt * RAD), Math.sin(s.sunAlt * RAD)];
-        var towardX = sd[0] * basis.right[0] + sd[1] * basis.right[1] - moon.sx;
-        var towardY = sd[0] * basis.up[0] + sd[1] * basis.up[1] + sd[2] * basis.up[2] - moon.sy;
-        var r = 12, k = s.moonFraction, rx = Math.abs(2 * k - 1) * r;
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, (s.moonAlt + 1) / 3) * (0.3 + 0.7 * s.night);
-        ctx.translate(moon.x, moon.y);
-        var halo = ctx.createRadialGradient(0, 0, r, 0, 0, r * 4);
-        halo.addColorStop(0, 'rgba(210,220,255,' + (0.25 * k) + ')'); halo.addColorStop(1, 'rgba(210,220,255,0)');
-        ctx.fillStyle = halo; ctx.fillRect(-r * 4, -r * 4, r * 8, r * 8);
-        ctx.rotate(Math.atan2(-towardY, towardX));   // the lit side faces the sun
-        ctx.fillStyle = 'rgba(44,54,80,0.9)'; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.2832); ctx.fill();
-        ctx.fillStyle = '#f3f1e6'; ctx.beginPath();
-        ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
-        if (k > 0.5) ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, Math.PI * 1.5, false);
-        else ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, -Math.PI / 2, true);
-        ctx.fill();
-        ctx.restore();
+      // Soft cloud and mist veil over the upper sky band when clouds or fog gather.
+      var veil = Math.max(cloud - 0.22, haze * 0.75);
+      if (veil > 0.02) {
+        var horizonY = h / 2 + Math.tan((90 - map.getPitch()) * RAD) / TAN_HALF_FOV * (h / 2);
+        var band = Math.min(h * 0.72, Math.max(90, horizonY + 40));
+        var fc = l.fogColor || [0.85, 0.87, 0.9];
+        var cr = Math.round(Math.min(1, fc[0] * 0.96) * 255);
+        var cg = Math.round(Math.min(1, fc[1] * 0.97) * 255);
+        var cb = Math.round(Math.min(1, fc[2] * 0.99) * 255);
+        var skyVeil = ctx.createLinearGradient(0, 0, 0, band);
+        skyVeil.addColorStop(0, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (0.34 * Math.min(1, veil)).toFixed(3) + ')');
+        skyVeil.addColorStop(0.55, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (0.18 * Math.min(1, veil)).toFixed(3) + ')');
+        skyVeil.addColorStop(1, 'rgba(' + cr + ',' + cg + ',' + cb + ',0)');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = skyVeil;
+        ctx.fillRect(0, 0, w, band);
       }
       ctx.globalAlpha = 1;
     }
@@ -18300,7 +19169,7 @@
         map.on('move', draw); map.on('resize', resize);
         unsubscribe = daylight.subscribe(apply);
         resize();
-        if (daylight.enabled()) apply(daylight.state());
+        if (daylight.enabled() || (typeof weather !== 'undefined' && weather.enabled())) apply(daylight.state());
       },
       detach: function () {
         if (unsubscribe) unsubscribe();
@@ -18344,6 +19213,7 @@
     var textureBox = document.getElementById('v3Textures');
     var houseBox = document.getElementById('v3HouseDesigns');
     var dayBox = document.getElementById('v3Daylight');
+    var weatherBox = document.getElementById('v3Weather');
     // The controls guide (release 109): shown the first time 3D opens on this device (saved as sofia_3d_help_seen) and
     // from the menu's "How to move around in 3D". It shows the hint for this device only: the gestures on a touch
     // screen, Ctrl + arrows with a mouse. Okay, Escape and a tap outside it all close it.
@@ -18493,6 +19363,8 @@
       document.getElementById('v3ShopRow').hidden = !window.DecompressionStream;
       document.getElementById('v3RoadRow').hidden = !show || !roadStore.available();
       document.getElementById('v3DayRow').hidden = !show;
+      document.getElementById('v3WeatherRow').hidden = !show;
+      document.getElementById('v3HudRow').hidden = !show;
       document.getElementById('v3HelpBtn').hidden = !show;
       showBuildLevel();
       var m = memo(), bx = document.getElementById('v3Box');
@@ -18796,6 +19668,8 @@
       try { m3.addLayer(debug3d.tag(shops.layer({ id: 'v3-shops', budget: IS_IOS ? 90000 : 180000 }), debug3d.P.SHOPS), m3.getLayer('v3-trees') ? 'v3-trees' : sym); } catch (e) { console.warn('3D shop fronts failed:', e); }
       // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
       try { m3.addLayer(debug3d.tag(vehicleModelLayer(function () { return drawn; }), debug3d.P.VEHICLES)); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
+      // Soft rain and snow sit right below the transit stop icons and line-number badges so stops and vehicles stay readable.
+      try { m3.addLayer(debug3d.tag(weatherParticles.layer({ id: 'v3-weather' }), debug3d.P.WEATHER)); } catch (e) { console.warn('3D weather particles failed:', e); }
       // v103: all stops (from street level, as in 2D; a searched line's stops at any zoom, in its colour).
       // Above the vehicle models and trees, so a bus or tram standing at a stop never hides its icon.
       m3.addSource('v3-stops', { type: 'geojson', data: EMPTY });
@@ -20085,6 +20959,7 @@
           rows.push(['Vehicles drawn', fmtN(vehN) + ' near + ' + fmtN(farN) + ' far · layer update ' + med.toFixed(2) + ' ms median, ' + worst.toFixed(1) + ' ms worst (' + VIEW3D_VEH_HZ + '×/s)']);
         }
         rows.push(['Terrain', terrainOn ? 'on (Mapterhorn)' : 'off']);   // v103
+        rows.push(['Weather', !weather.enabled() ? 'off' : weather.summary() + (weather.previewing() ? ' (preview: ' + weather.previewing() + ')' : '')]);
         if (roads) {
           var rc = roads.counters, gov = roadStore.governor.step();
           rows.push(['3D roads', !roadBox.checked ? 'off' : roadStore.ready.length + ' tiles · ' + (roadStore.usedBytes() / 1048576).toFixed(1) + ' MB · last frame ' +
@@ -20192,8 +21067,61 @@
     shadowRow.hidden = !dayBox.checked;
     var timeParam = /[?&]daytime=(\d{1,2}):(\d{2})/.exec(location.search);
     if (timeParam) daylight.preview(+timeParam[1] * 60 + +timeParam[2]);   // test aid: pin Sofia's clock
-    daylight.subscribe(function () { if (m3) m3.triggerRepaint(); });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) daylight.refresh(); });
+    daylight.subscribe(function () {
+      var on = daylight.enabled();
+      if (dayBox.checked !== on) dayBox.checked = on;
+      shadowRow.hidden = !on;
+      if (m3) m3.triggerRepaint();
+    });
+
+    // Live weather: atmosphere, wet streets, snow dusting and soft precipitation (shared/map/weather.js).
+    var weatherStatus = document.getElementById('v3WeatherStatus');
+    var weatherModeRow = document.getElementById('v3WeatherModeRow');
+    var weatherMode = document.getElementById('v3WeatherMode');
+    function syncWeatherStatus() {
+      var on = weather.enabled();
+      weatherStatus.hidden = !on;
+      weatherModeRow.hidden = !on;
+      if (on) {
+        setText(weatherStatus, weather.summary());
+        weatherMode.value = weather.previewing() || 'live';
+      }
+    }
+    bindSwitch(weatherBox, 'sofia_3d_weather', false, function (on) {
+      if (!on && weather.previewing()) weather.preview(null);
+      weather.setEnabled(on);
+      syncWeatherStatus();
+      if (m3) m3.triggerRepaint();
+    });
+    weatherMode.onchange = function () {
+      var v = weatherMode.value;
+      if (v === 'live') weather.preview(null);
+      else weather.preview(v);
+      if (!weather.enabled()) weather.setEnabled(true);
+      syncWeatherStatus();
+      if (m3) m3.triggerRepaint();
+    };
+    weather.setEnabled(weatherBox.checked);
+    var weatherParam = /[?&]weather=(clear|partly|overcast|fog|drizzle|rain|storm|snow)(?:&|#|$)/i.exec(location.search);
+    if (weatherParam) {
+      weather.preview(weatherParam[1].toLowerCase());
+      weather.setEnabled(true);
+      weatherBox.checked = true;
+    }
+    syncWeatherStatus();
+    weather.subscribe(function () {
+      if (weatherBox.checked !== weather.enabled()) weatherBox.checked = weather.enabled();
+      syncWeatherStatus();
+      if (m3) m3.triggerRepaint();
+    });
+    // 3D debug window switch (syncs with Shift+D / ?debug3d=1)
+    var hudBox = document.getElementById('v3DebugHud');
+    hudBox.checked = debug3d.wanted();
+    hudBox.onchange = function () { debug3d.setOpen(this.checked); };
+    debug3d.onChange(function (on) { hudBox.checked = on; });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) { daylight.refresh(); weather.refresh(); }
+    });
 
     view3d.open = open;
     view3d.close = close;

@@ -46,3 +46,30 @@
   function mercatorY(lat) {
     return (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))) / 360;
   }
+
+  // Shared weather uniform uploader (zero allocations per frame):
+  // uFogColor = vec3(r, g, b), uWeather = vec4(wrap, fogScalePerClipW, wet, snow).
+  // Clip-space gl_Position.w is camera depth in MapLibre world pixels; dividing fogDensity (1/m)
+  // by worldPixelsPerMetre converts exp(-w * uWeather.y) directly to exp(-depthMetres * fogDensity).
+  var glFogBuf = new Float32Array(3), glWeatherBuf = new Float32Array(4);
+  function glWorldPxPerMetre(map) {
+    if (!map || typeof map.getZoom !== 'function') return 1;
+    var c = (map.transform && map.transform.center) || (map.getCenter && map.getCenter());
+    var lat = c && Number.isFinite(c.lat) ? c.lat : 42.6977;
+    var unit = 1 / (2 * Math.PI * MERCATOR_EARTH_RADIUS_M * Math.cos(lat * Math.PI / 180));
+    return Math.max(1e-6, 512 * Math.pow(2, map.getZoom()) * unit);
+  }
+  function glApplyWeather(gl, locFog, locWeather, map, light, fogMult) {
+    var fc = light && light.fogColor;
+    glFogBuf[0] = fc ? fc[0] : 0.965;
+    glFogBuf[1] = fc ? fc[1] : 0.953;
+    glFogBuf[2] = fc ? fc[2] : 0.933;
+    var density = ((light && light.fogDensity) || 0) * (fogMult === undefined ? 1 : fogMult);
+    glWeatherBuf[0] = (light && light.wrap) || 0;
+    glWeatherBuf[1] = density > 0 ? density / glWorldPxPerMetre(map) : 0;
+    glWeatherBuf[2] = (light && light.wet) || 0;
+    glWeatherBuf[3] = (light && light.snow) || 0;
+    if (locFog) gl.uniform3fv(locFog, glFogBuf);
+    if (locWeather) gl.uniform4fv(locWeather, glWeatherBuf);
+    return glWeatherBuf;
+  }

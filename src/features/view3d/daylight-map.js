@@ -102,55 +102,85 @@
       if (!overlay || !map) return;
       var box = map.getContainer(), w = box.clientWidth, h = box.clientHeight;
       ctx.clearRect(0, 0, w, h);
-      if (!daylight.enabled()) return;
-      var s = daylight.state(), pitch = map.getPitch() * RAD, bearing = map.getBearing() * RAD;
+      var dayOn = daylight.enabled(), weatherOn = typeof weather !== 'undefined' && weather.enabled();
+      if (!dayOn && !weatherOn) return;
+      var s = daylight.state(), l = s.lighting, cloud = l.cloud || 0, haze = l.haze || 0;
+      var pitch = map.getPitch() * RAD, bearing = map.getBearing() * RAD;
+      if (pitch < 8 * RAD) return;   // looking down at the map: no sky in view
       var basis = {
         forward: [Math.sin(bearing) * Math.sin(pitch), Math.cos(bearing) * Math.sin(pitch), -Math.cos(pitch)],
         right: [Math.cos(bearing), -Math.sin(bearing), 0],
         up: [Math.sin(bearing) * Math.cos(pitch), Math.cos(bearing) * Math.cos(pitch), Math.sin(pitch)]
       };
-      if (pitch < 8 * RAD) return;   // looking down at the map: no sky in view
-      var dark = s.night * s.night, i, p;
-      if (dark > 0.02) {
-        var turn = (daylight.now() / 86164091) * 360;   // the sky turns once a sidereal day
-        ctx.fillStyle = '#fff';
-        for (i = 0; i < stars.length; i++) {
-          p = project(basis, stars[i].alt, stars[i].az + turn, w, h);
-          if (!p || p.y < -2 || p.y > h || p.x < -2 || p.x > w) continue;
-          ctx.globalAlpha = dark * stars[i].a;
-          ctx.beginPath(); ctx.arc(p.x, p.y, stars[i].r, 0, 6.2832); ctx.fill();
+      if (dayOn) {
+        var starVis = (1 - cloud * 0.95) * (1 - haze * 0.88);
+        var dark = s.night * s.night * starVis, i, p;
+        if (dark > 0.02) {
+          var turn = (daylight.now() / 86164091) * 360;   // the sky turns once a sidereal day
+          ctx.fillStyle = '#fff';
+          for (i = 0; i < stars.length; i++) {
+            p = project(basis, stars[i].alt, stars[i].az + turn, w, h);
+            if (!p || p.y < -2 || p.y > h || p.x < -2 || p.x > w) continue;
+            ctx.globalAlpha = dark * stars[i].a;
+            ctx.beginPath(); ctx.arc(p.x, p.y, stars[i].r, 0, 6.2832); ctx.fill();
+          }
+        }
+        var sun = s.sunAlt > -3 && project(basis, s.sunAlt, s.sunAz, w, h);
+        if (sun && sun.y > -80 && sun.y < h + 80) {
+          var warm = 1 - Math.min(1, Math.max(0, s.sunAlt / 25)), fade = Math.min(1, (s.sunAlt + 3) / 3);
+          var spread = 90 + 68 * Math.max(cloud, haze * 0.8);
+          var glowAlpha = 0.6 * fade * (1 - 0.55 * cloud) * (1 - 0.5 * haze);
+          if (glowAlpha > 0.01) {
+            var glow = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, spread);
+            glow.addColorStop(0, 'rgba(255,' + Math.round(235 - 90 * warm) + ',' + Math.round(190 - 120 * warm) + ',' + glowAlpha + ')');
+            glow.addColorStop(1, 'rgba(255,200,140,0)');
+            ctx.globalAlpha = 1; ctx.fillStyle = glow; ctx.fillRect(sun.x - spread, sun.y - spread, spread * 2, spread * 2);
+          }
+          var discAlpha = fade * (1 - 0.88 * cloud) * (1 - 0.85 * haze);
+          if (discAlpha > 0.015) {
+            ctx.globalAlpha = discAlpha; ctx.fillStyle = 'rgb(255,' + Math.round(246 - 70 * warm) + ',' + Math.round(220 - 110 * warm) + ')';
+            ctx.beginPath(); ctx.arc(sun.x, sun.y, 13, 0, 6.2832); ctx.fill();
+          }
+        }
+        var moon = s.moonAlt > -1 && project(basis, s.moonAlt, s.moonAz, w, h);
+        var moonVis = (1 - 0.84 * cloud) * (1 - 0.82 * haze);
+        if (moon && moonVis > 0.02 && moon.y > -50 && moon.y < h + 50) {
+          var sd = [Math.sin(s.sunAz * RAD) * Math.cos(s.sunAlt * RAD), Math.cos(s.sunAz * RAD) * Math.cos(s.sunAlt * RAD), Math.sin(s.sunAlt * RAD)];
+          var towardX = sd[0] * basis.right[0] + sd[1] * basis.right[1] - moon.sx;
+          var towardY = sd[0] * basis.up[0] + sd[1] * basis.up[1] + sd[2] * basis.up[2] - moon.sy;
+          var r = 12, k = s.moonFraction, rx = Math.abs(2 * k - 1) * r, hr = r * (4 + 2.5 * cloud);
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, (s.moonAlt + 1) / 3) * (0.3 + 0.7 * s.night) * moonVis;
+          ctx.translate(moon.x, moon.y);
+          var halo = ctx.createRadialGradient(0, 0, r, 0, 0, hr);
+          halo.addColorStop(0, 'rgba(210,220,255,' + (0.25 * k) + ')'); halo.addColorStop(1, 'rgba(210,220,255,0)');
+          ctx.fillStyle = halo; ctx.fillRect(-hr, -hr, hr * 2, hr * 2);
+          ctx.rotate(Math.atan2(-towardY, towardX));   // the lit side faces the sun
+          ctx.fillStyle = 'rgba(44,54,80,0.9)'; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.2832); ctx.fill();
+          ctx.fillStyle = '#f3f1e6'; ctx.beginPath();
+          ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+          if (k > 0.5) ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, Math.PI * 1.5, false);
+          else ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, -Math.PI / 2, true);
+          ctx.fill();
+          ctx.restore();
         }
       }
-      var sun = s.sunAlt > -3 && project(basis, s.sunAlt, s.sunAz, w, h);
-      if (sun && sun.y > -60 && sun.y < h + 60) {
-        var warm = 1 - Math.min(1, Math.max(0, s.sunAlt / 25)), fade = Math.min(1, (s.sunAlt + 3) / 3);
-        var glow = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, 90);
-        glow.addColorStop(0, 'rgba(255,' + Math.round(235 - 90 * warm) + ',' + Math.round(190 - 120 * warm) + ',' + (0.6 * fade) + ')');
-        glow.addColorStop(1, 'rgba(255,200,140,0)');
-        ctx.globalAlpha = 1; ctx.fillStyle = glow; ctx.fillRect(sun.x - 90, sun.y - 90, 180, 180);
-        ctx.globalAlpha = fade; ctx.fillStyle = 'rgb(255,' + Math.round(246 - 70 * warm) + ',' + Math.round(220 - 110 * warm) + ')';
-        ctx.beginPath(); ctx.arc(sun.x, sun.y, 13, 0, 6.2832); ctx.fill();
-      }
-      var moon = s.moonAlt > -1 && project(basis, s.moonAlt, s.moonAz, w, h);
-      if (moon && moon.y > -40 && moon.y < h + 40) {
-        var sd = [Math.sin(s.sunAz * RAD) * Math.cos(s.sunAlt * RAD), Math.cos(s.sunAz * RAD) * Math.cos(s.sunAlt * RAD), Math.sin(s.sunAlt * RAD)];
-        var towardX = sd[0] * basis.right[0] + sd[1] * basis.right[1] - moon.sx;
-        var towardY = sd[0] * basis.up[0] + sd[1] * basis.up[1] + sd[2] * basis.up[2] - moon.sy;
-        var r = 12, k = s.moonFraction, rx = Math.abs(2 * k - 1) * r;
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, (s.moonAlt + 1) / 3) * (0.3 + 0.7 * s.night);
-        ctx.translate(moon.x, moon.y);
-        var halo = ctx.createRadialGradient(0, 0, r, 0, 0, r * 4);
-        halo.addColorStop(0, 'rgba(210,220,255,' + (0.25 * k) + ')'); halo.addColorStop(1, 'rgba(210,220,255,0)');
-        ctx.fillStyle = halo; ctx.fillRect(-r * 4, -r * 4, r * 8, r * 8);
-        ctx.rotate(Math.atan2(-towardY, towardX));   // the lit side faces the sun
-        ctx.fillStyle = 'rgba(44,54,80,0.9)'; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.2832); ctx.fill();
-        ctx.fillStyle = '#f3f1e6'; ctx.beginPath();
-        ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
-        if (k > 0.5) ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, Math.PI * 1.5, false);
-        else ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, -Math.PI / 2, true);
-        ctx.fill();
-        ctx.restore();
+      // Soft cloud and mist veil over the upper sky band when clouds or fog gather.
+      var veil = Math.max(cloud - 0.22, haze * 0.75);
+      if (veil > 0.02) {
+        var horizonY = h / 2 + Math.tan((90 - map.getPitch()) * RAD) / TAN_HALF_FOV * (h / 2);
+        var band = Math.min(h * 0.72, Math.max(90, horizonY + 40));
+        var fc = l.fogColor || [0.85, 0.87, 0.9];
+        var cr = Math.round(Math.min(1, fc[0] * 0.96) * 255);
+        var cg = Math.round(Math.min(1, fc[1] * 0.97) * 255);
+        var cb = Math.round(Math.min(1, fc[2] * 0.99) * 255);
+        var skyVeil = ctx.createLinearGradient(0, 0, 0, band);
+        skyVeil.addColorStop(0, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (0.34 * Math.min(1, veil)).toFixed(3) + ')');
+        skyVeil.addColorStop(0.55, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (0.18 * Math.min(1, veil)).toFixed(3) + ')');
+        skyVeil.addColorStop(1, 'rgba(' + cr + ',' + cg + ',' + cb + ',0)');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = skyVeil;
+        ctx.fillRect(0, 0, w, band);
       }
       ctx.globalAlpha = 1;
     }
@@ -180,7 +210,7 @@
         map.on('move', draw); map.on('resize', resize);
         unsubscribe = daylight.subscribe(apply);
         resize();
-        if (daylight.enabled()) apply(daylight.state());
+        if (daylight.enabled() || (typeof weather !== 'undefined' && weather.enabled())) apply(daylight.state());
       },
       detach: function () {
         if (unsubscribe) unsubscribe();

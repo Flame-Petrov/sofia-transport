@@ -5,7 +5,7 @@ The 3D debug HUD reports frame times, resolution, the WebGL context, CPU time fo
 ## Open it
 
 - Add `?debug3d=1` to the page URL. The HUD appears whenever the 3D view opens, for example at `http://localhost:8080/?debug3d=1`.
-- Or press **Shift+D** while the 3D view is open. Press it again to close the HUD. Closing resets every switch to its default.
+- Or toggle **3D debug window** in **3D view settings**, or press **Shift+D** while the 3D view is open. Press **Shift+D**, toggle the switch off, or click **×** on the HUD to close it. Closing resets every switch to its default.
 - Closing the 3D view hides the HUD. With the HUD still wanted, the switches keep their state for the next open. **Lock DPR at max** is released while the flat map is on screen because it is the only switch that affects the flat map.
 
 ## Readouts
@@ -20,7 +20,7 @@ The text is written into one `<pre>` element every 250 ms. Measuring never alloc
 | canvas | Drawing buffer size in device pixels and in CSS pixels. |
 | WebGL | Version, `getContextAttributes().antialias`, `WEBGL_multi_draw`, and the façade anisotropy in use against the device maximum. |
 | CPU | Average ms per call, calls per second and ms per second over the last window for `advanceVehicles`, `buildVeh` with its GeoJSON `setData`, the line-number canvas, city tile decoding and city uploads. |
-| GPU (last frame) | Draw calls, triangles and instances for architecture, fittings, landmarks, metro roofs, roads, trees, shop fronts, vehicles, shadows and everything else MapLibre draws. A `WEBGL_multi_draw` call counts as one draw with the triangles of all its ranges. Shadow draws count under shadows rather than under the layer that casts them. |
+| GPU (last frame) | Draw calls, triangles and instances for architecture, fittings, landmarks, metro roofs, roads, trees, shop fronts, vehicles, shadows, weather particles and everything else MapLibre draws. A `WEBGL_multi_draw` call counts as one draw with the triangles of all its ranges. Shadow draws count under shadows rather than under the layer that casts them. |
 | Caches | Resident city tiles, landmark layers, custom layers, trees and roads. Check that listeners and layer counts stay constant over repeated opens. |
 | Extrusions | Number of ordinary building IDs currently replaced by city models. Pausing the city restores their extrusions. |
 | City | Resident building and part IDs, visible cells, fittings submitted and shell triangles for the colour pass. |
@@ -33,12 +33,13 @@ The text is written into one `<pre>` element every 250 ms. Measuring never alloc
 | Base building extrusions | Hides the fallback extrusions. City roofs and walls remain together. |
 | City models | Pauses both city draws and restores the fallback extrusions. Buffers remain resident. |
 | Architectural details | Skips the instanced fittings. Every shell keeps its original material. |
-| Landmarks & metro roofs, Trees, Shop fronts, 3D vehicle models | The tagged layer skips drawing. |
+| Landmarks & metro roofs, Trees, Shop fronts, 3D vehicle models, Weather particles | The tagged layer skips drawing. |
 | Custom roads | `roads.setShown(false)`. The layer sleeps and shows the flat street lines again. |
 | 15 Hz vehicle setData | `buildVeh` still builds the features but skips `setData` on `v3-veh` and `v3-veh-far`. Vehicles drawn as 3D models never use `v3-veh`. Turn the menu's vehicle models off to measure the label path. |
 | Line-number overlay | The canvas is cleared once and not drawn. |
 | Lock DPR at max | `renderBudget.lock(true)` keeps the level-0 pixel ratio. `renderBudget.slow` still reports the real level, so the 10 Hz vehicle rate under pressure is unchanged. |
 | Façade anisotropy | `Default`, `1x`, `4x` or `Max` sets `debug3d.anisotropy` (`Default` sets 0, which leaves the layer's own value). Each façade layer applies it with `texParameterf` on its `TEXTURE_2D_ARRAY` the next time it draws. The layer's default is `Math.min(4, max)`. |
+| Weather preset | `Off`, `Live Sofia` or any of the eight presets (`clear`, `partly`, `overcast`, `fog`, `drizzle`, `rain`, `storm`, `snow`) in `.d3hud-weather` switches [live weather](3d-weather.md) without leaving the HUD. |
 
 ## Source files
 

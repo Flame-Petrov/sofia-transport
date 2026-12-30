@@ -228,33 +228,35 @@
           instanced = glInstancing(gl);
           program = glProgram(gl, [
             'attribute vec3 pos, nrm, col; attribute float role; attribute vec3 place; attribute vec4 turn;',
-            'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, sunColor, ambient; uniform float lamp;',
-            'varying mediump vec3 tint, pane;',
+            'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, sunColor, ambient; uniform float lamp; uniform vec4 uWeather;',
+            'varying mediump vec3 tint; varying mediump vec4 pane;',
             'void main(){',
             // turn: the outward normal (east/south plane) and the width and height scales. +X runs to the right of someone facing the front.
             '  vec2 n = turn.xy, r = vec2(n.y, -n.x);',
             '  vec3 world = vec3(place.xy + r * (pos.x * turn.z) + n * pos.z, place.z + pos.y * turn.w);',
             '  gl_Position = anchor + offsets * vec4(world, 0.0);',
-            '  vec3 facing = vec3(r * (nrm.x / turn.z) + n * nrm.z, nrm.y / turn.w);',
-            '  vec3 lit = col * (ambient + sunColor * max(dot(normalize(facing), sunDir), 0.0));',
+            '  vec3 facing = normalize(vec3(r * (nrm.x / turn.z) + n * nrm.z, nrm.y / turn.w));',
+            '  float wrap = uWeather.x, diff = max((dot(facing, sunDir) + wrap) / (1.0 + wrap), 0.0);',
+            '  vec3 lit = col * (ambient + sunColor * diff) * (1.0 - 0.06 * uWeather.z);',
             '  float glass = step(0.5, role) * step(role, 1.5), sign = step(1.5, role);',
-            '  pane = vec3(pos.xy * turn.zw, glass);',
+            '  pane = vec4(pos.xy * turn.zw, glass * (1.0 + uWeather.z), clamp(1.0 - exp(-max(gl_Position.w, 0.0) * uWeather.y), 0.0, 0.82));',
             '  tint = lit * (1.0 - 0.35 * lamp * glass) + lamp * (glass * vec3(0.95, 0.76, 0.46) * 0.8 + sign * col * 0.95); }'
           ].join('\n'), [
-            'precision mediump float; varying mediump vec3 tint, pane;',
+            'precision mediump float; uniform vec3 uFogColor; varying mediump vec3 tint; varying mediump vec4 pane;',
             'void main(){',
             '  vec3 c=tint;',
-            // Light from the sky above the street, with a darker interior below.
+            // Light from the sky above the street, with a darker interior below; wet weather adds a soft damp sky sheen.
             '  if(pane.z>.5){',
+            '    float wet=max(pane.z-1.,0.);',
             '    float sky=smoothstep(1.35,1.52,pane.y+.065*pane.x);',
             '    float high=smoothstep(0.,2.85,pane.y);',
             '    c*=.77+.22*high+.16*sky;',
-            '    c+=vec3(.035,.045,.053)*sky;',
+            '    c+=vec3(.035,.045,.053)*sky+uFogColor*(.07*wet*high);',
             '  }',
-            '  gl_FragColor=vec4(c,1.);',
+            '  gl_FragColor=vec4(mix(c,uFogColor,pane.w),1.);',
             '}'
           ].join('\n'));
-          ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'lamp'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
+          ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'lamp', 'uFogColor', 'uWeather'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
           ['pos', 'nrm', 'col', 'role', 'place', 'turn'].forEach(function (k) { loc[k] = gl.getAttribLocation(program, k); });
           attribs = [loc.pos, loc.nrm, loc.col, loc.role, loc.place, loc.turn];
           rowBuffer = gl.createBuffer();
@@ -309,6 +311,7 @@
           gl.uniformMatrix4fv(loc.offsets, false, glOffsets(matrix, origin.unit, offsetsBuf));
           var light = daylight.lighting();
           gl.uniform3fv(loc.sunDir, light.dir); gl.uniform3fv(loc.sunColor, light.color); gl.uniform3fv(loc.ambient, light.ambient); gl.uniform1f(loc.lamp, light.lamp);
+          glApplyWeather(gl, loc.uFogColor, loc.uWeather, map, light, 1);
           var i;
           for (i = 0; i < attribs.length; i++) gl.enableVertexAttribArray(attribs[i]);
           instanced.divisor(loc.place, 1); instanced.divisor(loc.turn, 1);

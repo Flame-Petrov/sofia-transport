@@ -5,11 +5,12 @@
     uniform mat4 offsets;
     uniform vec4 anchor;
     uniform vec3 ambient, sunDir, sunColor;
+    uniform vec4 uWeather;
     uniform float shadow, px;
     uniform bool fittings;
     uniform vec2 reach;
     out vec2 uv;
-    out vec3 shade, surface;
+    out vec3 shade, surface, vWeather;
     flat out vec4 meta;
     void main() {
       vec3 p=position.xyz/16.;
@@ -48,9 +49,16 @@
         meta=vec4(position.w,info.z,paint.w,0.);
       }
       surface=paint.rgb/255.;
-      shade=(ambient+sunColor*max(dot(sunDir,n),0.))*ao;
+      float wrap=uWeather.x;
+      float diff=max((dot(sunDir,n)+wrap)/(1.+wrap),0.);
+      float hemi=mix(1.,mix(.92,1.06,n.z*.5+.5),min(1.,wrap*1.8));
+      shade=(ambient*hemi+sunColor*diff)*ao;
       if(shadow>0.){ p.xy-=p.z*reach;p.z=0.; }
       gl_Position=anchor+offsets*vec4(p,0.);
+      if(!fittings && shadow==0. && position.w<120.){
+        gl_Position.z-=fract(info.z*.371+position.w*.193)*.00008*gl_Position.w;
+      }
+      vWeather=vec3(clamp(1.-exp(-max(gl_Position.w,0.)*uWeather.y),0.,.82),smoothstep(.55,.9,n.z),p.x*.09+p.y*.07);
     }`;
   var CITY_FRAGMENT = `#version 300 es
     precision highp float;
@@ -58,8 +66,10 @@
     uniform sampler2DArray sheets;
     uniform bool shopSigns;
     uniform float shadow,lit,lamp;
+    uniform vec3 uFogColor;
+    uniform vec4 uWeather;
     in vec2 uv;
-    in vec3 shade,surface;
+    in vec3 shade,surface,vWeather;
     flat in vec4 meta;
     out vec4 color;
     float noiseAt(vec2 cell) {
@@ -271,7 +281,18 @@
             c=vec3(.10,.18,.23)+.14*uv.y;
         }
       }
-      color=vec4(mix(c*light,vec3(1.,.79,.49),.91*glow),1.);
+      float up=vWeather.y,wet=uWeather.z,snow=uWeather.w;
+      if(wet>.001){
+        c*=1.-wet*(.04+.13*up);
+        c+=uFogColor*(.085*wet*up);
+      }
+      if(snow>.001 && up>.01 && meta.z!=224.){
+        float flake=.65+.55*noiseAt(floor(uv*2.5)+floor(vWeather.z));
+        float cover=clamp(snow*up*flake,0.,.9);
+        c=mix(c,vec3(.93,.96,1.),cover);
+      }
+      vec3 outCol=mix(c*light,vec3(1.,.79,.49),.91*glow);
+      color=vec4(mix(outCol,uFogColor,vWeather.x),1.);
     }`;
 
   function cityCube() {
@@ -378,6 +399,7 @@
         gl.uniform1i(loc.shopSigns,typeof shops!=='undefined' && shops.shown());
         gl.uniform3fv(loc.sunDir,light.dir);gl.uniform3fv(loc.sunColor,light.color);gl.uniform3fv(loc.ambient,light.ambient);
         gl.uniform1f(loc.lit,light.lit);gl.uniform1f(loc.lamp,light.lamp);gl.uniform1f(loc.shadow,0);
+        glApplyWeather(gl,loc.uFogColor,loc.uWeather,map,light,1);
         shadowPass=false;
         store.tiles.forEach(drawTile);
         if(strength) {
@@ -401,7 +423,7 @@
         map=owner;gl=g;
         if(!gl.texStorage3D)return;
         program=glProgram(gl,CITY_VERTEX,CITY_FRAGMENT,['position','info','paint','cube']);
-        ['anchor','offsets','px','sunDir','sunColor','ambient','lit','lamp','reach','shadow','sheets','fittings','shopSigns'].forEach(function(k){loc[k]=gl.getUniformLocation(program,k);});
+        ['anchor','offsets','px','sunDir','sunColor','ambient','lit','lamp','reach','shadow','sheets','fittings','shopSigns','uFogColor','uWeather'].forEach(function(k){loc[k]=gl.getUniformLocation(program,k);});
         sharp=gl.getExtension('EXT_texture_filter_anisotropic');
         if(sharp)maxAniso=gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
         texture=cityMaterials.upload(gl);

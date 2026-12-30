@@ -6,8 +6,8 @@
   // the HUD is on. Measuring never allocates per frame: counters are typed arrays, swapped at each map frame.
   // Guide: docs/3d-debug-hud.md.
   var debug3d = (function () {
-    var P = { FACADES: 0, FITTINGS: 1, LANDMARKS: 2, METRO: 3, ROADS: 4, TREES: 5, VEHICLES: 6, SHADOWS: 7, SHOPS: 8, MAPLIBRE: 9 };
-    var PASS_NAMES = ['architecture', 'fittings', 'landmarks', 'metro-roofs', 'roads', 'trees', 'vehicles', 'shadows', 'shops', 'maplibre'];
+    var P = { FACADES: 0, FITTINGS: 1, LANDMARKS: 2, METRO: 3, ROADS: 4, TREES: 5, VEHICLES: 6, SHADOWS: 7, SHOPS: 8, WEATHER: 9, MAPLIBRE: 10 };
+    var PASS_NAMES = ['architecture', 'fittings', 'landmarks', 'metro-roofs', 'roads', 'trees', 'vehicles', 'shadows', 'shops', 'weather', 'maplibre'];
     var C = { ADVANCE: 0, VEHICLES: 1, OVERLAY: 2, QUERY: 3, REBUILD: 4 };
     var CPU_NAMES = ['advanceVehicles', 'buildVeh + setData', 'number overlay', 'city decode', 'city upload'];
     var NP = PASS_NAMES.length, NC = CPU_NAMES.length, RING = 120, TEXT_MS = 250, ANISOTROPY_DEFAULT = '0';   // 0: the façade layer's own default
@@ -20,6 +20,7 @@
       ['trees', 'Trees', true],
       ['shops', 'Shop fronts', true],
       ['vehicles', '3D vehicle models', true],
+      ['weather', 'Weather particles', true],
       ['vehData', '15 Hz vehicle setData', true],
       ['overlay', 'Line-number overlay', true],
       ['detail', 'Architectural details', true],
@@ -39,7 +40,12 @@
     var view = null, gl = null, info = null, wrapped = null;   // view: what view.js passes to attach()
     var live = [];   // the tagged layers currently in the map's style: { layer, pass }
     var wanted = /[?&]debug3d=1(?:&|#|$)/.test(location.search);
-    var root = null, pre = null, boxes = {}, anisotropyBox = null;
+    var root = null, pre = null, boxes = {}, anisotropyBox = null, weatherSelect = null, changeListeners = [];
+    function emitChange() { changeListeners.slice().forEach(function (fn) { fn(wanted); }); }
+    function syncWeatherSelect() {
+      if (!weatherSelect || typeof weather === 'undefined') return;
+      weatherSelect.value = weather.previewing() || (weather.enabled() ? 'live' : 'off');
+    }
 
     // A custom layer's draw calls count for `pass`, and its switch can leave it out. The wrapper also keeps `live`,
     // which shows whether closing 3D really removes the layers.
@@ -174,6 +180,11 @@
         lines.push('City '+b.buildings+' buildings · '+b.cells+' cells · '+b.parts+' fittings · '+b.triangles+' shell tris',
           'City buffers '+(b.bytes/1048576).toFixed(1)+' MiB · uploads '+b.uploads+' · pending '+b.loading+' · failed '+b.failures);
       });
+      if (typeof weather !== 'undefined' && weather.enabled()) {
+        var ws = weather.state();
+        lines.push('Weather ' + ws.kind + (weather.previewing() ? ' (preview)' : '') + ' · cloud ' + ws.cloud.toFixed(2) +
+          ' · haze ' + ws.haze.toFixed(2) + ' · wet ' + ws.wet.toFixed(2) + ' · snow ' + ws.snow.toFixed(2));
+      }
       mapFrames = 0;
       pre.textContent = lines.join('\n');
     }
@@ -192,6 +203,7 @@
       else if (key === 'trees') shown[P.TREES] = on ? 1 : 0;
       else if (key === 'shops') shown[P.SHOPS] = on ? 1 : 0;
       else if (key === 'vehicles') shown[P.VEHICLES] = on ? 1 : 0;
+      else if (key === 'weather') shown[P.WEATHER] = on ? 1 : 0;
       else if (key === 'vehData') { api.vehData = on; if (on && view) view.vehiclesChanged(); }
       else if (key === 'overlay') api.overlay = on;
       else if (key === 'detail') api.detail=on;
@@ -243,6 +255,37 @@
       controls.appendChild(label);
       pre = document.createElement('pre');
       root.appendChild(controls);
+      if (typeof weather !== 'undefined') {
+        var wBar = document.createElement('div');
+        wBar.className = 'd3hud-weather';
+        weatherSelect = document.createElement('select');
+        [['off', 'Off'], ['live', 'Live Sofia'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Overcast'],
+          ['fog', 'Fog'], ['drizzle', 'Light rain'], ['rain', 'Rain'], ['storm', 'Thunderstorm'], ['snow', 'Snow']].forEach(function (o) {
+          var opt = document.createElement('option');
+          opt.value = o[0]; opt.textContent = o[1];
+          weatherSelect.appendChild(opt);
+        });
+        weatherSelect.value = weather.previewing() || (weather.enabled() ? 'live' : 'off');
+        weatherSelect.onchange = function () {
+          var v = weatherSelect.value;
+          if (v === 'off') { weather.preview(null); weather.setEnabled(false); }
+          else if (v === 'live') { weather.preview(null); weather.setEnabled(true); }
+          else { weather.preview(v); weather.setEnabled(true); }
+          if (view) view.map.triggerRepaint();
+        };
+        wBar.appendChild(document.createTextNode('Weather preset '));
+        wBar.appendChild(weatherSelect);
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.textContent = '×';
+        closeBtn.title = 'Close';
+        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.style.cssText = 'margin-left:auto;background:none;border:0;color:inherit;font-size:15px;line-height:1;cursor:pointer;padding:0 4px;';
+        closeBtn.onclick = function () { setOpen(false); };
+        wBar.appendChild(closeBtn);
+        root.appendChild(wBar);
+        if (weather.subscribe) weather.subscribe(syncWeatherSelect);
+      }
       root.appendChild(pre);
       root.hidden = true;
       document.body.appendChild(root);
@@ -258,6 +301,7 @@
       view.map.on('render', onRender);
       api.active = true;
       applyAll();
+      syncWeatherSelect();
       pre.textContent = '3D debug HUD · measuring…';
       root.hidden = false;
       raf = requestAnimationFrame(tick);
@@ -289,17 +333,28 @@
       if (root) renderBudget.lock(false);
       view = null; gl = null;
     }
+    function setOpen(on) {
+      on = !!on;
+      if (on === wanted && (!view || api.active === on)) return;
+      wanted = on;
+      if (view) {
+        if (wanted) start();
+        else { resetAll(); stop(); }
+      }
+      emitChange();
+    }
     document.addEventListener('keydown', function (e) {
       if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat || (e.key !== 'D' && e.key !== 'd')) return;
       var target = e.target;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       if (!view) return;   // only while the 3D view is open
       e.preventDefault();
-      wanted = !wanted;
-      if (wanted) start();
-      else { resetAll(); stop(); }
+      setOpen(!wanted);
     });
 
     api.tag = tag; api.swap = swap; api.clock = clock; api.cpu = cpu; api.attach = attach; api.detach = detach;
+    api.setOpen = setOpen;
+    api.wanted = function () { return wanted; };
+    api.onChange = function (fn) { changeListeners.push(fn); };
     return api;
   })();

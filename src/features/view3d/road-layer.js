@@ -4,19 +4,22 @@
   // painted back to front inside each tile (the index order), so nothing here writes depth and
   // buildings, route lines, shadows, vehicles and labels draw over it as they do over the flat map.
   var ROAD_VERTEX = 'attribute vec2 pos; attribute float height; attribute vec2 kind; attribute float dist;' +
-    'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, grade; uniform float ppm, night;' +
-    'varying vec3 shade; varying vec3 info;' +
+    'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, grade; uniform float ppm, night; uniform vec4 uWeather;' +
+    'varying vec3 shade; varying vec3 info; varying vec3 vWeather;' +
     'void main(){gl_Position=anchor+offsets*vec4(pos,height,0.);' +
     // kind.y: 0 lies flat, 1 is a slope, 2 and up a kerb face with its direction in the east/south plane.
     'float light=1.;' +
     'if(kind.y>1.5){float a=(kind.y-2.)/253.*6.2831853-3.1415927;' +
-    'light=.74+.3*max(cos(a)*sunDir.x+sin(a)*sunDir.y,0.);}' +
+    'float d=cos(a)*sunDir.x+sin(a)*sunDir.y;' +
+    'light=.74+.3*max((d+uWeather.x)/(1.+uWeather.x),0.);}' +
     'else if(kind.y>.5)light=.9;' +
     'shade=grade*light+.02*night;' +
     // Distance along the line in metres, and how many screen pixels a metre covers here.
-    'info=vec3(kind.x,dist*.1,ppm/max(gl_Position.w,1.));}';
+    'info=vec3(kind.x,dist*.1,ppm/max(gl_Position.w,1.));' +
+    'vWeather=vec3(clamp(1.-exp(-max(gl_Position.w,0.)*uWeather.y),0.,.82),uWeather.z,uWeather.w);}';
   var ROAD_FRAGMENT = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n' +
-    'varying vec3 shade; varying vec3 info;' +
+    'uniform vec3 uFogColor; uniform float uLamp;' +
+    'varying vec3 shade; varying vec3 info; varying vec3 vWeather;' +
     // A stripe pattern fades to its average once a period is only a few pixels long, so it never shimmers.
     'float stripe(float period,float share){float f=clamp((info.z*period-2.5)/3.,0.,1.);' +
     'return mix(share,step(fract(info.y/period),share),f);}' +
@@ -33,7 +36,18 @@
     'else if(m<8.5)c=white;' +                                         // solid centre line
     'else if(m<9.5)c=mix(asphalt,white,stripe(1.,.5));' +              // zebra crossing
     'else c=vec3(.3,.32,.36);' +                                       // rail
-    'gl_FragColor=vec4(c*shade,1.);}';
+    'float wet=vWeather.y,snow=vWeather.z;' +
+    'vec3 sheen=vec3(0.);' +
+    'if(wet>.001){' +
+    '  bool tarmac=m<.5||(m>=3.5&&m<4.5)||(m>=6.5&&m<9.5);' +
+    '  c*=1.-wet*(tarmac?.22:.11);' +
+    '  sheen=uFogColor*(wet*(tarmac?.10:.04))+vec3(1.,.80,.50)*(uLamp*wet*(tarmac?.13:.04));' +
+    '}' +
+    'if(snow>.001){' +
+    '  bool verge=(m>=.5&&m<2.5)||(m>=4.5&&m<6.5);' +
+    '  c=mix(c,vec3(.92,.95,1.),snow*(verge?.72:m<9.5?.18:.05));' +
+    '}' +
+    'gl_FragColor=vec4(mix(c*shade+sheen,uFogColor,vWeather.x),1.);}';
 
   function roadLayer(options) {
     var store = roadStore, map, program, uniforms, vao = false, wideOk = false, on = true, asleep = true;
@@ -178,7 +192,7 @@
         map = owner; context = gl;
         program = glProgram(gl, ROAD_VERTEX, ROAD_FRAGMENT, ['pos', 'height', 'kind', 'dist']);
         uniforms = {};
-        ['anchor', 'offsets', 'sunDir', 'grade', 'ppm', 'night'].forEach(function (k) { uniforms[k] = gl.getUniformLocation(program, k); });
+        ['anchor', 'offsets', 'sunDir', 'grade', 'ppm', 'night', 'uFogColor', 'uWeather', 'uLamp'].forEach(function (k) { uniforms[k] = gl.getUniformLocation(program, k); });
         vao = typeof gl.createVertexArray === 'function';
         wideOk = vao || !!gl.getExtension('OES_element_index_uint');
         flat = (options.flat || []).map(function (id) { return { id: id, opacity: undefined }; });
@@ -233,7 +247,9 @@
           sun[0] = dir[0]; sun[1] = dir[1]; sun[2] = dir[2];
           grade[0] = state.grade[0]; grade[1] = state.grade[1]; grade[2] = state.grade[2];
           gl.uniform3fv(uniforms.sunDir, sun); gl.uniform3fv(uniforms.grade, grade); gl.uniform1f(uniforms.night, state.night);
+          gl.uniform1f(uniforms.uLamp, state.lighting.lamp);
         }
+        glApplyWeather(gl, uniforms.uFogColor, uniforms.uWeather, map, state.lighting, 1);
         // Pixels per metre at a vertex is this over its clip-space w, which at the map's centre is
         // the camera's distance in pixels.
         var t = map.transform, reachPx = t.cameraToCenterDistance || 0.5 * t.height / Math.tan((t.fov || 36.87) * Math.PI / 360);

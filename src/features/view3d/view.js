@@ -29,6 +29,7 @@
     var textureBox = document.getElementById('v3Textures');
     var houseBox = document.getElementById('v3HouseDesigns');
     var dayBox = document.getElementById('v3Daylight');
+    var weatherBox = document.getElementById('v3Weather');
     // The controls guide (release 109): shown the first time 3D opens on this device (saved as sofia_3d_help_seen) and
     // from the menu's "How to move around in 3D". It shows the hint for this device only: the gestures on a touch
     // screen, Ctrl + arrows with a mouse. Okay, Escape and a tap outside it all close it.
@@ -178,6 +179,8 @@
       document.getElementById('v3ShopRow').hidden = !window.DecompressionStream;
       document.getElementById('v3RoadRow').hidden = !show || !roadStore.available();
       document.getElementById('v3DayRow').hidden = !show;
+      document.getElementById('v3WeatherRow').hidden = !show;
+      document.getElementById('v3HudRow').hidden = !show;
       document.getElementById('v3HelpBtn').hidden = !show;
       showBuildLevel();
       var m = memo(), bx = document.getElementById('v3Box');
@@ -481,6 +484,8 @@
       try { m3.addLayer(debug3d.tag(shops.layer({ id: 'v3-shops', budget: IS_IOS ? 90000 : 180000 }), debug3d.P.SHOPS), m3.getLayer('v3-trees') ? 'v3-trees' : sym); } catch (e) { console.warn('3D shop fronts failed:', e); }
       // A device without instanced drawing cannot show the models; the stops, dots and the rest still need adding.
       try { m3.addLayer(debug3d.tag(vehicleModelLayer(function () { return drawn; }), debug3d.P.VEHICLES)); } catch (e) { reportAppError('Adding the 3D vehicle models', e); }
+      // Soft rain and snow sit right below the transit stop icons and line-number badges so stops and vehicles stay readable.
+      try { m3.addLayer(debug3d.tag(weatherParticles.layer({ id: 'v3-weather' }), debug3d.P.WEATHER)); } catch (e) { console.warn('3D weather particles failed:', e); }
       // v103: all stops (from street level, as in 2D; a searched line's stops at any zoom, in its colour).
       // Above the vehicle models and trees, so a bus or tram standing at a stop never hides its icon.
       m3.addSource('v3-stops', { type: 'geojson', data: EMPTY });
@@ -1770,6 +1775,7 @@
           rows.push(['Vehicles drawn', fmtN(vehN) + ' near + ' + fmtN(farN) + ' far · layer update ' + med.toFixed(2) + ' ms median, ' + worst.toFixed(1) + ' ms worst (' + VIEW3D_VEH_HZ + '×/s)']);
         }
         rows.push(['Terrain', terrainOn ? 'on (Mapterhorn)' : 'off']);   // v103
+        rows.push(['Weather', !weather.enabled() ? 'off' : weather.summary() + (weather.previewing() ? ' (preview: ' + weather.previewing() + ')' : '')]);
         if (roads) {
           var rc = roads.counters, gov = roadStore.governor.step();
           rows.push(['3D roads', !roadBox.checked ? 'off' : roadStore.ready.length + ' tiles · ' + (roadStore.usedBytes() / 1048576).toFixed(1) + ' MB · last frame ' +
@@ -1877,8 +1883,61 @@
     shadowRow.hidden = !dayBox.checked;
     var timeParam = /[?&]daytime=(\d{1,2}):(\d{2})/.exec(location.search);
     if (timeParam) daylight.preview(+timeParam[1] * 60 + +timeParam[2]);   // test aid: pin Sofia's clock
-    daylight.subscribe(function () { if (m3) m3.triggerRepaint(); });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) daylight.refresh(); });
+    daylight.subscribe(function () {
+      var on = daylight.enabled();
+      if (dayBox.checked !== on) dayBox.checked = on;
+      shadowRow.hidden = !on;
+      if (m3) m3.triggerRepaint();
+    });
+
+    // Live weather: atmosphere, wet streets, snow dusting and soft precipitation (shared/map/weather.js).
+    var weatherStatus = document.getElementById('v3WeatherStatus');
+    var weatherModeRow = document.getElementById('v3WeatherModeRow');
+    var weatherMode = document.getElementById('v3WeatherMode');
+    function syncWeatherStatus() {
+      var on = weather.enabled();
+      weatherStatus.hidden = !on;
+      weatherModeRow.hidden = !on;
+      if (on) {
+        setText(weatherStatus, weather.summary());
+        weatherMode.value = weather.previewing() || 'live';
+      }
+    }
+    bindSwitch(weatherBox, 'sofia_3d_weather', false, function (on) {
+      if (!on && weather.previewing()) weather.preview(null);
+      weather.setEnabled(on);
+      syncWeatherStatus();
+      if (m3) m3.triggerRepaint();
+    });
+    weatherMode.onchange = function () {
+      var v = weatherMode.value;
+      if (v === 'live') weather.preview(null);
+      else weather.preview(v);
+      if (!weather.enabled()) weather.setEnabled(true);
+      syncWeatherStatus();
+      if (m3) m3.triggerRepaint();
+    };
+    weather.setEnabled(weatherBox.checked);
+    var weatherParam = /[?&]weather=(clear|partly|overcast|fog|drizzle|rain|storm|snow)(?:&|#|$)/i.exec(location.search);
+    if (weatherParam) {
+      weather.preview(weatherParam[1].toLowerCase());
+      weather.setEnabled(true);
+      weatherBox.checked = true;
+    }
+    syncWeatherStatus();
+    weather.subscribe(function () {
+      if (weatherBox.checked !== weather.enabled()) weatherBox.checked = weather.enabled();
+      syncWeatherStatus();
+      if (m3) m3.triggerRepaint();
+    });
+    // 3D debug window switch (syncs with Shift+D / ?debug3d=1)
+    var hudBox = document.getElementById('v3DebugHud');
+    hudBox.checked = debug3d.wanted();
+    hudBox.onchange = function () { debug3d.setOpen(this.checked); };
+    debug3d.onChange(function (on) { hudBox.checked = on; });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) { daylight.refresh(); weather.refresh(); }
+    });
 
     view3d.open = open;
     view3d.close = close;

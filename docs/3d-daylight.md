@@ -23,7 +23,7 @@ Shadows fall on flat ground only: they are skipped while the terrain switch is o
 
 ## How light reaches the custom layers
 
-`daylight.lighting()` returns `dir` (east, south, up, the axes of Mercator coordinates), `color` (sun or moon), `ambient`, `lamp` (0 by day, 1 in the dark) and `lit` (the share of lit windows). Every custom layer reads it each frame and computes `ambient + color * max(dot(normal, dir), 0)`. With the cycle off `state()` returns a fixed preset, so the same shaders draw the old afternoon.
+`daylight.lighting()` returns `dir` (east, south, up, the axes of Mercator coordinates), `color` (sun or moon), `ambient`, `lamp` (0 by day, 1 in the dark) and `lit` (the share of lit windows), along with the [live weather](3d-weather.md) atmosphere fields (`fogColor`, `fogDensity`, `wrap`, `wet`, `snow`, `wind`, `cloud`, `haze`). Every custom layer reads it each frame. With both the cycle and **Live weather** off, `state()` returns the fixed afternoon preset (`wrap = 0`, `fogDensity = 0`, `wet = 0`, `snow = 0`). When **Live weather** is on, `daylight.js` composes cloud attenuation, sky/fog palette shifts, basemap cool/wet grading and early lamps on top of either the live sun/moon state or the fixed afternoon preset.
 
 ## Verify
 

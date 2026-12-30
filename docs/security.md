@@ -16,6 +16,7 @@ A meta tag cannot stop other sites from embedding the page (`frame-ancestors` ne
 
 - **Reserved names.** `reservedKey()` in [preferences.js](../src/shared/storage/preferences.js) recognises IDs such as `constructor` and `__proto__`. `dropReservedIds()` in [realtime-decoder.js](../src/shared/transit/realtime-decoder.js) leaves such vehicles, trips and stops out of a feed file, and [places.js](../src/features/places/places.js) skips a stored place with such an ID.
 - **An empty feed answer** (no header) counts as a failed check, so the vehicles stay and the status says there is no live data. A header with no vehicles is accepted.
+- **Live weather.** When the rider enables **Live weather** in 3D ([3d-weather.md](3d-weather.md)), [weather.js](../src/shared/map/weather.js) requests fixed central Sofia coordinates (`42.6977, 23.3219`) from `https://api.open-meteo.com/v1/forecast` (never sending rider GPS coordinates). Every numeric field is checked with `Number.isFinite` and clamped to physical bounds; malformed answers or network timeouts fall back to the clear preset with exponential backoff (2 to 12 minutes).
 
 ## Services that fail
 

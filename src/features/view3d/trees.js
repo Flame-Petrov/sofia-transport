@@ -395,7 +395,7 @@
       var picked = [], eyeNow = {}, date = new Date(), dateAt = 0;
       var builtSig = NaN, builtCount = -1, builtEye = { x: NaN, y: NaN, height: NaN, near: NaN }, builtSeason = '', builtTerrain = false, builtCulling = false, builtReachX = 0, builtReachY = 0;
       var screen = new Float64Array(24), fence = new Float64Array(24), builtFence = null;   // frustum planes (frustum.js)
-      var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16);   // this frame's camera (glAnchor, glOffsets)
+      var anchorBuf = new Float32Array(4), offsetsBuf = new Float32Array(16), windBuf = new Float32Array(3);   // this frame's camera & wind
       var budget = (options && options.budget) || 12000;   // in full trees; a far tree costs FAR_COST of one
       function poke() { dirty = true; if (map) map.triggerRepaint(); }
       return {
@@ -406,24 +406,34 @@
           program = glProgram(gl, [
             'attribute vec3 pos, nrm; attribute float part; attribute vec4 place; attribute vec2 turnSeed;',
             'uniform vec4 anchor; uniform mat4 offsets; uniform vec3 sunDir, sunColor, ambient, leafA, leafB, leafC; uniform float shadow; uniform vec2 reach;',
-            'varying vec3 tint; varying float onGround;',
+            'uniform vec4 uWeather; uniform vec3 uWind;',
+            'varying vec3 tint; varying vec2 vState;',
             'void main(){',
             '  float s = turnSeed.y, c = cos(turnSeed.x), n = sin(turnSeed.x), wide = 0.86 + 0.28 * fract(s * 7.13);',
             '  vec3 p = vec3(pos.xy * wide, pos.z) * place.w;',
             '  vec3 world = vec3(place.x + p.x * c - p.y * n, place.y + p.x * n + p.y * c, place.z + p.z);',
-            '  onGround = shadow; if (shadow > 0.5) { world.xy -= reach * (world.z - place.z); world.z = place.z; }',
+            '  float swayTip = smoothstep(0.25, 1.0, pos.z);',
+            '  float gust = uWind.z > 0.0 ? 0.65 + 0.35 * sin(uWind.z + s * 6.2832) : 1.0;',
+            '  world.xy += uWind.xy * (swayTip * gust);',
+            '  float onGround = shadow; if (shadow > 0.5) { world.xy -= reach * (world.z - place.z); world.z = place.z; }',
             '  gl_Position = anchor + offsets * vec4(world, 0.0);',
             '  vec3 facing = vec3(nrm.x * c - nrm.y * n, nrm.x * n + nrm.y * c, nrm.z);',
-            '  float pick = fract(s * 3.71), d = dot(facing, sunDir);',
+            '  float pick = fract(s * 3.71), d = dot(facing, sunDir), wrap = uWeather.x;',
             '  vec3 leaf = pick < 0.45 ? leafA : pick < 0.8 ? leafB : leafC;',
             '  vec3 bark = part > 1.5 ? vec3(0.86, 0.85, 0.80) : vec3(0.32, 0.25, 0.19);',
             '  float foliage = step(0.5, part) * step(part, 1.5);',
-            // Foliage wraps the light round the crown and darkens toward its underside; bark takes plain light.
-            '  float lightAmount = foliage > 0.5 ? clamp(d * 0.55 + 0.45, 0.0, 1.0) : max(d, 0.0);',
+            // Foliage wraps the light round the crown and darkens toward its underside; bark widens under cloud cover.
+            '  float lightAmount = foliage > 0.5 ? clamp(d * (0.55 - 0.15 * wrap) + (0.45 + 0.15 * wrap), 0.0, 1.0) : max((d + wrap) / (1.0 + wrap), 0.0);',
             '  float inner = foliage > 0.5 ? 0.72 + 0.36 * clamp(nrm.z * 0.5 + 0.5, 0.0, 1.0) : 1.0;',
-            '  tint = mix(bark, leaf * (0.92 + 0.16 * fract(s * 13.7)), foliage) * (ambient + sunColor * lightAmount) * inner; }'
-          ].join('\n'), 'precision mediump float; uniform float strength; varying vec3 tint; varying float onGround; void main(){ gl_FragColor = onGround > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(tint, 1.0); }');
-          ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'leafA', 'leafB', 'leafC', 'shadow', 'reach', 'strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
+            '  vec3 baseCol = mix(bark, leaf * (0.92 + 0.16 * fract(s * 13.7)), foliage);',
+            '  if (uWeather.w > 0.001) {',
+            '    float crownUp = smoothstep(0.25, 0.85, facing.z) * mix(0.42, 1.0, foliage);',
+            '    baseCol = mix(baseCol, vec3(0.92, 0.95, 1.0), clamp(uWeather.w * crownUp * (0.7 + 0.3 * fract(s * 19.3)), 0.0, 0.88));',
+            '  }',
+            '  vState = vec2(onGround, clamp(1.0 - exp(-max(gl_Position.w, 0.0) * uWeather.y), 0.0, 0.82));',
+            '  tint = baseCol * (ambient + sunColor * lightAmount) * inner; }'
+          ].join('\n'), 'precision mediump float; uniform float strength; uniform vec3 uFogColor; varying vec3 tint; varying vec2 vState; void main(){ gl_FragColor = vState.x > 0.5 ? vec4(0.0, 0.0, 0.0, strength) : vec4(mix(tint, uFogColor, vState.y), 1.0); }');
+          ['anchor', 'offsets', 'sunDir', 'sunColor', 'ambient', 'leafA', 'leafB', 'leafC', 'shadow', 'reach', 'strength', 'uFogColor', 'uWeather', 'uWind'].forEach(function (k) { loc[k] = gl.getUniformLocation(program, k); });
           ['pos', 'nrm', 'part', 'place', 'turnSeed'].forEach(function (k) { loc[k] = gl.getAttribLocation(program, k); });
           attribs = [loc.pos, loc.nrm, loc.part, loc.place, loc.turnSeed];
           rowBuffer = gl.createBuffer();
@@ -480,6 +490,15 @@
           var light = daylight.lighting();
           gl.uniform3fv(loc.sunDir, light.dir); gl.uniform3fv(loc.sunColor, light.color); gl.uniform3fv(loc.ambient, light.ambient);
           gl.uniform2fv(loc.reach, shadows.reach()); gl.uniform1f(loc.strength, cast);
+          glApplyWeather(gl, loc.uFogColor, loc.uWeather, map, light, 1);
+          var allowMotion = !(typeof reduceMotion !== 'undefined' && reduceMotion) && !(typeof renderBudget !== 'undefined' && renderBudget.slow);
+          var wVec = allowMotion && light.wind ? light.wind : null;
+          if (wVec && (wVec[0] || wVec[1])) {
+            var wSpeed = Math.hypot(wVec[0], wVec[1]), sway = Math.min(0.32, wSpeed * 0.035) / (wSpeed || 1);
+            windBuf[0] = wVec[0] * sway; windBuf[1] = wVec[1] * sway;
+            windBuf[2] = typeof weatherParticles !== 'undefined' && weatherParticles.active() ? now * 0.0018 : 0;
+          } else { windBuf[0] = windBuf[1] = windBuf[2] = 0; }
+          gl.uniform3fv(loc.uWind, windBuf);
           for (i = 0; i < attribs.length; i++) gl.enableVertexAttribArray(attribs[i]);
           instanced.divisor(loc.place, 1); instanced.divisor(loc.turnSeed, 1);
           for (i = 0; i < groups.length; i++) {

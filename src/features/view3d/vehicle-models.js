@@ -95,7 +95,7 @@
         program = glProgram(gl, [
           'attribute vec3 pos, normal; attribute float tone; uniform mat4 matrix;',
           'attribute vec4 anchor, endHeadings, color; attribute vec2 heading; attribute float scale;',
-          'uniform vec3 sunDir, sunColor, ambient; uniform float lamp, shadow; uniform vec2 reach; varying vec3 light, glow; varying float onGround; varying vec4 paint;',
+          'uniform vec3 sunDir, sunColor, ambient; uniform float lamp, shadow; uniform vec2 reach; uniform vec4 uWeather; varying vec3 light, glow; varying vec2 vState; varying vec4 paint;',
           'vec3 orient(vec3 p, vec2 heading){ return vec3(dot(p.xz,heading),dot(p.xz,vec2(heading.y,-heading.x)),p.y); }',
           'void main(){',
           '  float pivot = sign(pos.z)*' + vehicleModelPivotUnits + ';',
@@ -104,17 +104,20 @@
           '  vec3 hinge = vec3(0.0,0.0,pivot);',
           '  vec3 world = orient(hinge,heading)+orient(pos-hinge,axis);',
           // Shadow pass: flatten the model onto the ground along the light.
-          '  onGround = shadow; if (shadow > 0.5) { world.xy -= reach*world.z; world.z = 0.0; }',
+          '  float onGround = shadow; if (shadow > 0.5) { world.xy -= reach*world.z; world.z = 0.0; }',
           '  gl_Position=anchor+matrix*vec4(world*scale,0.0);',
           '  paint = color;',
           '  vec3 facing = orient(normal,axis);',
-          '  light = tone*(ambient+sunColor*max(dot(facing,sunDir),0.0));',
-          // After dark: lit cabin windows (the mesh's mid-grey glass), white headlights and red tail lights.
+          '  float wrap = uWeather.x, diff = max((dot(facing,sunDir)+wrap)/(1.0+wrap),0.0);',
+          '  light = tone*(ambient+sunColor*diff);',
+          // After dark or in rain/fog: lit cabin windows, white headlights, red tail lights and a soft wet roof sheen.
           '  float glass = 1.0-step(0.03,abs(tone-0.455)), side = 1.0-step(0.6,abs(normal.y));',
           '  float lamps = step(0.3,pos.y)*step(pos.y,1.15)*step(0.45,abs(pos.x))*step(0.5,tone);',
-          '  glow = lamp*(glass*side*vec3(0.95,0.78,0.5)*0.8 + lamps*(step(0.6,normal.z)*vec3(1.0,0.95,0.8)*1.2 + step(normal.z,-0.6)*vec3(1.0,0.1,0.08)*0.9)); }'
-        ].join('\n'), 'precision mediump float; uniform float strength; varying vec4 paint; varying vec3 light, glow; varying float onGround; void main(){ gl_FragColor=onGround>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4((paint.rgb*light+glow)*paint.a,paint.a); }');
-        ['matrix','sunDir','sunColor','ambient','lamp','shadow','reach','strength'].forEach(function (k) { loc[k] = gl.getUniformLocation(program,k); });
+          '  float wetSheen = smoothstep(0.65,0.95,facing.z)*uWeather.z*0.07;',
+          '  vState = vec2(onGround, clamp(1.0-exp(-max(gl_Position.w,0.0)*uWeather.y),0.0,0.72));',
+          '  glow = vec3(wetSheen) + lamp*(glass*side*vec3(0.95,0.78,0.5)*0.8 + lamps*(step(0.6,normal.z)*vec3(1.0,0.95,0.8)*1.2 + step(normal.z,-0.6)*vec3(1.0,0.1,0.08)*0.9)); }'
+        ].join('\n'), 'precision mediump float; uniform float strength; uniform vec3 uFogColor; varying vec4 paint; varying vec3 light, glow; varying vec2 vState; void main(){ gl_FragColor=vState.x>0.5 ? vec4(0.0,0.0,0.0,strength*paint.a) : vec4(mix(paint.rgb*light+glow,uFogColor,vState.y)*paint.a,paint.a); }');
+        ['matrix','sunDir','sunColor','ambient','lamp','shadow','reach','strength','uFogColor','uWeather'].forEach(function (k) { loc[k] = gl.getUniformLocation(program,k); });
         ['pos','normal','tone'].concat(VEHICLE_INSTANCE.map(function (a) { return a[0]; })).forEach(function (k) { loc[k] = gl.getAttribLocation(program,k); });
         rows = gl.createBuffer(); rowsCapacity = 0;
         webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
@@ -171,6 +174,8 @@
         gl.uniformMatrix4fv(loc.matrix,false,matrix);
         var daylit = daylight.lighting();
         gl.uniform3fv(loc.sunDir,daylit.dir); gl.uniform3fv(loc.sunColor,daylit.color); gl.uniform3fv(loc.ambient,daylit.ambient); gl.uniform1f(loc.lamp,daylit.lamp); gl.uniform2fv(loc.reach,shadows.reach());
+        // Half-strength aerial mist so transit vehicles always stay readable ahead of buildings.
+        glApplyWeather(gl,loc.uFogColor,loc.uWeather,map,daylit,0.45);
         gl.uniform1f(loc.shadow,0);
         gl.enableVertexAttribArray(loc.tone); gl.enableVertexAttribArray(loc.pos); gl.enableVertexAttribArray(loc.normal);
         for (i = 0; i < VEHICLE_INSTANCE.length; i++) { gl.enableVertexAttribArray(instanceLocs[i]); instanced.divisor(instanceLocs[i],1); }

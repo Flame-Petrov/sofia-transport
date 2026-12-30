@@ -27,6 +27,27 @@
           <label class="dg-switch" id="v3ShadowRow" hidden><span>Shadows</span><input type="checkbox" id="v3Shadows" role="switch"><span class="sw" aria-hidden="true"></span></label>
           <div id="v3DayHint" class="pl-hint" hidden>The sun and moon cross the sky at Sofia's real time. Light, sky and map colours follow them, windows and vehicle lamps come on after dark. Off shows a fixed afternoon.</div>
         </div>
+        <!-- Live weather: sky, mist, wet tarmac, snow dusting and soft rain or snow follow Sofia's current weather (off by default) -->
+        <div id="v3WeatherRow" hidden>
+          <label class="dg-switch"><span>Live weather</span><input type="checkbox" id="v3Weather" role="switch" aria-describedby="v3WeatherStatus"><span class="sw" aria-hidden="true"></span></label>
+          <div id="v3WeatherStatus" class="pl-hint" role="status" aria-live="polite" hidden></div>
+          <label class="v3-select-row" id="v3WeatherModeRow" hidden>
+            <span>Weather test</span>
+            <select id="v3WeatherMode" aria-label="Weather test">
+              <option value="live">Live Sofia</option>
+              <option value="clear">Clear</option>
+              <option value="partly">Partly cloudy</option>
+              <option value="overcast">Overcast</option>
+              <option value="fog">Fog</option>
+              <option value="drizzle">Light rain</option>
+              <option value="rain">Rain</option>
+              <option value="storm">Thunderstorm</option>
+              <option value="snow">Snow</option>
+            </select>
+          </label>
+        </div>
+        <!-- 3D debug HUD toggle: opens the same overlay as Shift+D / ?debug3d=1 -->
+        <label class="dg-switch" id="v3HudRow" hidden><span>3D debug window</span><input type="checkbox" id="v3DebugHud" role="switch"><span class="sw" aria-hidden="true"></span></label>
       </div>
       <!-- Buildings: one choice instead of three dependent switches. It writes the three saved switches the
            drawing code reads: sofia_3d_buildings, sofia_3d_building_textures, sofia_3d_house_designs. -->

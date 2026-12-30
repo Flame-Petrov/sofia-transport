@@ -113,23 +113,109 @@
       var lit = sunWeight >= moonWeight ? sun : moon;
       var polar = clamp(90 - (lit.alt > 0 ? lit.alt : 4), 12, 80);
       var sky = ramp(SKY_KEYS, SKY, a), horizon = ramp(SKY_KEYS, HORIZON, a);
+      var night = 1 - smooth(-8, 2, a);
       return {
         sunAlt: sun.alt, sunAz: sun.az, moonAlt: moon.alt, moonAz: moon.az, moonFraction: fraction, hour: hour,
-        lighting: { dir: dir, color: [0, 1, 2].map(function (i) { return sunLight[i] + moonLight[i]; }), ambient: ambient, lamp: lamp, lit: lamp * litShare(hour) },
-        grade: grade, night: 1 - smooth(-8, 2, a), dusk: dusk,
+        lighting: {
+          dir: dir, color: [0, 1, 2].map(function (i) { return sunLight[i] + moonLight[i]; }),
+          ambient: ambient, lamp: lamp, lit: lamp * litShare(hour),
+          fogColor: horizon.slice(), fogDensity: 0, wrap: 0, wet: 0, snow: 0, wind: [0, 0], cloud: 0, haze: 0
+        },
+        rawSky: sky, rawHorizon: horizon, rawPolar: polar, rawAz: lit.az,
+        grade: grade, night: night, dusk: dusk,
         sky: { 'sky-color': css(sky), 'horizon-color': css(horizon), 'fog-color': css(horizon),
                'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 },
         light: { anchor: 'map', position: [1.5, lit.az, polar], color: css(grade), intensity: a > -2 ? 0.35 : 0.25 }
       };
     }
-    var STATIC = fromBodies({ alt: 55, az: 225 }, { alt: -30, az: 45 }, 0, 12);
-    STATIC.lighting.ambient = [.74, .75, .78]; STATIC.lighting.color = [.26, .24, .2];
-    STATIC.lighting.lamp = 0; STATIC.lighting.lit = 0; STATIC.night = 0;
+
+    function withWeather(base, w) {
+      if (!w || (!w.cloud && !w.haze && !w.wet && !w.snow && !w.headlights && !w.wind[0] && !w.wind[1])) return base;
+      var cloud = w.cloud, haze = w.haze, wet = w.wet, snow = w.snow, night = base.night;
+      var direct = (1 - 0.78 * cloud) * (1 - 0.55 * haze);
+      var color = base.lighting.color.map(function (v) { return v * direct; });
+      // Overcast clouds scatter cool sky light into shaded faces; snow lifts ground bounce.
+      var dayBounce = mixv([0.62, 0.65, 0.71], [0.76, 0.80, 0.86], snow);
+      var overcastAmb = mixv(dayBounce, [0.16, 0.19, 0.29], night);
+      var lift = clamp(0.45 * cloud + 0.22 * haze + 0.18 * snow, 0, 0.78);
+      var ambient = mixv(base.lighting.ambient, overcastAmb, lift);
+      var grade = [0, 1, 2].map(function (i) {
+        return clamp(ambient[i] / DAY_AMBIENT[i] + color[i] * [0.6, 0.5, 0.3][i] + 0.05 * snow * (1 - night), 0, 1);
+      });
+      var luma = grade[0] * 0.299 + grade[1] * 0.587 + grade[2] * 0.114;
+      var cool = clamp(0.26 * wet + 0.22 * haze + 0.12 * cloud, 0, 0.42);
+      grade = [0, 1, 2].map(function (i) {
+        return clamp(grade[i] + (luma * [0.95, 0.98, 1.03][i] - grade[i]) * cool, 0, 1);
+      });
+      var nightScale = 1 - 0.85 * night;
+      var cityGlow = night * clamp(0.45 * cloud + 0.45 * haze, 0, 0.7);
+      var slateSky = [0.63 * nightScale + 0.05 * cityGlow, 0.68 * nightScale + 0.04 * cityGlow, 0.74 * nightScale + 0.06 * cityGlow];
+      var mistHor = [0.77 * nightScale + 0.06 * cityGlow, 0.80 * nightScale + 0.05 * cityGlow, 0.84 * nightScale + 0.06 * cityGlow];
+      if (snow > 0.2) mistHor = mixv(mistHor, [0.83 * nightScale + 0.05 * cityGlow, 0.86 * nightScale + 0.05 * cityGlow, 0.91 * nightScale + 0.06 * cityGlow], snow * 0.6);
+      var sky = mixv(base.rawSky, slateSky, clamp(0.75 * cloud + 0.45 * haze, 0, 0.92));
+      var horizon = mixv(base.rawHorizon, mistHor, clamp(0.65 * cloud + 0.75 * haze, 0, 0.95));
+      var fog = mixv(horizon, mistHor, clamp(0.5 * haze + 0.25 * cloud, 0, 0.9));
+      var lamp = Math.max(base.lighting.lamp, w.headlights * 0.78);
+      var lit = Math.max(base.lighting.lit, w.headlights * 0.32);
+      var fogDensity = haze <= 0.002 ? 0 : (0.00012 + 0.00108 * haze * haze);
+      var wrap = clamp(0.46 * cloud + 0.22 * haze, 0, 0.56);
+      var baseIntensity = base.sunAlt > -2 ? 0.35 : 0.25;
+      return {
+        sunAlt: base.sunAlt, sunAz: base.sunAz, moonAlt: base.moonAlt, moonAz: base.moonAz, moonFraction: base.moonFraction, hour: base.hour,
+        lighting: {
+          dir: base.lighting.dir, color: color, ambient: ambient, lamp: lamp, lit: lit,
+          fogColor: fog, fogDensity: fogDensity, wrap: wrap, wet: wet, snow: snow,
+          wind: [w.wind[0], w.wind[1]], cloud: cloud, haze: haze
+        },
+        grade: grade, night: night, dusk: base.dusk,
+        sky: {
+          'sky-color': css(sky), 'horizon-color': css(horizon), 'fog-color': css(fog),
+          'sky-horizon-blend': Math.round(clamp(0.6 + 0.25 * cloud, 0.6, 0.9) * 100) / 100,
+          'horizon-fog-blend': Math.round(clamp(0.6 + 0.3 * haze, 0.6, 0.92) * 100) / 100,
+          'fog-ground-blend': Math.round(clamp(0.85 - 0.55 * haze - 0.1 * cloud, 0.2, 0.85) * 100) / 100
+        },
+        light: {
+          anchor: 'map', position: [1.5, base.rawAz, base.rawPolar], color: css(grade),
+          intensity: Math.round(baseIntensity * (1 - 0.52 * cloud) * 100) / 100
+        }
+      };
+    }
+
+    function makeStaticBase() {
+      var b = fromBodies({ alt: 55, az: 225 }, { alt: -30, az: 45 }, 0, 12);
+      b.lighting.ambient = [.74, .75, .78]; b.lighting.color = [.26, .24, .2];
+      b.lighting.lamp = 0; b.lighting.lit = 0; b.night = 0;
+      b.rawSky = [.863, .914, .961]; b.rawHorizon = [.965, .953, .933];
+      b.lighting.fogColor = [.965, .953, .933];
+      b.sky = { 'sky-color': '#DCE9F5', 'horizon-color': '#F6F3EE', 'fog-color': '#F6F3EE',
+                'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 };
+      b.light = { anchor: 'map', position: [1.5, 225, 35], color: '#FFFFFF', intensity: 0.35 };
+      return b;
+    }
+    var STATIC = makeStaticBase();
+
+    function activeWeather() {
+      return typeof weather !== 'undefined' && weather.enabled() ? weather.state() : null;
+    }
+    function weatherKey(w) {
+      if (!w) return '';
+      return '|w:' + [w.cloud, w.haze, w.wet, w.snow, w.headlights, w.wind[0], w.wind[1]].map(function (v) { return Math.round(v * 200); }).join(',');
+    }
+
+    function buildWithWeather(ms) {
+      var base = build(ms), w = activeWeather();
+      return w ? withWeather(base, w) : base;
+    }
 
     function state() {
-      if (!enabled) return STATIC;
-      var ms = now(), key = previewAt !== null ? 'p' + ms : 't' + Math.floor(ms / 15000);
-      if (key !== currentKey) { current = build(ms); currentKey = key; }
+      var w = activeWeather();
+      if (!enabled && !w) return STATIC;
+      var ms = now(), tKey = !enabled ? 'static' : previewAt !== null ? 'p' + ms : 't' + Math.floor(ms / 15000);
+      var key = tKey + weatherKey(w);
+      if (key !== currentKey) {
+        current = enabled ? (w ? withWeather(build(ms), w) : build(ms)) : withWeather(STATIC, w);
+        currentKey = key;
+      }
       return current;
     }
     function notify() { var s = state(); listeners.slice().forEach(function (fn) { fn(s); }); }
@@ -137,6 +223,9 @@
     function schedule() {
       clearInterval(timer); timer = 0;
       if (enabled && previewAt === null) timer = setInterval(tick, 20000);
+    }
+    if (typeof weather !== 'undefined' && weather.subscribe) {
+      weather.subscribe(function () { currentKey = ''; notify(); });
     }
 
     return {
@@ -147,7 +236,7 @@
       lighting: function () { return state().lighting; },
       subscribe: function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (f) { return f !== fn; }); }; },
       now: now,
-      at: build,
+      at: buildWithWeather,
       // The feed's own clock replaces a device clock that is more than two minutes out.
       clockOffset: function (feedMs) { var off = feedMs - Date.now(); offsetMs = Math.abs(off) > 12e4 ? off : 0; },
       // Show Sofia at a fixed time of day (minutes after midnight) on today's date; null returns to live time.
